@@ -47,3 +47,51 @@ def test_generate_scm_dataset_shapes():
     assert y.shape == (32,)
     assert d.shape == ()
     assert d.item() > 0
+
+
+import pytest
+from tabzz.config.base import PriorConfig
+from tabzz.priors.learnable_hp_prior import LearnableHPPrior
+from tabzz.interfaces.dataset import SyntheticBatch
+
+
+def _make_prior():
+    return LearnableHPPrior(
+        cfg=LearnableHPConfig(),
+        prior_cfg=PriorConfig(batch_size=4, max_features=10, max_seq_len=32),
+        device="cpu",
+    )
+
+
+def test_phi_params_exist_and_have_grad():
+    prior = _make_prior()
+    params = list(prior.parameters())
+    assert len(params) > 0
+    for p in params:
+        assert p.requires_grad
+
+
+def test_log_prob_raises_before_sample():
+    prior = _make_prior()
+    dummy_batch = SyntheticBatch(
+        X=torch.zeros(4, 32, 10),
+        y=torch.zeros(4, 32, dtype=torch.long),
+        d=torch.ones(4, dtype=torch.long),
+        seq_lens=torch.full((4,), 32, dtype=torch.long),
+        train_sizes=torch.full((4,), 20, dtype=torch.long),
+    )
+    with pytest.raises(RuntimeError, match="sample()"):
+        prior.log_prob(dummy_batch)
+
+
+def test_phi_0_is_frozen():
+    prior = _make_prior()
+    for k, v in prior.phi_0.items():
+        assert not v.requires_grad
+
+
+def test_unfreeze_reparam():
+    prior = _make_prior()
+    assert prior.reparam is False
+    prior.unfreeze_reparam()
+    assert prior.reparam is True
