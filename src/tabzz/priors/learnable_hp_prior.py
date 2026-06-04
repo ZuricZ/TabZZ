@@ -189,6 +189,8 @@ class LearnableHPPrior(nn.Module, Prior):
             log_probs_list.append(lp)
 
             num_features = np.random.randint(cfg.min_features, cfg.max_features + 1)
+            # MLPSCM is a scratch-pad data generator — always run on CPU to avoid
+            # allocating temporary nn.Module weights on the accelerator each step.
             X_i, y_i, d_i = generate_scm_dataset(
                 hp_dict=hp_dict,
                 seq_len=seq_len,
@@ -196,15 +198,15 @@ class LearnableHPPrior(nn.Module, Prior):
                 train_size=train_size,
                 max_features=cfg.max_features,
                 max_classes=cfg.max_classes,
-                device=self.device,
+                device="cpu",
             )
             X_list.append(X_i)
             y_list.append(y_i)
             d_list.append(d_i)
 
-        X = torch.stack(X_list)                                               # (B, T, H)
-        y = torch.stack(y_list)                                               # (B, T)
-        d = torch.stack(d_list)                                               # (B,)
+        X = torch.stack(X_list).to(self.device)                               # (B, T, H)
+        y = torch.stack(y_list).to(self.device)                               # (B, T)
+        d = torch.stack(d_list).to(self.device)                               # (B,)
         train_sizes = torch.full((batch_size,), train_size, dtype=torch.long, device=self.device)
         seq_lens = torch.full((batch_size,), seq_len, dtype=torch.long, device=self.device)
         log_probs = torch.stack(log_probs_list)                               # (B,)
