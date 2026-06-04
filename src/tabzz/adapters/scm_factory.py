@@ -55,27 +55,27 @@ def generate_scm_dataset(
     }
 
     for _ in range(10):  # retry loop for sanity check
-        scm = MLPSCM(
-            seq_len=seq_len,
-            num_features=num_features,
-            is_causal=hp_dict.get("is_causal", True),
-            num_causes=hp_dict.get("num_causes", 10),
-            y_is_effect=hp_dict.get("y_is_effect", True),
-            in_clique=hp_dict.get("in_clique", False),
-            sort_features=hp_dict.get("sort_features", True),
-            num_layers=hp_dict.get("num_layers", 6),
-            hidden_dim=hp_dict.get("hidden_dim", 20),
-            mlp_activations=hp_dict.get("mlp_activations", nn.Tanh),
-            init_std=float(hp_dict.get("init_std", 1.0)),
-            block_wise_dropout=hp_dict.get("block_wise_dropout", True),
-            mlp_dropout_prob=float(hp_dict.get("mlp_dropout_prob", 0.1)),
-            sampling=hp_dict.get("sampling", "normal"),
-            pre_sample_cause_stats=hp_dict.get("pre_sample_cause_stats", False),
-            noise_std=float(hp_dict.get("noise_std", 0.01)),
-            pre_sample_noise_std=hp_dict.get("pre_sample_noise_std", False),
-            device=device,
-        )
         with torch.no_grad():
+            scm = MLPSCM(
+                seq_len=seq_len,
+                num_features=num_features,
+                is_causal=hp_dict.get("is_causal", True),
+                num_causes=hp_dict.get("num_causes", 10),
+                y_is_effect=hp_dict.get("y_is_effect", True),
+                in_clique=hp_dict.get("in_clique", False),
+                sort_features=hp_dict.get("sort_features", True),
+                num_layers=hp_dict.get("num_layers", 6),
+                hidden_dim=hp_dict.get("hidden_dim", 20),
+                mlp_activations=hp_dict.get("mlp_activations", nn.Tanh),
+                init_std=float(hp_dict.get("init_std", 1.0)),
+                block_wise_dropout=hp_dict.get("block_wise_dropout", True),
+                mlp_dropout_prob=float(hp_dict.get("mlp_dropout_prob", 0.1)),
+                sampling=hp_dict.get("sampling", "normal"),
+                pre_sample_cause_stats=hp_dict.get("pre_sample_cause_stats", False),
+                noise_std=float(hp_dict.get("noise_std", 0.01)),
+                pre_sample_noise_std=hp_dict.get("pre_sample_noise_std", False),
+                device=device,
+            )
             X_raw, y_raw = scm()
         X_raw, y_raw = Reg2Cls(params)(X_raw, y_raw)
 

@@ -1,6 +1,7 @@
 import math
 from dataclasses import dataclass
 
+import numpy as np
 import torch
 import torch.nn as nn
 from torch import Tensor
@@ -11,6 +12,7 @@ from tabicl.prior._activations import get_activations
 from tabzz.config.base import LearnableHPConfig, PriorConfig
 from tabzz.interfaces.prior import Prior
 from tabzz.interfaces.dataset import SyntheticBatch
+from tabzz.adapters.scm_factory import generate_scm_dataset
 
 
 @dataclass
@@ -109,5 +111,110 @@ class LearnableHPPrior(nn.Module, Prior):
         """
         self.reparam = True
 
+    def _sample_hp_values(self) -> tuple[dict, Tensor]:
+        """Sample one HP dict from phi and return (hp_dict, log_prob_scalar).
+
+        Uses torch.distributions.sample() (not rsample) for clean REINFORCE:
+        the log_prob tensor carries grad through the distribution parameters
+        (score function), not through the sample values (no reparam path).
+
+        Returns:
+            hp_dict: Python-scalar / object values ready for MLPSCM construction.
+            log_prob: Scalar tensor with requires_grad=True from phi.
+        """
+        hp_dict: dict = {}
+        log_prob = torch.zeros(1, device=self.device)
+
+        for hp_name, hp_cfg in DEFAULT_SAMPLED_HP.items():
+            dist_name = hp_cfg["distribution"]
+
+            if dist_name == "meta_trunc_norm_log_scaled":
+                log_mean = self.phi[f"{hp_name}_log_mean"]
+                log_std = self.phi[f"{hp_name}_log_std"]
+                std = log_std.exp().clamp(min=1e-6)
+                dist = torch.distributions.Normal(log_mean, std)
+                log_val = dist.sample()                          # no grad through sample
+                log_prob = log_prob + dist.log_prob(log_val)    # grad through phi
+                raw = log_val.exp().item()
+                raw = max(raw, float(hp_cfg.get("lower_bound", 0.0)))
+                if hp_cfg.get("round", False):
+                    hp_dict[hp_name] = max(int(round(raw)), int(hp_cfg.get("lower_bound", 1)))
+                else:
+                    hp_dict[hp_name] = raw
+
+            elif dist_name == "meta_beta":
+                b = self.phi[f"{hp_name}_log_b"].exp()
+                k = self.phi[f"{hp_name}_log_k"].exp()
+                dist = torch.distributions.Beta(b.clamp(min=1e-3), k.clamp(min=1e-3))
+                val = dist.sample()
+                log_prob = log_prob + dist.log_prob(val.clamp(1e-6, 1.0 - 1e-6))
+                hp_dict[hp_name] = val.item() * float(hp_cfg.get("scale", 1.0))
+
+            elif dist_name in ("meta_choice", "meta_choice_mixed"):
+                logits = self.phi[f"{hp_name}_logits"]
+                choice_values = hp_cfg["choice_values"]
+                idx = torch.distributions.Categorical(logits=logits).sample()
+                log_prob = log_prob + torch.log_softmax(logits, dim=0)[idx]
+                hp_dict[hp_name] = choice_values[idx.item()]
+
+        return hp_dict, log_prob.squeeze()
+
     def sample(self, batch_size: int, *, generator: torch.Generator) -> SyntheticBatch:
-        raise NotImplementedError("sample() will be added in Task 5")
+        """Sample a batch of synthetic datasets from the current phi distributions.
+
+        For each dataset: draws HP values, computes log_prob (attached to phi),
+        generates (X, y) via MLPSCM, then stacks into a SyntheticBatch.
+        Caches per-dataset log_probs for the subsequent log_prob() call.
+
+        Args:
+            batch_size: Number of datasets to generate.
+            generator: PyTorch RNG used to seed global state for reproducibility.
+
+        Returns:
+            SyntheticBatch with X (B, T, H), y (B, T), d (B,),
+            seq_lens (B,), train_sizes (B,).
+        """
+        torch.manual_seed(int(generator.initial_seed()) ^ batch_size)
+        np.random.seed(int(generator.initial_seed()) ^ batch_size)
+
+        cfg = self.prior_cfg
+        seq_len = cfg.max_seq_len
+        train_frac = np.random.uniform(cfg.min_train_size, cfg.max_train_size)
+        train_size = max(2, int(seq_len * train_frac))
+
+        X_list, y_list, d_list, log_probs_list = [], [], [], []
+
+        for _ in range(batch_size):
+            hp_dict, lp = self._sample_hp_values()
+            log_probs_list.append(lp)
+
+            num_features = np.random.randint(cfg.min_features, cfg.max_features + 1)
+            X_i, y_i, d_i = generate_scm_dataset(
+                hp_dict=hp_dict,
+                seq_len=seq_len,
+                num_features=num_features,
+                train_size=train_size,
+                max_features=cfg.max_features,
+                max_classes=cfg.max_classes,
+                device=self.device,
+            )
+            X_list.append(X_i)
+            y_list.append(y_i)
+            d_list.append(d_i)
+
+        X = torch.stack(X_list)                                               # (B, T, H)
+        y = torch.stack(y_list)                                               # (B, T)
+        d = torch.stack(d_list)                                               # (B,)
+        train_sizes = torch.full((batch_size,), train_size, dtype=torch.long, device=self.device)
+        seq_lens = torch.full((batch_size,), seq_len, dtype=torch.long, device=self.device)
+        log_probs = torch.stack(log_probs_list)                               # (B,)
+
+        self._last_sample = HPSample(log_probs=log_probs)
+
+        return SyntheticBatch(
+            X=X.float(),
+            y=y.long(),
+            d=d.long(),
+            seq_lens=seq_lens,
+            train_sizes=train_sizes,
+        )

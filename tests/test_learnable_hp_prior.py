@@ -95,3 +95,46 @@ def test_unfreeze_reparam():
     assert prior.reparam is False
     prior.unfreeze_reparam()
     assert prior.reparam is True
+
+
+def test_sample_returns_synthetic_batch():
+    prior = _make_prior()
+    g = torch.Generator().manual_seed(0)
+    batch = prior.sample(4, generator=g)
+    assert isinstance(batch, SyntheticBatch)
+    assert batch.X.shape == (4, 32, 10)
+    assert batch.y.shape == (4, 32)
+    assert batch.train_sizes.shape == (4,)
+
+
+def test_log_probs_have_grad_after_sample():
+    prior = _make_prior()
+    g = torch.Generator().manual_seed(0)
+    prior.sample(4, generator=g)
+    log_probs = prior.log_prob(None)
+    assert log_probs.shape == (4,)
+    assert log_probs.requires_grad
+
+
+def test_log_probs_backward_updates_phi():
+    prior = _make_prior()
+    g = torch.Generator().manual_seed(0)
+    prior.sample(4, generator=g)
+    log_probs = prior.log_prob(None)
+    log_probs.sum().backward()
+    # At least one phi param should have a non-zero gradient
+    grads = [p.grad for p in prior.parameters() if p.grad is not None]
+    assert len(grads) > 0
+    assert any(g.abs().sum().item() > 0 for g in grads)
+
+
+def test_sample_resets_last_sample():
+    prior = _make_prior()
+    g = torch.Generator().manual_seed(0)
+    prior.sample(4, generator=g)
+    lp1 = prior.log_prob(None).detach().clone()
+    g2 = torch.Generator().manual_seed(1)
+    prior.sample(4, generator=g2)
+    lp2 = prior.log_prob(None).detach().clone()
+    # Two different seeds should (almost certainly) give different log probs
+    assert not torch.allclose(lp1, lp2)
