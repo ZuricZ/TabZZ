@@ -58,3 +58,80 @@ def test_scheme_mean_excess_nonnegative(scheme_components):
     g.manual_seed(3)
     metrics = scheme.step(generator=g)
     assert metrics["mean_excess"] >= 0
+
+
+# ---------------------------------------------------------------------------
+# Learnable HP Prior integration tests
+# ---------------------------------------------------------------------------
+
+from tabzz.config.base import LearnableHPConfig
+from tabzz.priors.learnable_hp_prior import LearnableHPPrior
+from tabzz.priors.baselines import ProgressBaseline
+
+
+def _make_learnable_scheme():
+    model = TabICLModel(ModelConfig.tiny(), device="cpu")
+    prior = LearnableHPPrior(
+        cfg=LearnableHPConfig(),
+        prior_cfg=PriorConfig(batch_size=2, max_features=5, max_seq_len=16),
+        device="cpu",
+    )
+    baseline = ProgressBaseline()
+    loss_fn = NLLLoss()
+    tilted = TiltedPrior(base=prior, model=model, baseline=baseline, loss_fn=loss_fn, beta=1.0)
+    theta_opt = torch.optim.SGD(model.parameters(), lr=1e-4)
+    phi_opt = torch.optim.SGD(prior.parameters(), lr=1e-3)
+    scheme = AlternatingScheme(
+        model=model,
+        tilted_prior=tilted,
+        loss_fn=loss_fn,
+        optimizer=theta_opt,
+        tilt_cfg=TiltConfig(phi_steps_per_theta_step=1),
+        phi_optimizer=phi_opt,
+        guard_cfg=LearnableHPConfig(),
+    )
+    return scheme, prior
+
+
+def test_scheme_step_returns_phi_monitoring_keys():
+    scheme, _ = _make_learnable_scheme()
+    g = torch.Generator().manual_seed(0)
+    metrics = scheme.step(g)
+    assert "kl_phi" in metrics
+    assert "mean_phi_entropy" in metrics
+
+
+def test_phi_params_updated_after_step():
+    scheme, prior = _make_learnable_scheme()
+    phi_before = {k: v.detach().clone() for k, v in prior.phi.items()}
+    g = torch.Generator().manual_seed(0)
+    scheme.step(g)
+    changed = any(
+        not torch.allclose(phi_before[k], prior.phi[k].detach())
+        for k in prior.phi
+    )
+    assert changed, "phi params should change after a step with phi_optimizer"
+
+
+def test_scheme_backward_compat_no_phi_optimizer():
+    """AlternatingScheme without phi_optimizer still works (existing tests)."""
+    model = TabICLModel(ModelConfig.tiny(), device="cpu")
+    prior = LearnableHPPrior(
+        cfg=LearnableHPConfig(),
+        prior_cfg=PriorConfig(batch_size=2, max_features=5, max_seq_len=16),
+        device="cpu",
+    )
+    tilted = TiltedPrior(
+        base=prior, model=model,
+        baseline=ProgressBaseline(), loss_fn=NLLLoss(), beta=1.0,
+    )
+    scheme = AlternatingScheme(
+        model=model,
+        tilted_prior=tilted,
+        loss_fn=NLLLoss(),
+        optimizer=torch.optim.SGD(model.parameters(), lr=1e-4),
+        tilt_cfg=TiltConfig(),
+    )
+    g = torch.Generator().manual_seed(0)
+    metrics = scheme.step(g)
+    assert "loss" in metrics  # base keys still present
