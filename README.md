@@ -4,7 +4,7 @@ Research repository for regression upgrades over [TabICL v2](https://github.com/
 
 Two independent contributions, designed to compose:
 
-1. **Direction 1 — Adversarial prior refinement:** reshape the synthetic pretraining prior to concentrate sampling mass on datasets where the model underperforms its attainable optimum. Uses importance-tilted priors (DRO → IS → REINFORCE).
+1. **Direction 1 — Adversarial prior refinement:** reshape the synthetic pretraining prior to concentrate sampling mass on datasets where the model underperforms its attainable optimum. Uses importance-tilted priors (DRO → IS → REINFORCE) at two levels: dataset-level SNIS reweighting and HP-level learnable prior parameters.
 2. **Direction 2 — Better regression losses:** fix quantile crossing via CRPS, ordinal cross-entropy, and a structurally monotone quantile head. *(in progress)*
 
 ---
@@ -70,10 +70,13 @@ TabZZ/
 │   ├── losses/
 │   │   └── nll.py       # NLLLoss — baseline CE loss (Direction 2 adds here)
 │   ├── priors/          # Direction 1
-│   │   ├── baselines.py      # SurrogateBaseline (kNN), ProgressBaseline (EMA)
-│   │   ├── tilt.py           # SNIS weights, tilted objective, beta_from_kl_budget
-│   │   ├── tilted_prior.py   # TiltedPrior Decorator + WeightedBatch
-│   │   └── shaping.py        # reinforce_grad — REINFORCE estimator for phi
+│   │   ├── baselines.py           # SurrogateBaseline (kNN), ProgressBaseline (EMA)
+│   │   ├── tilt.py                # SNIS weights, tilted objective, beta_from_kl_budget
+│   │   ├── tilted_prior.py        # TiltedPrior Decorator + WeightedBatch
+│   │   ├── shaping.py             # reinforce_grad — REINFORCE estimator for phi
+│   │   ├── learnable_hp_prior.py  # LearnableHPPrior — φ-learnable HP distributions
+│   │   ├── hp_guards.py           # kl_from_init, entropy_floor, clamp_phi
+│   │   └── differentiable_scm.py  # DifferentiableMLPSCM [frozen, reparam=False]
 │   ├── training/
 │   │   ├── loop.py      # train_step — base training loop (Facade)
 │   │   ├── reweight.py  # reweight_loss — IS-weighted aggregation (replaces .mean())
@@ -84,11 +87,12 @@ TabZZ/
 │       ├── seed.py
 │       ├── device.py
 │       └── checkpoint.py
-├── tests/               # 49 unit tests, all CPU
+├── tests/               # unit tests, all CPU
 ├── .docs/               # design specs and implementation plans
-│   ├── tab_pfn_icl_arch.md               # TabPFN vs TabICL architecture reference
-│   ├── 2026-06-04-tabzz-design.md        # full design spec
-│   └── 2026-06-04-foundation-direction1-plan.md  # D1 implementation plan
+│   ├── tab_pfn_icl_arch.md                        # TabPFN vs TabICL architecture reference
+│   ├── 2026-06-04-tabzz-design.md                 # full design spec
+│   ├── 2026-06-04-foundation-direction1-plan.md   # D1 implementation plan
+│   └── 2026-06-04-learnable-hp-prior-design.md   # learnable HP prior spec
 └── pyproject.toml
 ```
 
@@ -158,6 +162,70 @@ for step in range(1000):
         print(step, metrics)
 ```
 
+### Learnable HP prior
+
+`LearnableHPPrior` extends D1 by making the meta-distribution parameters φ of the
+SCM prior learnable. This adds a second level of adversarial pressure: the SNIS loop
+shifts which *datasets* the model trains on; the HP prior loop shifts which *kinds* of
+datasets get generated.
+
+φ covers all hyperparameters in `DEFAULT_SAMPLED_HP`: noise scale, MLP depth, activation
+type, causal structure flags, dropout probability, etc. Two gradient paths:
+
+- **Phase A (active):** REINFORCE for all φ via `log_prob` — works with existing
+  `reinforce_grad` and `AlternatingScheme`.
+- **Phase B (frozen, `reparam=False`):** Reparameterization for continuous φ flowing
+  through `DifferentiableMLPSCM` weight initialisation. Activate with
+  `prior.unfreeze_reparam()`.
+
+Rail guards prevent φ from walking into degenerate regions: KL(φ ‖ φ₀) penalty anchors
+to the original HP distribution, an entropy floor keeps discrete choices diverse, and
+hard parameter clamps block NaN-inducing values.
+
+```python
+import torch
+from tabzz.adapters.tabicl_model import TabICLModel
+from tabzz.config.base import ModelConfig, TiltConfig, LearnableHPConfig
+from tabzz.losses.nll import NLLLoss
+from tabzz.priors.learnable_hp_prior import LearnableHPPrior
+from tabzz.priors.baselines import ProgressBaseline
+from tabzz.priors.tilted_prior import TiltedPrior
+from tabzz.training.scheme import AlternatingScheme
+
+device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+model = TabICLModel(ModelConfig.tiny(), device=str(device))
+hp_prior = LearnableHPPrior(LearnableHPConfig(), device=str(device))  # φ learnable
+baseline = ProgressBaseline()
+loss_fn = NLLLoss()
+
+tilted = TiltedPrior(
+    base=hp_prior, model=model, baseline=baseline, loss_fn=loss_fn, beta=1.0
+)
+
+theta_optimizer = torch.optim.AdamW(model.parameters(), lr=1e-4)
+phi_optimizer = torch.optim.AdamW(hp_prior.parameters(), lr=1e-3)  # separate lr
+
+scheme = AlternatingScheme(
+    model=model,
+    tilted_prior=tilted,
+    loss_fn=loss_fn,
+    optimizer=theta_optimizer,
+    tilt_cfg=TiltConfig(),
+    phi_optimizer=phi_optimizer,
+    guard_cfg=LearnableHPConfig(),
+)
+
+generator = torch.Generator().manual_seed(42)
+for step in range(1000):
+    metrics = scheme.step(generator)
+    if step % 100 == 0:
+        print(step, metrics)  # includes "kl_phi" and "mean_phi_entropy"
+
+# Activate reparameterisation path when ready:
+# hp_prior.unfreeze_reparam()
+```
+
 ---
 
 ## Direction 2 — Better Regression Losses *(planned)*
@@ -177,4 +245,5 @@ D1 × D2 composition is valid for CRPS (strictly proper scoring rule → `g_θ` 
 - Design spec: `.docs/2026-06-04-tabzz-design.md`
 - Architecture reference (TabPFN vs TabICL): `.docs/tab_pfn_icl_arch.md`
 - D1 implementation plan: `.docs/2026-06-04-foundation-direction1-plan.md`
+- Learnable HP prior spec: `.docs/2026-06-04-learnable-hp-prior-design.md`
 - Theory: `tab_gan_v2.tex` (adversarial prior, Eq. 7–16)
