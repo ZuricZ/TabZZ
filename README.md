@@ -128,12 +128,35 @@ g_θ(D) = ℓ_θ(D) − ℓ★(D)     # excess loss (non-negative)
 L̃(θ) = Σ_i ŵ_i · ℓ_θ(D_i)  # tilted objective
 ```
 
-`β` is the inverse temperature dual to the KL budget `ε` (`beta_from_kl_budget`). The baseline `ℓ★` can be:
+`β` is the inverse temperature dual to the KL budget `ε` (`beta_from_kl_budget`).
+
+**Baselines** (`ℓ★`) estimate the attainable loss floor per dataset. Any sklearn-compatible estimator works via `SklearnBaseline`:
+
+```python
+from tabzz.priors.baselines import SklearnBaseline, ProgressBaseline, nll_scorer
+from sklearn.neighbors import KNeighborsClassifier
+from sklearn.ensemble import RandomForestClassifier
+# from xgboost import XGBClassifier  # drop-in
+
+baseline = ProgressBaseline()                                        # free, no model
+baseline = SklearnBaseline(KNeighborsClassifier(n_neighbors=5))     # kNN (default)
+baseline = SklearnBaseline(RandomForestClassifier(n_estimators=50)) # RF
+baseline = SklearnBaseline(XGBClassifier(n_estimators=50))          # XGB
+
+# Custom scoring for Direction 2 (CRPS):
+# baseline = SklearnBaseline(QuantileRegressor(), scoring_fn=crps_scorer)
+```
+
+`SklearnBaseline` clones the estimator fresh per dataset — the original is never mutated. `SurrogateBaseline` is a backward-compatible alias for `SklearnBaseline(KNeighborsClassifier(5))`. `scoring_fn` defaults to `nll_scorer` (predict_proba + cross-entropy); swap it for a CRPS scorer when Direction 2 lands.
 
 | Baseline | Class | Cost | Notes |
 |---|---|---|---|
-| kNN surrogate | `SurrogateBaseline` | Medium | Fits kNN per dataset, no SCM needed |
-| EMA progress | `ProgressBaseline` | Free | Reward-free; universal fallback |
+| EMA progress | `ProgressBaseline` | Free | No model needed; universal fallback |
+| kNN surrogate | `SklearnBaseline(KNeighborsClassifier())` | Low | Default; same as old `SurrogateBaseline` |
+| Random Forest | `SklearnBaseline(RandomForestClassifier())` | Medium | Tighter floor than kNN |
+| XGBoost | `SklearnBaseline(XGBClassifier())` | Medium | Tightest floor for tabular data |
+
+---
 
 **Entry point:**
 
