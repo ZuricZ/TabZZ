@@ -1,0 +1,79 @@
+from __future__ import annotations
+from dataclasses import dataclass
+
+
+@dataclass
+class ModelConfig:
+    """TabICL model architecture hyperparameters."""
+
+    max_classes: int = 10
+    embed_dim: int = 128
+    col_num_blocks: int = 3
+    col_nhead: int = 4
+    col_num_inds: int = 128
+    row_num_blocks: int = 3
+    row_nhead: int = 8
+    row_num_cls: int = 4
+    icl_num_blocks: int = 12
+    icl_nhead: int = 4
+    ff_factor: int = 2
+    norm_first: bool = True
+
+    @classmethod
+    def tiny(cls) -> "ModelConfig":
+        """Reduced config for local 4 GB VRAM prototyping.
+
+        Returns:
+            ModelConfig sized for a 4 GB VRAM GPU (e.g. RTX 3050 Ti).
+        """
+        return cls(
+            embed_dim=32,
+            col_num_blocks=1,
+            col_nhead=2,
+            col_num_inds=32,
+            row_num_blocks=1,
+            row_nhead=2,
+            row_num_cls=2,
+            icl_num_blocks=2,
+            icl_nhead=2,
+        )
+
+
+@dataclass
+class PriorConfig:
+    """Prior (dataset generator) hyperparameters."""
+
+    prior_type: str = "mix_scm"
+    batch_size: int = 16
+    batch_size_per_gp: int = 4
+    min_features: int = 2
+    max_features: int = 20
+    max_classes: int = 10
+    max_seq_len: int = 256
+    min_train_size: float = 0.1
+    max_train_size: float = 0.9
+
+
+@dataclass
+class TrainingConfig:
+    """Training loop hyperparameters."""
+
+    seed: int = 42
+    max_steps: int = 10_000
+    batch_size: int = 16
+    lr: float = 1e-4
+    gradient_clipping: float = 1.0
+    warmup_steps: int = 200
+    eval_every: int = 500
+    checkpoint_every: int = 1000
+    device: str = "cuda"
+
+
+@dataclass
+class TiltConfig:
+    """Direction 1 adversarial tilt hyperparameters."""
+
+    beta: float = 1.0
+    baseline: str = "surrogate"  # "surrogate" | "progress" | "oracle"
+    phi_steps_per_theta_step: int = 1
+    kl_budget: float | None = None  # if set, beta is solved from epsilon
