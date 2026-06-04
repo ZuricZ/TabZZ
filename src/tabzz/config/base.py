@@ -76,3 +76,14 @@ class TiltConfig:
     baseline: str = "surrogate"  # "surrogate" | "progress" | "oracle"
     phi_steps_per_theta_step: int = 1
     kl_budget: float | None = None  # if set, beta is solved from epsilon
+
+
+@dataclass
+class LearnableHPConfig:
+    """Learnable HP prior hyperparameters."""
+
+    phi_lr: float = 1e-3
+    kl_weight: float = 0.1
+    entropy_weight: float = 0.1
+    min_entropy: float = 0.3  # nats; entropy floor for discrete HP distributions
+    reparam: bool = False  # Phase B gate — set True to activate DifferentiableMLPSCM
