@@ -1,7 +1,4 @@
-from __future__ import annotations
-
 from dataclasses import dataclass
-from typing import Tuple
 
 import torch
 from torch import Tensor
@@ -25,7 +22,7 @@ class SyntheticBatch:
     seq_lens: Tensor     # (B,)
     train_sizes: Tensor  # (B,)
 
-    def split(self, i: int) -> Tuple[Tensor, Tensor, Tensor, Tensor]:
+    def split(self, i: int) -> tuple[Tensor, Tensor, Tensor, Tensor]:
         """Return (X_train, y_train, X_test, y_test) for dataset i.
 
         Args:
