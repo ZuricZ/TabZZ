@@ -138,3 +138,33 @@ def test_sample_resets_last_sample():
     lp2 = prior.log_prob(None).detach().clone()
     # Two different seeds should (almost certainly) give different log probs
     assert not torch.allclose(lp1, lp2)
+
+
+import torch.nn.functional as F
+from tabzz.priors.differentiable_scm import DifferentiableGaussianNoise, DifferentiableMLPSCM
+
+
+def test_differentiable_gaussian_noise_grad():
+    noise_std = torch.tensor(0.1, requires_grad=True)
+    layer = DifferentiableGaussianNoise(noise_std)
+    X = torch.ones(10, 5)
+    out = layer(X)
+    out.sum().backward()
+    assert noise_std.grad is not None
+
+
+def test_differentiable_mlpscm_grad_through_init_std():
+    init_std = torch.tensor(1.0, requires_grad=True)
+    noise_std = torch.tensor(0.01, requires_grad=False)
+    scm = DifferentiableMLPSCM(
+        init_std_tensor=init_std,
+        noise_std_tensor=noise_std,
+        seq_len=16,
+        num_features=4,
+        num_layers=2,
+        hidden_dim=8,
+        device="cpu",
+    )
+    X, y = scm()
+    X.sum().backward()
+    assert init_std.grad is not None, "grad should flow through W = init_std * mask * eps"
