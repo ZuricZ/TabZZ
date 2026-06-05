@@ -62,9 +62,11 @@ def kl_from_init(phi: nn.ParameterDict, phi_0: dict[str, Tensor]) -> Tensor:
             k = phi[k_key].exp()
             b_0 = phi_0[key].exp()
             k_0 = phi_0[k_key].exp()
+            # KL(Beta(b,k) || Beta(b_0,k_0)) = log B(b_0,k_0) - log B(b,k) + ...
+            # log B(a,c) = lgamma(a) + lgamma(c) - lgamma(a+c)
             kl = (
-                torch.lgamma(b_0 + k_0) - torch.lgamma(b_0) - torch.lgamma(k_0)
-                - torch.lgamma(b + k) + torch.lgamma(b) + torch.lgamma(k)
+                torch.lgamma(b_0) + torch.lgamma(k_0) - torch.lgamma(b_0 + k_0)
+                - torch.lgamma(b) - torch.lgamma(k) + torch.lgamma(b + k)
                 + (b - b_0) * torch.digamma(b)
                 + (k - k_0) * torch.digamma(k)
                 + (b_0 + k_0 - b - k) * torch.digamma(b + k)

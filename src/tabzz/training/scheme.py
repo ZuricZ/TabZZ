@@ -99,7 +99,9 @@ class AlternatingScheme:
 
                 log_probs = base.log_prob(batch)                    # (B,) from phi
                 pseudo_loss = reinforce_grad(log_probs, excess)
-                phi_loss = pseudo_loss.sum()
+                # Negate: gradient descent on -pseudo_loss = gradient ascent on
+                # E_phi[g_theta(D)], shifting the prior toward harder datasets.
+                phi_loss = -pseudo_loss.sum()
 
                 if self.guard_cfg is not None and self.phi_optimizer is not None:
                     from tabzz.priors.hp_guards import (
