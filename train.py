@@ -49,6 +49,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                    help="Override PriorConfig batch_size")
     p.add_argument("--tiny", action="store_true",
                    help="Use ModelConfig.tiny() — required for local GPU with 4 GB VRAM")
+    p.add_argument("--n-jobs", type=int, default=1,
+                   help="joblib workers for MLPSCM generation. >1 gives speedup on Linux "
+                        "(loky/fork); no benefit on Windows (spawn overhead). "
+                        "Forced to 1 when reparam=True.")
     p.add_argument("--log-every", type=int, default=100, help="Print metrics every N steps")
     p.add_argument("--checkpoint", default=None,
                    help="Path to save checkpoint (saved every --log-every steps)")
@@ -79,7 +83,7 @@ def main(argv: list[str] | None = None) -> None:
         prior = TabICLPrior(prior_cfg, device=device)
     else:
         from tabzz.priors.learnable_hp_prior import LearnableHPPrior
-        hp_cfg = LearnableHPConfig(phi_lr=args.phi_lr)
+        hp_cfg = LearnableHPConfig(phi_lr=args.phi_lr, n_jobs=args.n_jobs)
         prior = LearnableHPPrior(hp_cfg, prior_cfg, device=device)
         phi_opt = torch.optim.AdamW(prior.parameters(), lr=args.phi_lr)
 

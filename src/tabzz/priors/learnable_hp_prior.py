@@ -1,6 +1,7 @@
 import math
 from dataclasses import dataclass
 
+import joblib
 import numpy as np
 import torch
 import torch.nn as nn
@@ -162,9 +163,12 @@ class LearnableHPPrior(nn.Module, Prior):
     def sample(self, batch_size: int, *, generator: torch.Generator) -> SyntheticBatch:
         """Sample a batch of synthetic datasets from the current phi distributions.
 
-        For each dataset: draws HP values, computes log_prob (attached to phi),
-        generates (X, y) via MLPSCM, then stacks into a SyntheticBatch.
-        Caches per-dataset log_probs for the subsequent log_prob() call.
+        Phase 1 (serial, main process): draw HP values and log_probs from phi,
+        and sample per-dataset num_features. All grad-carrying computation happens here.
+
+        Phase 2 (parallel workers, no grad): generate (X, y, d) via MLPSCM + Reg2Cls.
+        Workers receive plain Python values — no autograd graph crosses process boundaries.
+        Falls back to serial when reparam=True (Phase B requires the graph to stay alive).
 
         Args:
             batch_size: Number of datasets to generate.
@@ -182,31 +186,45 @@ class LearnableHPPrior(nn.Module, Prior):
         train_frac = np.random.uniform(cfg.min_train_size, cfg.max_train_size)
         train_size = max(2, int(seq_len * train_frac))
 
-        X_list, y_list, d_list, log_probs_list = [], [], [], []
-
+        # Phase 1: serial — HP sampling + log_prob (grad-carrying) + RNG draws
+        hp_dicts, log_probs_list, num_features_list = [], [], []
         for _ in range(batch_size):
             hp_dict, lp = self._sample_hp_values()
+            hp_dicts.append(hp_dict)
             log_probs_list.append(lp)
+            num_features_list.append(int(np.random.randint(cfg.min_features, cfg.max_features + 1)))
 
-            num_features = np.random.randint(cfg.min_features, cfg.max_features + 1)
-            # MLPSCM is a scratch-pad data generator — always run on CPU to avoid
-            # allocating temporary nn.Module weights on the accelerator each step.
-            X_i, y_i, d_i = generate_scm_dataset(
+        # Phase 2: dataset generation — no grad, parallelisable in Phase A
+        def _gen(hp_dict: dict, nf: int) -> tuple:
+            return generate_scm_dataset(
                 hp_dict=hp_dict,
                 seq_len=seq_len,
-                num_features=num_features,
+                num_features=nf,
                 train_size=train_size,
                 max_features=cfg.max_features,
                 max_classes=cfg.max_classes,
                 device="cpu",
             )
-            X_list.append(X_i)
-            y_list.append(y_i)
-            d_list.append(d_i)
 
-        X = torch.stack(X_list).to(self.device)                               # (B, T, H)
-        y = torch.stack(y_list).to(self.device)                               # (B, T)
-        d = torch.stack(d_list).to(self.device)                               # (B,)
+        n_jobs = 1 if self.reparam else self.cfg.n_jobs
+        if n_jobs != 1:
+            backend = self.cfg.joblib_backend
+            kw = {"n_jobs": n_jobs, "backend": backend}
+            if backend == "loky":
+                kw["inner_max_num_threads"] = 1
+            with joblib.parallel_config(**kw):
+                results = joblib.Parallel()(
+                    joblib.delayed(_gen)(h, nf)
+                    for h, nf in zip(hp_dicts, num_features_list)
+                )
+        else:
+            results = [_gen(h, nf) for h, nf in zip(hp_dicts, num_features_list)]
+
+        X_list, y_list, d_list = zip(*results)
+
+        X = torch.stack(list(X_list)).to(self.device)                         # (B, T, H)
+        y = torch.stack(list(y_list)).to(self.device)                         # (B, T)
+        d = torch.stack(list(d_list)).to(self.device)                         # (B,)
         train_sizes = torch.full((batch_size,), train_size, dtype=torch.long, device=self.device)
         seq_lens = torch.full((batch_size,), seq_len, dtype=torch.long, device=self.device)
         log_probs = torch.stack(log_probs_list)                               # (B,)

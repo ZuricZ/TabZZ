@@ -87,3 +87,5 @@ class LearnableHPConfig:
     entropy_weight: float = 0.1
     min_entropy: float = 0.3  # nats; entropy floor for discrete HP distributions
     reparam: bool = False  # Phase B gate — set True to activate DifferentiableMLPSCM
+    n_jobs: int = 1  # joblib workers for MLPSCM generation; >1 gives speedup on Linux/fork (not Windows/spawn); forced to 1 when reparam=True
+    joblib_backend: str = "loky"  # "loky" (processes, best on Linux) or "threading" (threads, avoids pickle)
