@@ -1,0 +1,1185 @@
+\documentclass[11pt]{article}
+\usepackage{lmodern}
+\usepackage{amssymb,amsmath,amsthm}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage[margin=1in]{geometry}
+\usepackage{hyperref}
+\hypersetup{hidelinks}
+\setlength{\emergencystretch}{3em}
+
+\newtheorem{proposition}{Proposition}
+\newtheorem{lemma}{Lemma}
+\newtheorem{corollary}{Corollary}
+\newtheorem{remark}{Remark}
+
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\KL}{\mathrm{KL}}
+\newcommand{\CRPS}{\mathrm{CRPS}}
+\newcommand{\ESS}{\mathrm{ESS}}
+\newcommand{\dC}{d_C^2}
+\newcommand{\ltheta}{\ell_\theta}
+\newcommand{\lref}{\ell^{\mathrm{ref}}}
+
+\title{Adversarial Post-Training of Tabular Foundation Models\\[4pt]
+\large From a Prior-Shaping Game to Reweighted Supervised Rounds}
+\author{}
+\date{}
+
+\begin{document}
+\maketitle
+
+\section*{Abstract}
+
+Tabular foundation models are pretrained on synthetic datasets drawn from a
+fixed, hand-designed prior, and released as frozen checkpoints. The prior is
+static: it spends equal effort on datasets the model has mastered and on its
+genuine weak spots. We develop, from first principles, a training scheme in
+which the data distribution itself responds to the model's weaknesses, and we
+show that this scheme --- a two-player game in its general form --- collapses
+into a remarkably simple procedure when applied as \emph{post-training} of a
+released checkpoint. The derivation is a single chain. A naive hard-dataset
+curriculum collapses onto unlearnable noise; the fix is to reward the
+adversary with \emph{regret} against a reference predictor rather than raw
+loss. Among all data distributions within a KL ball of the original prior, the
+worst case has a unique closed form: the exponential tilt of the prior by
+regret. The tilt cannot be sampled, but it does not need to be: importance
+sampling estimates it from prior samples alone, and the intractable density
+ratio collapses to a softmax of regrets --- the KL trust region survives as
+the temperature of these weights, not as a term in the loss. The adversary can
+also be realized in the generator's own parameters by score-function and
+reparameterization estimators, which is the expensive, saddle-like,
+pretraining-general form of the scheme. Freezing the generator, freezing the
+reward at a released checkpoint, and restricting the update to low-rank
+adapters kills each instability of the general game in turn, leaving
+reweighted supervised fine-tuning with a monotone regret-descent guarantee.
+With a strictly proper scoring rule as the loss --- CRPS with a structurally
+non-crossing quantile head, for regression --- the anti-collapse property is
+exact, and a robust variant of the loss follows from the same
+distributionally robust recipe applied one level down. The entire loop uses
+only synthetic data; with a gradient-boosted-tree reference, it trains the
+foundation model directly against the competitive metric it is benchmarked on.
+
+\section{Introduction}\label{sec:intro}
+
+Prior-data fitted networks amortize Bayesian inference
+\cite{muller2022pfn}: a transformer is trained on a vast stream of synthetic
+datasets sampled from a prior over data-generating processes, so that a single
+forward pass over a new dataset's context approximates the posterior
+predictive distribution. TabPFN
+\cite{hollmann2023tabpfn,hollmann2025tabpfn2} and TabICL
+\cite{qu2025tabicl,tabiclv2} instantiate this recipe for tabular data and now
+match or exceed tuned gradient-boosted trees on standard benchmarks.
+
+The prior in this recipe is \emph{static}. Once designed, it samples datasets
+independently of how well the model currently performs on them: the bulk of
+its probability mass may land on regions the model fit long ago, while rare
+but systematic failure modes are under-sampled. Every practitioner who has
+compared these models against gradient-boosted trees knows the resulting
+signature --- the foundation model wins on average and loses, persistently,
+on an identifiable minority of datasets. The question this paper develops is:
+\emph{can the model's own performance reshape the data distribution it trains
+on, so that training effort concentrates where it is needed --- without ever
+leaving the synthetic regime, and without the scheme degenerating?}
+
+The question is not new in spirit. APT \cite{apt2025} pretrains a tabular
+in-context learner against synthetic data agents that shift their generating
+distribution adversarially. But the construction is heuristic: a GAN-style
+generator, with no characterization of which distribution the adversary ought
+to target, no defense against the obvious failure mode (drifting toward
+unlearnable pure-noise data, on which \emph{every} model is poor), and the
+full cost and fragility of saddle-point training from scratch. Meanwhile, a
+second strand of work fine-tunes released checkpoints per downstream dataset
+\cite{ftTFM2025,exploringFT2026} or continues pretraining on curated real
+data \cite{realtabpfn2025,mitra2025}. What does not exist is what language
+modeling calls \emph{post-training}: a cheap, targeted second training phase,
+run once by the model builder on the model's own weaknesses, before any
+downstream use.
+
+This paper supplies both the theory and the procedure, and the two turn out
+to be the same thing seen at two levels of generality. We first derive the
+adversarial training scheme in full: which distribution the adversary should
+play (a unique answer, forced by a trust region), how to train against it
+when it cannot be sampled (importance sampling, with the trust region
+surviving as a softmax temperature), and how the adversary can alternatively
+be folded into the generator's own parameters (score-function and
+reparameterization estimators). This general form is a genuine two-player
+game, with the cost and the instabilities that implies; we are explicit about
+where they live. We then show that \emph{post-training a released checkpoint
+collapses the game}. Freezing the generator removes one player; freezing the
+reward at the checkpoint makes the importance weights exact constants;
+restricting the update to low-rank adapters bounds the remaining player to a
+neighborhood of a model that is already strong. What remains is reweighted
+supervised fine-tuning in rounds, with a monotone descent guarantee in place
+of a saddle-point hope --- and it runs on commodity hardware, because the
+expensive object (the checkpoint) is inherited, not trained.
+
+A reader familiar with post-training for language models will recognize the
+design: a frozen reference model, a scalar reward, a KL-anchored sampling
+distribution, a parameter-efficient update. The correspondence is developed
+in Section~\ref{sec:rlhf}, including the place where it honestly fails. One feature
+has no LLM analogue and is, we believe, the practical heart of the proposal:
+the reward is regret against a strong \emph{reference predictor} --- a
+gradient-boosted tree ensemble fit in-context on each synthetic dataset ---
+so the curriculum concentrates precisely on the datasets where the foundation
+model loses to the benchmark it is publicly compared against, and the
+training signal \emph{is} the competitive metric.
+
+\paragraph{Contributions.}
+(1) A first-principles derivation of adversarial data selection for
+prior-fitted models: regret reward (Section~\ref{sec:game}), unique worst-case tilt
+(Proposition~\ref{prop:tilt}), and a two-player game that contains
+adversarial pretraining \`a la APT as a special case --- but derived, with
+its safeguards forced by the formulation.
+(2) The estimation theory of the tilt: importance sampling as the unique
+bridge to an unsampleable target (Section~\ref{sec:is}); the observation that the
+KL trust region is \emph{absorbed into the weights} --- the learner's
+effective objective is an entropic risk, and the softmax-weighted gradient is
+its \emph{exact} gradient by Danskin's theorem, not a stop-gradient
+approximation (Proposition~\ref{prop:danskin}); and an exact
+characterization of the practical temperature rule: targeting effective
+sample size is a R\'enyi-2 trust region (Lemma~\ref{lem:ess}).
+(3) The generator-side realization (Section~\ref{sec:shaping}): score-function and
+reparameterization estimators that fold the tilt into the prior's parameters,
+with the KL anchor reappearing --- additively this time --- because ownership
+of the data distribution changes hands; instantiated on a real synthetic-prior
+generator.
+(4) The post-training collapse (Section~\ref{sec:post}): three freezes, each
+eliminating one instability of the general game; a round-based algorithm; and
+a regret-descent lemma (Lemma~\ref{lem:descent}).
+(5) A composition theorem (Section~\ref{sec:proper}): the anti-collapse property
+requires exactly strict propriety of the scoring rule; CRPS qualifies, with
+the Cram\'er distance playing the role KL plays for the log score; a
+structurally non-crossing quantile head makes CRPS closed-form and eliminates
+the quantile-crossing failure documented for current models
+\cite{distregeval2026,scoringbench2026}.
+(6) A robust variant of the loss by the same recipe one level down
+(Section~\ref{sec:cramer}): a Cram\'er-ball adversary on the predictive law
+collapses to a midpoint ridge, and the final training objective --- the
+single display the whole paper assembles --- is given in closed form
+(Section~\ref{sec:final}).
+
+\section{Setup}\label{sec:setup}
+
+\paragraph{The generative hierarchy.} Sampling a synthetic dataset is a
+two-level process, and the two levels host two different integrals that are
+easy to conflate. Generator hyperparameters $\phi$ index a prior
+$p_\phi(\psi)$ over \emph{latent data-generating processes} $\psi$ --- a
+structural causal model instance: graph, weights, noise scales, activations.
+Given $\psi$, rows are drawn and split, producing a dataset
+$D=(D_{\mathrm{train}},x_{\mathrm{test}},y_{\mathrm{test}})\sim p(D\mid\psi)$.
+The dataset marginal is
+\begin{equation}\label{eq:hierarchy}
+p_\phi(D)=\int p(D\mid\psi)\,p_\phi(\psi)\,d\psi,
+\qquad
+\E_{D\sim p_\phi}[\,\cdot\,]
+=\E_{\psi\sim p_\phi}\,\E_{D\sim p(\cdot\mid\psi)}[\,\cdot\,].
+\end{equation}
+$\phi_0$ denotes the released prior configuration; $p_{\phi_0}$ is the only
+distribution we can draw from, and we cannot evaluate its density.
+
+\paragraph{Model and loss.} The model with parameters $\theta$ maps a context
+$D_{\mathrm{train}}$ and test input $x_{\mathrm{test}}$ to a predictive
+distribution for $y_{\mathrm{test}}$, represented by its CDF
+$F_\theta(\cdot\mid D)$. The per-dataset loss is a scoring rule $S$ evaluated
+at the realized test pair,
+\begin{equation}\label{eq:loss}
+\ltheta(D)=S\big(F_\theta(\cdot\mid D),\,y_{\mathrm{test}}\big),
+\end{equation}
+with the log score $S(F,y)=-\log f(y)$ and the continuous ranked probability
+score ($\CRPS$) as the two instances of interest; until Section~\ref{sec:proper}
+the derivations are agnostic in $S$. Targets are standardized so that
+integrals over $y$ run over a fixed compact window $\mathcal Y=[a,b]$, the
+convention current models already adopt.
+
+\paragraph{Reference predictors and regret.} Fix a \emph{reference} that,
+given the same context $D_{\mathrm{train}}$, produces its own predictive CDF
+and hence a loss $\lref(D)$ on the same test pair, measured by the same rule
+$S$. Three instances, in decreasing order of privilege:
+\begin{itemize}
+\item \textbf{Oracle:} the true conditional law of the known generating
+process, ${\ell^{\mathrm{orc}}(D)=S(F(\,\cdot\mid
+x_{\mathrm{test}},\psi_D),y_{\mathrm{test}})}$. Computable at generation time
+as a \emph{forward} problem --- push exogenous noise through the known graph;
+closed form when the observed features contain all parents of the target,
+Rao--Blackwellized Monte Carlo otherwise.
+\item \textbf{Bayes:} the score of the posterior predictive under the prior,
+$\ell^{\mathrm{Bayes}}_\phi(D)$ --- the best any in-context learner can do.
+It requires the inverse problem that prior-fitted networks exist to avoid; we
+never compute it, and it appears only in the analysis.
+\item \textbf{Competitor:} a strong practical learner --- in this paper a
+gradient-boosted tree ensemble with quantile outputs --- fit on
+$D_{\mathrm{train}}$. This is our default: it needs no access to $\psi$,
+conditions on the context exactly as the model does, and makes the reward the
+competitive metric itself.
+\end{itemize}
+The \textbf{regret} of parameters $\theta$ on dataset $D$ is
+\begin{equation}\label{eq:regret}
+g_\theta(D)=\ltheta(D)-\lref(D).
+\end{equation}
+For the analysis we record the standard comparison in the form in which it is
+actually true:
+\begin{equation}\label{eq:chain}
+\E_D\big[\ell^{\mathrm{orc}}\big]\;\le\;
+\E_D\big[\ell^{\mathrm{Bayes}}_{\phi}\big]\;\le\;
+\E_D\big[\ltheta\big]
+\qquad\text{(expectations under }p_\phi\text{)}.
+\end{equation}
+The chain holds \emph{in expectation over datasets} --- pointwise, a realized
+$y_{\mathrm{test}}$ may well be likelier under the posterior predictive than
+under the true $\psi_D$ --- and expectations are all the theory uses. For a
+strictly proper $S$, the middle inequality is the statement that expected
+excess score over the Bayes predictive is a nonnegative divergence
+(Lemma~\ref{lem:proper} below); the left inequality is the value of knowing
+$\psi$.
+
+\section{From Hard Mining to a Game}\label{sec:game}
+
+\subsection{Why raw loss fails and regret is forced}\label{sec:whyregret}
+
+The naive curriculum --- sample datasets, keep those where the model does
+badly, train on those --- has a structural failure mode: it drifts toward
+intrinsically unlearnable datasets. A pure-noise dataset has a large loss for
+\emph{every} predictor; concentrating training there spends the entire budget
+on the noise floor, where there is no signal to learn. Any scheme that
+rewards an adversary with raw loss pays it for finding the unlearnable.
+
+The fix is to measure badness \emph{relative to what is attainable}: reward
+the adversary with the regret \eqref{eq:regret}. On pure noise, model and
+reference sit on the same floor and the regret is near zero; the adversary
+gains nothing there. On a learnable dataset the model handles poorly, the
+reference exposes the gap and the regret is large. With the competitor
+reference this reading becomes operational: the regret is positive exactly
+where the foundation model is \emph{beaten by the benchmark}, and driving it
+down is, verbatim, closing the competitive gap. (The remaining caveat ---
+a weak reference can manufacture spurious regret on very short contexts ---
+is handled by flooring the context length and ensembling the reference;
+Section~\ref{sec:collapse}.)
+
+\subsection{Which reweighting? The trust region answers uniquely}
+\label{sec:dro}
+
+Granting that training should emphasize high-regret datasets, \emph{how much}
+emphasis, with \emph{what} functional form? Rather than postulate a shape
+(power weights? top-$k$? threshold?), we let a single principle decide: train
+against the \emph{worst} data distribution the adversary can afford, where
+affordability means staying within a Kullback--Leibler budget of the
+original, well-designed prior. The budget is what keeps the adversary honest
+--- the original prior encodes real design knowledge, and we permit
+perturbation, not replacement. On the space of dataset distributions, where
+datasets are unordered atoms with no usable metric structure, KL is the
+canonical choice: it is relabeling-invariant, and (as we are about to see) it
+is the choice for which the worst case is computable from loss values alone.
+
+\begin{proposition}[Exponential tilt is the unique worst case]
+\label{prop:tilt}
+For a bounded reward $g(\cdot)$ and budget $\epsilon>0$, the problem
+\[
+\max_{\tilde p}\ \E_{\tilde p}\big[g(D)\big]
+\quad\text{s.t.}\quad
+\KL\big(\tilde p\,\|\,p_{\phi_0}\big)\le\epsilon,
+\qquad \textstyle\int\tilde p\,dD=1,\ \ \tilde p\ge0,
+\]
+has the unique solution
+\[
+\tilde p^{\,\beta}(D)
+=\frac{1}{Z(\beta)}\,p_{\phi_0}(D)\,e^{\beta g(D)},
+\qquad
+Z(\beta)=\E_{p_{\phi_0}}\big[e^{\beta g}\big],
+\]
+where $\beta\ge0$ is the multiplier dual to $\epsilon$, pinned by
+$\KL(\tilde p^{\,\beta}\,\|\,p_{\phi_0})=\epsilon$; this equation has a
+unique root because the KL is continuous and strictly increasing in $\beta$
+from $0$ (unless $g$ is a.s.\ constant).
+\end{proposition}
+
+\begin{proof}
+With multiplier $\lambda=1/\beta>0$ for the KL constraint and $\mu$ for
+normalization, the Lagrangian
+\[
+\mathcal F[\tilde p]
+=\int\tilde p\,g
+-\lambda\Big(\int\tilde p\log\tfrac{\tilde p}{p_{\phi_0}}-\epsilon\Big)
++\mu\Big(1-\int\tilde p\Big)
+\]
+is strictly concave in $\tilde p$ (the $-\lambda\KL$ term is strictly
+concave, the rest linear), so its unique stationary point is the global
+maximum. Setting the functional derivative
+$g-\lambda(\log\frac{\tilde p}{p_{\phi_0}}+1)-\mu$ to zero gives
+$\tilde p\propto p_{\phi_0}e^{g/\lambda}$, manifestly nonnegative;
+normalizing yields the stated form with $\beta=1/\lambda$. Substituting back,
+$\KL(\tilde p^{\,\beta}\|p_{\phi_0})
+=\beta\,\E_{\tilde p^{\,\beta}}[g]-\log Z(\beta)$, whose $\beta$-derivative
+is $\beta\,\mathrm{Var}_{\tilde p^{\,\beta}}(g)\ge0$, strict unless $g$ is
+constant; monotonicity gives the unique binding of $\beta$ to $\epsilon$.
+\end{proof}
+
+The Gibbs form is therefore not a modeling convenience: it is the unique
+robust answer, and $\beta$ is exactly the inverse temperature dual to the
+trust-region radius. $\beta=0$ recovers training on the original prior; large
+$\beta$ concentrates on the worst datasets. And because the optimum is an
+\emph{exponential family in the reward}, the unknown density $p_{\phi_0}$
+will cancel from everything we need to compute --- the property that makes
+the entire scheme implementable, and the deep reason KL was the right trust
+region on this space.
+
+\subsection{The game}\label{sec:thegame}
+
+Putting the two players face to face --- the model minimizing, the data
+distribution maximizing within its budget --- gives the central object of the
+paper:
+\begin{equation}\label{eq:game}
+\boxed{\;
+\min_\theta\ \ \max_{\tilde p}\ \
+\E_{D\sim\tilde p}\big[g_\theta(D)\big]
+\;-\;\tfrac{1}{\beta}\,\KL\big(\tilde p\,\|\,p_{\phi_0}\big).
+\;}
+\end{equation}
+(Since $\lref$ does not depend on $\theta$, the model may equivalently
+minimize $\E_{\tilde p}[\ltheta]$; we write the game in $g_\theta$ to make it
+zero-sum.) The scheme is GAN-like in silhouette --- a generator-side player
+and a model whose regret acts as the discriminating signal --- but nothing
+here was imposed by analogy: the reward was forced by the collapse argument
+(Section~\ref{sec:whyregret}), the exponential form by the trust region
+(Proposition~\ref{prop:tilt}). The next two sections are about \emph{playing}
+this game: the adversary's move can be realized in two different ways, with
+very different costs, and the choice between them is precisely the choice
+between pretraining and post-training.
+
+\section{Realizing the Adversary in Measure: Importance Sampling}
+\label{sec:is}
+
+Proposition~\ref{prop:tilt} \emph{defines} the adversary's optimal play
+$\tilde p^{\,\beta}$, and immediately confronts us with the problem that
+drives this section: \textbf{we cannot sample from $\tilde p^{\,\beta}$, and
+we cannot evaluate either density.} The only distribution we can draw from is
+the generator $p_{\phi_0}$ we actually possess. Training against a
+distribution we can describe but not sample is exactly the problem importance
+sampling exists to solve: it converts an expectation under the target into an
+expectation under the sampler, weighted by the density \emph{ratio} --- and
+the ratio is precisely where the exponential form pays off.
+
+\subsection{The bridge, and the cancellation that makes it computable}
+
+For any integrand $h$ and any target $\tilde p$ absolutely continuous with
+respect to $p_{\phi_0}$,
+\begin{equation}\label{eq:bridge}
+\E_{D\sim\tilde p}\big[h(D)\big]
+=\E_{D\sim p_{\phi_0}}\!\Big[\tfrac{\tilde p(D)}{p_{\phi_0}(D)}\,h(D)\Big].
+\end{equation}
+This identity holds for \emph{any} target, so by itself it carries no
+information --- the weight is a free object, and an arbitrary choice of
+weight is an arbitrary curriculum. The derivation of Section~\ref{sec:dro} is what
+removes the arbitrariness: substituting the unique worst case
+$\tilde p^{\,\beta}$ collapses the intractable ratio,
+\begin{equation}\label{eq:ratio}
+\frac{\tilde p^{\,\beta}(D)}{p_{\phi_0}(D)}
+=\frac{e^{\beta g(D)}}{Z(\beta)} .
+\end{equation}
+The unknown densities cancel; only the regret survives. This is the whole
+connection in one line: \emph{DRO chooses which distribution to target;
+importance sampling supplies the estimator for it; the exponential tilt is
+the common term that makes the two steps interlock.} Drop the DRO step and
+the weight is unmotivated; drop the IS step and the target is unsampleable.
+
+The normalizer $Z(\beta)$ is itself an intractable expectation, so over a
+minibatch $D_1,\dots,D_N\sim p_{\phi_0}$ we use the self-normalized (SNIS)
+estimator,
+\begin{equation}\label{eq:snis}
+\hat w_i=\frac{e^{\beta g(D_i)}}{\sum_{j=1}^{N}e^{\beta g(D_j)}},
+\qquad
+\E_{\tilde p^{\,\beta}}\big[h\big]\ \approx\ \sum_{i=1}^N\hat w_i\,h(D_i)
+\end{equation}
+--- a softmax over regrets within the batch, trivial to implement, biased at
+finite $N$ and consistent as $N\to\infty$.
+
+\begin{remark}[Shift invariance]\label{rem:shift}
+The weights \eqref{eq:snis} are invariant under $g\mapsto g+c$ for any
+per-batch constant. Only \emph{relative} regret within a batch matters: a
+reference that is uniformly miscalibrated by a constant score offset induces
+the same curriculum as a perfectly calibrated one. The choice of reference is
+more forgiving than it first appears.
+\end{remark}
+
+\subsection{Where did the KL go? The trust region is the temperature}
+\label{sec:entropic}
+
+A reader comparing \eqref{eq:game} with \eqref{eq:snis} will notice that the
+KL penalty has disappeared from the learner's loss. It has not been dropped;
+it has been \emph{spent}. Evaluating the inner maximum of \eqref{eq:game} in
+closed form (the Donsker--Varadhan identity \cite{donsker1975}, or directly
+from Proposition~\ref{prop:tilt}) gives
+\begin{equation}\label{eq:entropic}
+V_\beta(\theta)\;:=\;
+\max_{\tilde p}\Big\{\E_{\tilde p}[g_\theta]
+-\tfrac1\beta\KL(\tilde p\|p_{\phi_0})\Big\}
+\;=\;\tfrac1\beta\log\,\E_{p_{\phi_0}}\!\big[e^{\beta g_\theta}\big].
+\end{equation}
+The learner's effective objective is an \emph{entropic risk} --- a scaled
+log-moment-generating function of the regret. The KL is inside the logarithm:
+it determined \emph{which} reweighting the learner faces, and it survives as
+the inverse temperature $\beta$ of the softmax. Tighter budget, flatter
+weights; infinite budget, all weight on the single worst dataset. There is no
+missing term.
+
+This view also settles, exactly, a question that is usually fudged: when the
+weights depend on $\theta$ (through $g_\theta$), should gradients flow
+through them?
+
+\begin{proposition}[The weighted gradient is exact, by Danskin]
+\label{prop:danskin}
+The entropic risk \eqref{eq:entropic} is differentiable in $\theta$ with
+\[
+\nabla_\theta V_\beta(\theta)
+=\E_{D\sim\tilde p^{\,\beta}_\theta}\big[\nabla_\theta\,g_\theta(D)\big]
+=\E_{D\sim\tilde p^{\,\beta}_\theta}\big[\nabla_\theta\,\ltheta(D)\big],
+\]
+where $\tilde p^{\,\beta}_\theta\propto p_{\phi_0}e^{\beta g_\theta}$ is the
+adversary's best response at the current $\theta$. Consequently the
+SNIS-weighted gradient $\sum_i\hat w_i\nabla_\theta\ltheta(D_i)$, with the
+weights treated as constants, is a consistent estimator of the \emph{exact}
+gradient of the robust objective --- not a stop-gradient approximation.
+\end{proposition}
+
+\begin{proof}
+Differentiate \eqref{eq:entropic} directly:
+$\nabla_\theta V_\beta
+=\frac{1}{\beta}\,
+\frac{\E_{p_{\phi_0}}[e^{\beta g_\theta}\,\beta\nabla_\theta g_\theta]}
+     {\E_{p_{\phi_0}}[e^{\beta g_\theta}]}
+=\E_{\tilde p^{\,\beta}_\theta}[\nabla_\theta g_\theta]$,
+and $\nabla_\theta g_\theta=\nabla_\theta\ltheta$ since $\lref$ is
+$\theta$-free. This is Danskin's theorem \cite{danskin1967} in its smooth
+form: at the inner player's (unique) best response, the envelope derivative
+is the partial derivative, and the dependence of the maximizer on $\theta$
+contributes nothing.
+\end{proof}
+
+\begin{remark}[The covariance term, and why we do not need it]
+\label{rem:cov}
+A different object --- the tilted \emph{loss} functional
+$\tilde{\mathcal L}(\theta)=\E_{\tilde p^{\,\beta}_\theta}[\ltheta]$, in
+which the tilt is regarded as part of the objective rather than as an
+adversary's play --- has gradient
+$\E_{\tilde p}[\nabla\ltheta]
++\beta\,\mathrm{Cov}_{\tilde p}(\ltheta,\nabla_\theta\ltheta)$, the extra
+term coming from differentiating the normalizer. The game view of
+\eqref{eq:game} is what makes the simpler gradient the \emph{right} one: the
+adversary's response is its own player's move, not a term to differentiate
+through. (Post-training will shortly give a second, independent reason the
+weights are constants: the reward itself will be frozen.)
+\end{remark}
+
+\subsection{Setting the temperature: ESS targeting is a R\'enyi-2 trust
+region}\label{sec:ess}
+
+Proposition~\ref{prop:tilt} binds $\beta$ to the budget $\epsilon$ through a
+population equation. In practice the binding quantity should be the one that
+actually hurts: the \emph{variance} of the SNIS estimator, measured by the
+effective sample size
+$\ESS(\beta)=\big(\sum_iw_i\big)^2/\sum_iw_i^2=1/\sum_i\hat w_i^2$ with
+$w_i=e^{\beta g_i}$. Choosing $\beta$ to hit a target $\ESS=\alpha N$ is
+standard practice; the following lemma shows it is not a heuristic
+replacement for the KL budget but the same kind of object.
+
+\begin{lemma}[ESS targeting]\label{lem:ess}
+Let $\hat p$ be the uniform distribution on the batch
+$\{D_1,\dots,D_N\}$ and $\hat p^{\,\beta}$ the normalized tilt with weights
+$\hat w_i$. Then, exactly,
+\[
+\log\frac{N}{\ESS(\beta)}
+=D_2\big(\hat p^{\,\beta}\,\big\|\,\hat p\big),
+\]
+the R\'enyi divergence of order~2. Moreover $\ESS$ is non-increasing in
+$\beta\ge0$ --- strictly decreasing unless all $g_i$ are equal --- with
+$\ESS(0)=N$, so for any feasible target $\alpha N$ the equation
+$\ESS(\beta)=\alpha N$ has a unique solution, found by bisection.
+\end{lemma}
+
+\begin{proof}
+$D_2(\hat p^{\,\beta}\|\hat p)
+=\log\sum_i\frac{(\hat w_i)^2}{1/N}
+=\log\big(N\sum_i\hat w_i^2\big)
+=\log\frac{N}{\ESS(\beta)}$. For monotonicity, write
+$\log\ESS(\beta)=2\log\sum_ie^{\beta g_i}-\log\sum_ie^{2\beta g_i}$ and
+differentiate:
+\[
+\tfrac{d}{d\beta}\log\ESS(\beta)
+=2\big(\E_{\hat p^{\,\beta}}[g]-\E_{\hat p^{\,2\beta}}[g]\big)\ \le\ 0,
+\]
+since $\beta\mapsto\E_{\hat p^{\,\beta}}[g]$ is non-decreasing (its
+derivative is a variance) and $2\beta\ge\beta$; strictness and
+$\ESS(0)=N$ are immediate.
+\end{proof}
+
+Targeting $\ESS=\alpha N$ (we use $\alpha=\tfrac12$) is thus a trust region
+in the same divergence family as the KL of Section~\ref{sec:dro}, placed at the
+radius that directly controls estimator variance, and solved per batch in
+microseconds. The population KL budget remains the interpretation; ESS
+targeting is its variance-aware empirical rendering.
+
+\section{Realizing the Adversary in Parameters: Reshaping the Generator}
+\label{sec:shaping}
+
+Reweighting realizes the tilt exactly but passively: hard datasets must
+still be \emph{found} by sampling from $p_{\phi_0}$, and if they are rare,
+most samples earn small weights and the effective batch shrinks
+(Lemma~\ref{lem:ess} quantifies the cost). The stronger move is to make the
+generator \emph{natively} produce harder datasets: shift its hyperparameters
+$\phi$ so that the prior itself approaches the tilt. This is the adversary
+realized in parameters --- the pretraining-general form of the game, with a
+second trainable player.
+
+\subsection{The objective, and the return of the KL}
+
+The generator-side player solves
+\begin{equation}\label{eq:shapingobj}
+\max_\phi\ \ \E_{D\sim p_\phi}\big[g_\theta(D)\big]
+\;-\;\tfrac1\beta\,\KL\big(p_\phi\,\|\,p_{\phi_0}\big).
+\end{equation}
+Note what happened to the trust region. In Section~\ref{sec:is} the data
+distribution was the adversary's \emph{move}, optimized out in closed form,
+and the KL was absorbed into the softmax temperature. Here the data
+distribution is a \emph{trainable player's parameters}, the maximization is
+performed by gradient steps rather than in closed form, and the KL therefore
+survives as an explicit additive penalty in that player's loss --- where it
+is not optional but mandatory: unconstrained, $\phi$ runs to degeneracy. The
+principle is worth stating because it organizes the whole paper:
+\emph{where the KL appears depends on who owns the variable.} Owned by an
+adversary that is optimized out, it becomes a temperature; owned by a player
+that takes gradient steps, it stays a penalty. (It will vanish entirely in
+Section~\ref{sec:post}, when the variable is frozen.)
+
+By Proposition~\ref{prop:tilt} applied with $p_{\phi_0}$ in the reference
+slot, the unconstrained-over-distributions optimum of \eqref{eq:shapingobj}
+is the very tilt $\tilde p^{\,\beta}$ of Section~\ref{sec:dro}. But
+\eqref{eq:shapingobj} maximizes only over the \emph{reachable family}
+$\{p_\phi\}$: the solution is the KL-\emph{projection} of the tilt onto the
+generator's parameterization. An arbitrary reweighting of datasets need not
+correspond to any setting of depth, noise-scale, and activation knobs. This
+is the honest reason reshaping and reweighting are complementary rather than
+redundant: shaping moves the sampler as close to the tilt as its family
+allows, and reweighting covers the remainder exactly.
+
+\subsection{Score-function estimator for the structural prior}
+
+Most of an SCM generator is discrete and structural --- graph depth from a
+categorical, node counts, activation choices --- so sampling is not
+differentiable in $\phi$. The score-function (REINFORCE) estimator requires
+only that the generator's random choices have tractable probabilities:
+\begin{equation}\label{eq:reinforce}
+\nabla_\phi\,\E_{p_\phi}\big[g_\theta\big]
+=\E_{p_\phi}\big[g_\theta(D)\,\nabla_\phi\log p_\phi(D)\big]
+\ \approx\
+\frac1N\sum_{i=1}^N\big(g_\theta(D_i)-\bar g\big)\,
+\nabla_\phi\log p_\phi(D_i),
+\end{equation}
+where the batch-mean baseline $\bar g=\frac1N\sum_jg_\theta(D_j)$ is the
+standard variance reduction (it changes nothing in expectation since
+$\E[\nabla_\phi\log p_\phi]=0$). This is policy gradient with the SCM sampler
+as the policy and the regret as the reward; $\nabla_\phi\log p_\phi(D)$ is
+the sum of the log-probability gradients of the sampler's realized choices.
+
+\subsection{Reparameterization for the continuous knobs}
+
+For continuous hyperparameters --- noise scales, edge-weight scales, mixing
+coefficients --- write the sampled dataset as a deterministic transform of
+fixed noise, $D=h_\phi(\xi)$ with $\xi\sim p(\xi)$, and differentiate
+directly through the generator:
+$\nabla_\phi\,\E_\xi[g_\theta(h_\phi(\xi))]
+=\E_\xi[\nabla_\phi\,g_\theta(h_\phi(\xi))]$. Where applicable this has far
+lower variance than \eqref{eq:reinforce}; in practice the two coexist ---
+reparameterization for the continuous knobs, the score function for the
+discrete structure.
+
+\paragraph{Instantiation.} We instantiate both estimators for the TabICL
+generator family: the continuous hyperparameters of the SCM prior flow
+through a differentiable reparameterization of the generator, the discrete
+structural choices expose categorical log-probabilities for
+\eqref{eq:reinforce}, and hard guard rails on the hyperparameter ranges
+implement the trust region of \eqref{eq:shapingobj} in its constrained form.
+Feasibility is thus not hypothetical; we have the machinery running under
+test. Its experimental evaluation, however, is deliberately scoped as an
+ablation: the headline procedure of this paper does not depend on it, for
+reasons the next section makes structural.
+
+\subsection{The cost of the general game}\label{sec:cost}
+
+It is worth pausing on what \eqref{eq:game} with a trainable $\phi$ actually
+demands, because the list is exactly what Section~\ref{sec:post} deletes. The
+reward $g_\theta$ moves at every model step, so the $\phi$-player chases a
+moving target; if the regret is measured against the prior-dependent Bayes
+baseline, the $\phi$-player moves its own reward's reference as well;
+REINFORCE on a high-dimensional structural prior is noisy even with
+baselines; and the alternation of two gradient players is a saddle-point
+iteration, with the two-timescale and trust-region care familiar from GAN
+and actor--critic training. None of this is fatal --- APT \cite{apt2025}
+trains a model this way --- but all of it is cost and fragility, paid from
+scratch, for every run.
+
+\section{The Post-Training Collapse}\label{sec:post}
+
+Now suppose --- as is in fact the situation --- that a strong checkpoint
+$\theta_0$ already exists: pretrained by someone else, on the prior
+$p_{\phi_0}$, at a compute scale we do not wish to repeat. The question
+changes from \emph{train a model adversarially from scratch} to
+\emph{spend a modest additional budget exactly where the released model is
+weak}. We claim this is not merely the affordable version of the game of
+Section~\ref{sec:thegame}; it is the version in which the game becomes well-posed.
+Three freezes, each removing one instability of Section~\ref{sec:cost}:
+
+\paragraph{Freeze 1: the generator ($\phi=\phi_0$).} Drop the $\phi$-player
+entirely. The adversary acts by reweighting alone (Section~\ref{sec:is}), which
+realizes the tilt \emph{exactly} (no projection gap), with the SNIS variance
+controlled by the ESS rule. All of Section~\ref{sec:shaping}'s machinery ---
+REINFORCE variance, score availability, the moving prior --- exits the
+critical path, surviving only as an optional ablation.
+
+\paragraph{Freeze 2: the reward (rounds).} Replace the continuously moving
+reward $g_\theta$ by the regret of the \emph{round-start} model. For rounds
+$k=0,1,2,\dots$ set
+\begin{equation}\label{eq:frozenreward}
+g_k(D)=\ell_{\theta_k}(D)-\lref(D),
+\end{equation}
+computed under no-grad ($\theta_0$ is the released checkpoint in round 0).
+Within a round, $g_k$ is a fixed function of the dataset: the tilt
+$\tilde p_k\propto p_{\phi_0}e^{\beta_kg_k}$ is a fixed distribution, the
+SNIS weights are constants with respect to the trainable parameters --- now
+by \emph{construction}, independently of the Danskin argument
+(Remark~\ref{rem:cov}) --- and the inner loop is plain supervised learning
+on a fixed reweighted distribution. The moving-target pathology is not
+mitigated; it is gone. Note also that the KL term of \eqref{eq:game} is a
+constant with respect to $\theta$ once $\tilde p_k$ is fixed, so the learner
+correctly drops it: this is the third and final station of the
+KL-ownership principle (temperature in Section~\ref{sec:is}, penalty in
+Section~\ref{sec:shaping}, constant here).
+
+\paragraph{Freeze 3: most of the model (low-rank updates).} Restrict the
+update to a low-rank perturbation of the checkpoint,
+\begin{equation}\label{eq:lora}
+\theta=\theta_0+BA,\qquad \mathrm{rank}\le r\ll\dim\theta,
+\end{equation}
+applied to the in-context-learning attention blocks and the head (LoRA
+\cite{hu2022lora}), optionally augmented by a soft anchor: a distillation
+penalty toward the checkpoint's own predictions on \emph{un-tilted} data,
+\begin{equation}\label{eq:anchor}
+\Lambda(\theta)
+=\E_{D\sim p_{\phi_0}}\Big[\dC\big(F_\theta(\cdot\mid D),\,
+F_{\theta_0}(\cdot\mid D)\big)\Big],
+\end{equation}
+trivially computable from the two models' quantile vectors. ($\dC$ is the
+squared Cram\'er distance, defined in Section~\ref{sec:proper}; using it here keeps
+the anchor in the same geometry as the loss.) Rank is the hard rendering and
+$\gamma\Lambda$ the soft rendering of the same idea: the post-trained model
+must stay in a neighborhood of a checkpoint that is already strong, exactly
+as RLHF anchors the policy to its reference. This guards the failure mode
+that tilted training invites --- improving on the hard region while drifting
+off the prior's bulk --- and the evaluation protocol includes a
+\emph{no-regression panel} (performance on a uniform $p_{\phi_0}$ holdout
+and on the datasets where the checkpoint already beats the reference) to
+verify the guard empirically.
+
+\subsection{The algorithm}\label{sec:algorithm}
+
+The three freezes leave the following procedure. \textbf{Round $k$:}
+\begin{enumerate}
+\item \emph{Score.} Sample an evaluation stream from $p_{\phi_0}$; compute
+$g_k(D)$ by \eqref{eq:frozenreward} with the frozen round-start model and
+the reference (un-ridged scores; Remark~\ref{rem:reward-ridge}).
+\item \emph{Fine-tune.} For each step: draw a batch
+$D_1,\dots,D_N\sim p_{\phi_0}$; set $\beta_k$ by the ESS rule
+(Lemma~\ref{lem:ess}); form $\hat w_i=\mathrm{softmax}_i(\beta_kg_k(D_i))$;
+descend
+$\sum_i\hat w_i\,\ltheta(D_i)+\gamma\,\hat\Lambda(\theta)$
+with respect to the adapter parameters $(B,A)$ only, where $\hat\Lambda$ is
+\eqref{eq:anchor} on a small un-tilted batch.
+\item \emph{Advance.} $\theta_{k+1}\leftarrow\theta$; re-score; repeat until
+the regret panel flattens.
+\end{enumerate}
+The loss $\ltheta$ is specified in Section~\ref{sec:proper}--\ref{sec:cramer}, and
+the assembled objective is displayed in Section~\ref{sec:final}.
+
+\subsection{What the collapse buys: a descent guarantee}
+
+In the general game one hopes for convergence to a saddle point. After the
+freezes, something can be \emph{proved}, and the proof is two lines ---
+which is the point: the structure, not the analysis, is doing the work.
+
+\begin{lemma}[Regret descent]\label{lem:descent}
+Fix round $k$ with tilt $\tilde p_k\propto p_{\phi_0}e^{\beta_kg_k}$.
+Suppose the inner loop achieves
+$\E_{\tilde p_k}[\ell_{\theta_{k+1}}]\le\E_{\tilde p_k}[\ell_{\theta_k}]$,
+and the reference is fixed. Then:
+\begin{enumerate}
+\item[(i)] \emph{Tilted regret is non-increasing:}
+$\E_{\tilde p_k}[g_{k+1}]\le\E_{\tilde p_k}[g_k]$, where
+$g_{k+1}=\ell_{\theta_{k+1}}-\lref$.
+\item[(ii)] \emph{The tilt is at least as harsh as the prior:} for every
+$\beta_k\ge0$,
+$\E_{\tilde p_k}[g_k]\ \ge\ \E_{p_{\phi_0}}[g_k]$, with equality iff $g_k$
+is a.s.\ constant. The quantity being driven down in (i) therefore dominates
+the average regret under the original prior.
+\item[(iii)] If the inner loop achieves \emph{pointwise} descent on the
+support of $\tilde p_k$, then the positive part also descends:
+$\E_{\tilde p_k}[\max(0,g_{k+1})]\le\E_{\tilde p_k}[\max(0,g_k)]$.
+\end{enumerate}
+\end{lemma}
+
+\begin{proof}
+(i) $g_{k+1}-g_k=\ell_{\theta_{k+1}}-\ell_{\theta_k}$ since $\lref$ is
+fixed; take $\E_{\tilde p_k}$. (ii) $\beta\mapsto\E_{\tilde p^\beta}[g_k]$
+has derivative $\mathrm{Var}_{\tilde p^\beta}(g_k)\ge0$ and equals
+$\E_{p_{\phi_0}}[g_k]$ at $\beta=0$. (iii) Pointwise descent gives
+$g_{k+1}\le g_k$ a.e.\ $[\tilde p_k]$, and $x\mapsto\max(0,x)$ is monotone.
+\end{proof}
+
+The lemma is deliberately modest, and its honesty is informative. Item (iii)
+isolates the one real assumption behind the claim one wants (``the model
+stops losing anywhere''): the update must not trade losses \emph{within} the
+tilted region. A LoRA rank too small to fit that region is the realistic way
+(iii) fails --- which is why rank is a swept parameter, and why the regret
+panel is monitored per round rather than only at the end. Note finally the
+deliberate asymmetry across rounds: round $k$'s improvement is measured
+under round $k$'s tilt, and the next round \emph{re-tilts} toward whatever
+regret remains --- mass migrates to the next-hardest region as the current
+one is absorbed. The curriculum exhausts itself exactly when regret is flat
+across the prior's support, which is the success criterion, not a failure
+mode.
+
+\subsection{The post-training correspondence}\label{sec:rlhf}
+
+The assembled design --- frozen reference model, scalar reward, anchored
+sampling distribution, parameter-efficient update --- is the RLHF template,
+and the map is worth making exact, including the one place it fails.
+
+\begin{center}
+\begin{tabular}{ll}
+\toprule
+Post-training for LLMs & This work \\
+\midrule
+frozen reference policy $\pi_{\mathrm{ref}}$ & checkpoint $\theta_0$
+(round-start $\theta_k$) \\
+reward model $r(x,y)$ & regret $g_k=\ell_{\theta_k}-\lref$ \\
+prompt distribution & synthetic prior $p_{\phi_0}$ \\
+PPO/GRPO update & SNIS-reweighted supervised step on LoRA \\
+reward hacking guard & regret reward (noise floor cancels) \\
+$\KL(\pi\|\pi_{\mathrm{ref}})$ on the \emph{policy}
+& rank $r$ + anchor $\gamma\Lambda$ on the \emph{model} \\
+--- (no analogue) & $\KL(\tilde p\|p_{\phi_0})$ on the \emph{data},
+absorbed as temperature \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The disanalogy is the last two rows. RLHF's KL penalizes the trainable
+policy, so it appears in the loss; our data-side KL constrains the
+\emph{adversary's} variable and is therefore spent in the weights
+(Section~\ref{sec:entropic}), while the role of RLHF's policy-KL is played on our
+side by the rank constraint and the distillation anchor. One further
+difference favors the tabular setting: our ``reward model'' is not a learned
+proxy of human preference but the measured loss gap against the strongest
+classical competitor --- the exact quantity benchmarks report --- so reward
+misspecification, RLHF's chronic disease, is reduced to the (auditable)
+adequacy of the reference fit.
+
+\section{Which Losses May Play: Proper Scoring Rules}\label{sec:proper}
+
+Everything so far is agnostic in the scoring rule $S$; Proposition
+\ref{prop:tilt} holds for any bounded reward. But one load-bearing claim is
+\emph{not} free: the anti-collapse argument of Section~\ref{sec:whyregret} asserted
+that on unlearnable data the regret is near zero. That assertion is a
+property of the loss, and the exact requirement has a name.
+
+A scoring rule is \emph{strictly proper} if its expected score
+$s(F,G)=\E_{Y\sim G}[S(F,Y)]$ satisfies $s(F,G)\ge s(G,G)$ with equality iff
+$F=G$; the induced divergence is $d_S(F,G)=s(F,G)-s(G,G)\ge0$.
+
+\begin{lemma}[Proper scoring rules compose with the tilt]\label{lem:proper}
+Let $S$ be strictly proper, and let $F_r$ denote the reference predictive on
+a given context. Then the conditional expected regret decomposes as
+\[
+\E\big[g_\theta(D)\,\big|\,D_{\mathrm{train}},x_{\mathrm{test}}\big]
+=d_S\big(F_\theta,\,G_0\big)\;-\;d_S\big(F_r,\,G_0\big),
+\]
+where $G_0$ is the true conditional law of the target. In particular:
+(a) on data where no predictor can beat the noise floor
+($d_S\approx0$ for both), expected regret is $\approx0$ and the tilt
+assigns no extra mass --- the anti-collapse property;
+(b) the argument uses only strict propriety, so it holds verbatim for the
+log score, where $d_S=\KL$, and for CRPS, where $d_S$ is the squared
+Cram\'er distance (below);
+(c) for a non-proper loss the decomposition fails, the excess loses its
+meaning as distance-from-optimal, and the anti-collapse guarantee is void.
+\end{lemma}
+
+\begin{proof}
+Conditioning on the context and test input,
+$\E[S(F,y_{\mathrm{test}})\mid\cdot]=s(F,G_0)=s(G_0,G_0)+d_S(F,G_0)$ by the
+definition of $d_S$; subtract the same identity for $F_r$ and the shared
+floor $s(G_0,G_0)$ cancels. Claims (a)--(c) read off the display.
+\end{proof}
+
+\paragraph{CRPS, and the divergence it induces.} For regression the rule of
+choice is the continuous ranked probability score,
+\[
+\CRPS(F,y)=\int_{\mathcal Y}\big(F(z)-\mathbf 1[z\ge y]\big)^2dz,
+\]
+and the object it induces is the \emph{squared Cram\'er distance} between
+CDFs,
+\[
+\dC(F,G)=\int_{\mathcal Y}\big(F(y)-G(y)\big)^2dy ,
+\]
+of which CRPS is the restriction of one argument to a Dirac:
+$\CRPS(F,y)=\dC(F,\delta_y)$. The two are linked by the Gneiting--Raftery
+identity \cite{gneiting2007}
+\begin{equation}\label{eq:gr}
+\E_{Y\sim G}\big[\CRPS(F,Y)\big]
+=\dC(F,G)+\int_{\mathcal Y}G(1-G)\,dy ,
+\tag{$\star$}
+\end{equation}
+i.e.\ expected CRPS $=$ distance-to-truth $+$ an $F$-independent noise floor:
+CRPS is strictly proper with $d_S=\dC$, and Lemma~\ref{lem:proper} applies
+with the Cram\'er distance in the role KL plays for the log score.
+
+\paragraph{A head that cannot cross.} Current models already train
+quantile-based regression heads --- TabICL~v2 predicts 999 quantiles under
+pinball loss, which is a quadrature of CRPS since
+$\CRPS=2\int_0^1\mathrm{pinball}_\tau\,d\tau$ --- yet produce
+\emph{crossing} quantiles on real data \cite{distregeval2026,
+scoringbench2026}: predicted quantile curves that violate monotonicity,
+hence predictive ``CDFs'' that are not CDFs. We remove the failure
+structurally: the head outputs a base quantile plus cumulative softplus
+increments, so $q_{\tau_1}\le\dots\le q_{\tau_m}$ holds by construction,
+$F_\theta$ is a genuine CDF, and both CRPS (by quadrature over the head's
+levels) and the Cram\'er anchor \eqref{eq:anchor} are closed-form in the
+quantile vector. Crossing rate, a reported metric for current models, is
+identically zero here.
+
+\begin{remark}[What is excluded]
+Distance-weighted ordinal cross-entropy on discretized targets is not
+proper; by Lemma~\ref{lem:proper}(c) it may not drive the curriculum. If a
+non-proper loss is nevertheless required, the curriculum can fall back on a
+learning-progress reward $R=-\Delta_t\ltheta$ (the reference cancels in the
+temporal difference); we treat this as an ablation, not the main path.
+\end{remark}
+
+\section{A Robust Variant of the Loss, by the Same Recipe}\label{sec:cramer}
+
+The reader has now seen the move twice: pick the space an adversary acts on,
+give it a budget in the divergence canonical to that space, and the worst
+case collapses to a computable form (a softmax temperature in
+Section~\ref{sec:is}; a penalty in Section~\ref{sec:shaping}). This section plays the
+same move one level down, and the result is the final ingredient of the
+training objective. It is strictly optional --- the procedure of
+Section~\ref{sec:post} is complete with plain CRPS --- but it answers a question a
+careful implementer will ask: \emph{the synthetic $y$-noise is itself a
+modeling choice of the prior; should the loss not be robust to it?}
+
+At this inner level the adversary perturbs the conditional law
+$G(\cdot\mid D)$ of the target around its nominal $G_0(\cdot\mid D)$. The
+space is now distributions on the \emph{ordered} real line, naturally
+represented by CDFs --- so the canonical budget is not KL (which is blind to
+the order and to how far mass moves) but the squared $L^2$ distance between
+CDFs: the Cram\'er distance, which \eqref{eq:gr} has already identified as
+the divergence canonically paired with CRPS. The same symmetry logic that
+forced KL on the unordered dataset space forces Cram\'er here.
+
+\begin{proposition}[The Cram\'er adversary buys a midpoint ridge]
+\label{prop:ridge}
+Fix a dataset $D$, abbreviate $F_\theta=F_\theta(\cdot\mid D)$,
+$G_0=G_0(\cdot\mid D)$, and consider
+\[
+V_\eta(F_\theta)
+=\sup_{G}\ \E_{Y\sim G}\big[\CRPS(F_\theta,Y)\big]
+-\tfrac{1}{2\eta}\,\dC(G,G_0),
+\]
+the supremum over bounded measurable $G$ on $\mathcal Y$ (CDF validity is
+discussed in Remark~\ref{rem:cdf}). The maximizer is unique,
+\[
+G^\star=G_0+\eta\,(1-2F_\theta),
+\]
+and the value is the nominal expected CRPS plus a ridge penalizing distance
+from the uninformative midpoint:
+\[
+V_\eta(F_\theta)
+=\E_{Y\sim G_0}\big[\CRPS(F_\theta,Y)\big]
++2\eta\,\big\|F_\theta-\tfrac12\big\|_{L^2(\mathcal Y)}^2 .
+\]
+\end{proposition}
+
+\begin{proof}
+By \eqref{eq:gr} and expansion of the Cram\'er term,
+\[
+\E_{Y\sim G}\big[\CRPS(F_\theta,Y)\big]
+=\int(F_\theta-G)^2+\int G(1-G)
+=\int F_\theta^2+\int G\,(1-2F_\theta):
+\]
+the $\int G^2$ terms cancel --- the noise floor's concavity in $G$ exactly
+offsets the distance term's convexity --- leaving an objective \emph{linear}
+in $G$. The supremum of a linear functional minus the quadratic penalty
+separates pointwise in $y$: maximize over $u=G(y)$
+\[
+u\big(1-2F_\theta(y)\big)-\tfrac{1}{2\eta}\big(u-G_0(y)\big)^2,
+\]
+a strictly concave parabola with unique maximizer
+$u^\star=G_0(y)+\eta(1-2F_\theta(y))$, which is $G^\star$. Substituting
+back and using the first display in reverse,
+\[
+V_\eta=\E_{G_0}\big[\CRPS(F_\theta,Y)\big]
++\eta\!\int(1-2F_\theta)^2-\tfrac{\eta}{2}\!\int(1-2F_\theta)^2
+=\E_{G_0}\big[\CRPS(F_\theta,Y)\big]
++\tfrac{\eta}{2}\!\int(1-2F_\theta)^2,
+\]
+and $\tfrac{\eta}{2}(1-2F_\theta)^2=2\eta(F_\theta-\tfrac12)^2$.
+\end{proof}
+
+Since we observe one draw $y_{\mathrm{test}}\sim G_0(\cdot\mid D)$ per
+dataset, the per-sample loss
+\begin{equation}\label{eq:ridgeloss}
+\ell^{\,\eta}_\theta(D)
+=\CRPS\big(F_\theta(\cdot\mid D),y_{\mathrm{test}}\big)
++2\eta\,\big\|F_\theta(\cdot\mid D)-\tfrac12\big\|_{L^2(\mathcal Y)}^2
+\end{equation}
+is an unbiased estimate of $V_\eta(F_\theta)$; with the monotone head both
+terms are closed-form (quadrature for the CRPS, a fixed $y$-grid for the
+ridge).
+
+\begin{remark}[CDF validity of the adversary]\label{rem:cdf}
+The unconstrained maximizer $G^\star$ is a valid CDF whenever $\eta$ is
+small relative to the slope of $G_0$; for larger $\eta$ the unconstrained
+value is an upper bound and the true adversary is its projection onto the
+CDF set. Since the ridge is used as a training term at small $\eta$, the
+unconstrained form is the relevant one, and its reading is instructive: the
+adversary attacks \emph{confidence}, raising the data CDF where the model's
+CDF is low and lowering it where it is high.
+\end{remark}
+
+\begin{remark}[A robustness--sharpness dial; keep $\eta$ small]
+\label{rem:underconf}
+The ridge shrinks $F_\theta$ toward the uninformative midpoint: robustness
+to the confidence attack is bought with underconfidence. This is a feature
+with a dial, not a free lunch; we treat $\eta=0$ as the default and report
+calibration (PIT histograms) across an $\eta$ sweep, so the trade is
+exhibited rather than hidden.
+\end{remark}
+
+\begin{remark}[The reward uses the un-ridged score]\label{rem:reward-ridge}
+The ridge depends on $\theta$ but not on $y_{\mathrm{test}}$, and the
+reference has no ridge. Including it in the regret would add
+$2\eta\|F_\theta-\tfrac12\|^2$ to $g$, tilting toward datasets where the
+model is merely \emph{sharp}, regardless of whether it is wrong --- a
+corrupted curriculum signal. The reward \eqref{eq:frozenreward} therefore
+uses plain CRPS for both model and reference; the ridge enters only the
+descent objective. (By Remark~\ref{rem:shift} a dataset-independent ridge
+level would cancel anyway; it is the dataset-dependent variation that must
+be kept out.)
+\end{remark}
+
+\subsection{The final objective}\label{sec:final}
+
+Assembling \eqref{eq:snis}, \eqref{eq:frozenreward}, \eqref{eq:anchor} and
+\eqref{eq:ridgeloss}: in round $k$, on a tilted batch
+$D_1,\dots,D_N\sim p_{\phi_0}$ and an un-tilted anchor batch
+$D'_1,\dots,D'_M\sim p_{\phi_0}$, the parameters $\theta=\theta_0+BA$
+descend
+\begin{equation}\label{eq:final}
+\boxed{\;
+\hat{\mathcal L}(\theta)
+=\sum_{i=1}^{N}
+\underbrace{\frac{e^{\beta_kg_k(D_i)}}{\sum_je^{\beta_kg_k(D_j)}}}_{
+\text{softmax of frozen regrets}}
+\Big[\CRPS\big(F_\theta,y_i\big)
++2\eta\big\|F_\theta-\tfrac12\big\|^2\Big]
++\frac{\gamma}{M}\sum_{m=1}^{M}
+\dC\big(F_\theta,F_{\theta_0}\big)\Big|_{D'_m},
+\;}
+\end{equation}
+with $\beta_k$ set per batch by $\ESS=\alpha N$ (Lemma~\ref{lem:ess}). Every
+ingredient is accounted for: the weights are the KL trust region of
+Section~\ref{sec:dro} spent at the adversary's optimum (Section~\ref{sec:entropic});
+their being constants is exact, twice over (Proposition~\ref{prop:danskin};
+Freeze 2); the bracket is the Cram\'er trust region of
+Proposition~\ref{prop:ridge} spent at \emph{its} adversary's optimum; the
+last term and the rank of $BA$ are the soft and hard renderings of the
+parameter trust region; and the regret in the weights uses the un-ridged
+score (Remark~\ref{rem:reward-ridge}). Setting
+$\eta=\gamma=0$, $\alpha=1$ recovers vanilla continued training on the
+prior; each knob opens one trust region.
+
+\section{Why It Does Not Collapse}\label{sec:collapse}
+
+The safeguards are not added by hand; each was forced at the step where its
+failure mode appeared.
+\begin{enumerate}
+\item \textbf{Regret reward (Section~\ref{sec:whyregret},
+Lemma~\ref{lem:proper}).} Pure-noise data carries large loss but near-zero
+regret; the adversary cannot be paid for the unlearnable. The residual
+caveat is inherited from the reference --- on very short contexts a weak or
+overfit reference can manufacture spurious regret --- mitigated by flooring
+the context length of the reference fit, ensembling the reference, and
+sanity-checking against the oracle baseline where $\psi$ is available.
+\item \textbf{Trust regions at every level.} KL on the data law, spent as
+the softmax temperature and realized per batch as the R\'enyi-2/ESS radius
+(Lemma~\ref{lem:ess}); Cram\'er on the predictive law, spent as the
+midpoint ridge with the sharpness caveat on the table
+(Remark~\ref{rem:underconf}); rank and anchor on the parameters. No player
+is unbudgeted.
+\item \textbf{Self-correction across rounds (Lemma~\ref{lem:descent}).} As
+the model absorbs the tilted region its regret there falls, and the next
+round's tilt migrates onward; the curriculum exhausts itself exactly when
+regret is flat across the prior's reachable support.
+\end{enumerate}
+A by-product worth reporting: the datasets that carry \emph{persistent}
+positive regret at the end of post-training localize systematic blind spots
+--- regimes where the competitor's inductive bias beats in-context learning,
+or where the hand-designed prior under-trains competence. Clustering and
+naming them is free diagnostics for the next pretraining run.
+
+\section{Experiments (Pre-Registered Plan)}\label{sec:experiments}
+
+\emph{To be populated; the design is fixed in advance.}
+
+\paragraph{Checkpoint and baselines.} Post-training applies to the released
+TabICL~v2 checkpoint \cite{tabiclv2}. Baselines: vanilla TabICL~v2; current
+TabPFN; the tuned GBDT ensemble (the reference itself, as a floor); and ---
+the ablation that isolates the contribution --- TabICL~v2 continued-trained
+on \emph{un-tilted} synthetic data at exactly matched compute.
+
+\paragraph{Grid.} Prior $\in$ \{uniform, SNIS tilt, tilt $+$ shaping
+(Section~\ref{sec:shaping})\}; reward $\in$ \{GBDT regret, oracle regret, learning
+progress\}; loss $\in$ \{v2 pinball (control), CRPS $+$ monotone head, $+$
+ridge with $\eta$ sweep\}; update $\in$ \{LoRA $r\in\{4,16,64\}$, full
+fine-tuning of the last block\}; anchor $\gamma\in\{0,>0\}$. Three seeds on
+the headline cell.
+
+\paragraph{Metrics.} CRPS and NLL (primary), RMSE (secondary); quantile
+crossing rate (identically zero for our head; reported for baselines); PIT
+calibration across $\eta$; and the \emph{regret panel} --- the distribution
+of per-dataset regret against the GBDT reference before vs.\ after
+post-training --- on TabArena-regression and the proper-scoring evaluation
+suites \cite{distregeval2026,scoringbench2026,cdebench2026}, plus a uniform
+synthetic holdout. Success criterion: positive-regret mass shrinks; the
+no-regression panel (Section~\ref{sec:post}) does not degrade.
+
+\section{Discussion}\label{sec:discussion}
+
+\paragraph{What post-training cannot fix.} The procedure adapts parameters
+in a low-rank neighborhood of the checkpoint, on data the released prior can
+generate. Regret rooted in capabilities the frozen embedding stages cannot
+represent, or in data the prior cannot produce, is out of reach; the
+persistent-regret clusters of Section~\ref{sec:collapse} are the diagnostic
+handoff to the next \emph{pretraining} run, where architectural revisions
+belong. We deliberately keep those out of this paper's scope.
+
+\paragraph{Limitations.} The regret reward inherits the reference's blind
+spots where model and reference share them (muted signal); ``regret zero''
+means parity with the competitor, not Bayes-optimality (the Bayes baseline
+remains uncomputed); SNIS bias at finite batch size is controlled but not
+eliminated by ESS targeting; and Lemma~\ref{lem:descent}(iii) rests on an
+assumption (pointwise descent) that rank-limited updates can violate ---
+detectable in the per-round regret panel, not excluded a priori.
+
+\paragraph{Open questions.} Whether persistent-regret clusters are nameable
+phenomena; whether the tilt can be pushed to row-level sampling rather than
+the structural prior; how far an ESS \emph{schedule} (annealing $\alpha$)
+emulates a full curriculum schedule; and whether refreshing the reference
+with the improved model itself --- self-play --- yields a second wind or an
+instability.
+
+\begin{thebibliography}{99}
+\itemsep2pt
+
+\bibitem{muller2022pfn}
+S.~M\"uller, N.~Hollmann, S.~Pineda, J.~Grabocka, F.~Hutter.
+Transformers can do Bayesian inference. \emph{ICLR}, 2022.
+
+\bibitem{hollmann2023tabpfn}
+N.~Hollmann, S.~M\"uller, K.~Eggensperger, F.~Hutter.
+TabPFN: A transformer that solves small tabular classification problems in a
+second. \emph{ICLR}, 2023.
+
+\bibitem{hollmann2025tabpfn2}
+N.~Hollmann et al.
+Accurate predictions on small data with a tabular foundation model.
+\emph{Nature}, 637:319--326, 2025.
+
+\bibitem{qu2025tabicl}
+J.~Qu, D.~Holzm\"uller, G.~Varoquaux, M.~Le~Morvan.
+TabICL: A tabular foundation model for in-context learning on large data.
+\emph{ICML}, 2025. arXiv:2502.05564.
+
+\bibitem{tabiclv2}
+TabICLv2: A better, faster, scalable, and open tabular foundation model.
+arXiv:2602.11139, 2026.
+
+\bibitem{apt2025}
+Zero-shot meta-learning for tabular prediction tasks with adversarially
+pre-trained transformer. \emph{ICML}, 2025. arXiv:2502.04573.
+
+\bibitem{mitra2025}
+Mitra: Mixed synthetic priors for enhancing tabular foundation models.
+arXiv:2510.21204, 2025.
+
+\bibitem{realtabpfn2025}
+Real-TabPFN: Improving tabular foundation models via continued pre-training
+with real-world data. arXiv:2507.03971, 2025.
+
+\bibitem{ftTFM2025}
+On finetuning tabular foundation models. arXiv:2506.08982, 2025.
+
+\bibitem{exploringFT2026}
+Exploring fine-tuning for tabular foundation models. arXiv:2601.09654,
+2026.
+
+\bibitem{hu2022lora}
+E.~Hu, Y.~Shen, P.~Wallis, Z.~Allen-Zhu, Y.~Li, S.~Wang, L.~Wang, W.~Chen.
+LoRA: Low-rank adaptation of large language models. \emph{ICLR}, 2022.
+
+\bibitem{gneiting2007}
+T.~Gneiting, A.~E.~Raftery.
+Strictly proper scoring rules, prediction, and estimation.
+\emph{JASA}, 102(477):359--378, 2007.
+
+\bibitem{hu2013kl}
+Z.~Hu, L.~J.~Hong.
+Kullback--Leibler divergence constrained distributionally robust
+optimization. \emph{Optimization Online}, 2013.
+
+\bibitem{donsker1975}
+M.~D.~Donsker, S.~R.~S.~Varadhan.
+Asymptotic evaluation of certain Markov process expectations for large
+time, I. \emph{Comm.\ Pure Appl.\ Math.}, 28(1):1--47, 1975.
+
+\bibitem{danskin1967}
+J.~M.~Danskin.
+\emph{The Theory of Max--Min and its Application to Weapons Allocation}.
+Springer, 1967.
+
+\bibitem{christiano2017}
+P.~Christiano, J.~Leike, T.~Brown, M.~Martic, S.~Legg, D.~Amodei.
+Deep reinforcement learning from human preferences. \emph{NeurIPS}, 2017.
+
+\bibitem{ouyang2022}
+L.~Ouyang et al.
+Training language models to follow instructions with human feedback.
+\emph{NeurIPS}, 2022.
+
+\bibitem{distregeval2026}
+Distributional regression with tabular foundation models: Evaluating
+probabilistic predictions via proper scoring rules. arXiv:2603.08206, 2026.
+
+\bibitem{scoringbench2026}
+ScoringBench: A benchmark for evaluating tabular foundation models with
+proper scoring rules. arXiv:2603.29928, 2026.
+
+\bibitem{cdebench2026}
+Benchmarking tabular foundation models for conditional density estimation
+in regression. arXiv:2603.26611, 2026.
+
+\end{thebibliography}
+
+\end{document}
