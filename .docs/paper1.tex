@@ -409,8 +409,7 @@ is more forgiving than it first appears.
 \subsection{Where did the KL go? The trust region is the temperature}
 \label{sec:entropic}
 
-Comparing \eqref{eq:game} with \eqref{eq:snis}, the KL penalty seems to have
-disappeared from the learner's loss. It has not been dropped. Evaluating the
+Comparing \eqref{eq:game} with \eqref{eq:snis},  we have yet to account for the KL penalty term. Evaluating the
 inner maximum of \eqref{eq:game} in closed form (the Donsker--Varadhan
 identity \cite{donsker1975}, or directly from Proposition~\ref{prop:tilt})
 gives
@@ -420,17 +419,17 @@ V_\beta(\theta)\;:=\;
 -\tfrac1\beta\KL(\tilde p\|p_{\phi_0})\Big\}
 \;=\;\tfrac1\beta\log\,\E_{p_{\phi_0}}\!\big[e^{\beta g_\theta}\big].
 \end{equation}
-The learner's effective objective is an entropic risk, a scaled
+We can see that the learner's effective objective is a so-called entropic risk measure, a scaled
 log-moment-generating function of the regret. The KL sits inside the
 logarithm: it determined which reweighting the learner faces, and it
 survives as the inverse temperature $\beta$ of the softmax. A tighter budget
 means flatter weights; an infinite budget puts all weight on the single
 worst dataset.
 
-This view also settles a question that is usually fudged: when the weights
-depend on $\theta$ through $g_\theta$, should gradients flow through them?
+This view also help to formulate whether the gradients should flow through the weights in case the weights
+depend on $\theta$ through $g_\theta$.
 
-\begin{proposition}[The weighted gradient is exact, by Danskin]
+\begin{proposition}[The weighted gradient is exact]
 \label{prop:danskin}
 The entropic risk \eqref{eq:entropic} is differentiable in $\theta$ with
 \[
@@ -459,7 +458,7 @@ equals the partial derivative, and the dependence of the maximizer on
 $\theta$ contributes nothing.
 \end{proof}
 
-\begin{remark}[The covariance term, and why we do not need it]
+\begin{remark}
 \label{rem:cov}
 A different object, the tilted loss functional
 $\tilde{\mathcal L}(\theta)=\E_{\tilde p^{\,\beta}_\theta}[\ltheta]$ in
@@ -470,7 +469,7 @@ $\E_{\tilde p}[\nabla\ltheta]
 term comes from differentiating the normalizer. The game view of
 \eqref{eq:game} is what makes the simpler gradient the right one: the
 adversary's response is its own player's move, not a term to differentiate
-through. Post-training will give a second, independent reason the weights
+through. {\color{blue}TODO rephrase the its own player move, not sure what it means.} Post-training will give a second, independent reason the weights
 are constants, since the reward itself will be frozen.
 \end{remark}
 
@@ -479,17 +478,17 @@ region}\label{sec:ess}
 
 The temperature $\beta$ is still unspecified. Proposition~\ref{prop:tilt}
 binds it to the budget through
-$\KL(\tilde p^{\,\beta}\|p_{\phi_0})=\epsilon$, but this is a population
+${\KL(\tilde p^{\,\beta}\|p_{\phi_0})=\epsilon}$, but this is a population
 equation we cannot evaluate. The practical danger is easier to name: if
 $\beta$ is too large, the softmax \eqref{eq:snis} collapses onto one or
-two datasets, and the gradient is then estimated from one or two samples,
-whatever the nominal batch size $N$. What needs to be controlled is the
-degeneracy of the weights.
+two datasets, and the gradient is then estimated from one or two samples {\color{blue} why only 1 or two samples? I don't get it? it would be sample size of the given dataset...},
+whatever the nominal batch size $N$. It is clear that the degeneracy of the weights
+needs to be controlled.
 
 The standard measure of this is Kish's \emph{effective sample size},
 abbreviated ESS \cite{kish1965,kong1992,liu1996}. The datasets in a batch
 are i.i.d.\ draws from $p_{\phi_0}$, so the losses $\ltheta(D_i)$ are
-i.i.d.\ random variables; write $\sigma^2$ for their variance. Treating
+i.i.d.\ random variables with variance $\sigma^2$. Treating
 the weights as fixed, the weighted loss $\sum_i\hat w_i\,\ltheta(D_i)$
 has variance $\sigma^2\sum_i\hat w_i^2$, while an equal-weight average of
 $n$ losses has variance $\sigma^2/n$. Equating the two, $\sigma^2$
@@ -505,7 +504,7 @@ are, not on what is being averaged. Uniform weights give $\ESS=N$; a
 single dominant weight gives $\ESS\approx1$. The standard rule from
 sequential Monte Carlo is to choose $\beta$ per batch so that
 $\ESS(\beta)=\alpha N$ for a target fraction $\alpha\in(0,1)$.
-
+{\color{blue} TODO: is this alpha just adhoc? we derived Neff just to use soma random alpha lol? This alpha is different from Renyi alpha right??? Next, where is this batch dimension coming from?? we were talking about n datasets, n samples of a given dataset, wth is the batch? Also this next sentece is somekind of defence of something that does not need defending because it hasn't been derived. Let's develop the idea step by step. Also one notch up the ladder etc makes no sense in this context.}
 This looks like a heuristic substituted for the uncomputable KL binding.
 It is not; it is a trust region of the same kind, formulated one notch up
 the divergence ladder. Recall the R\'enyi family of divergences: for
@@ -517,7 +516,7 @@ D_\alpha(P\,\|\,Q)
 \]
 which is non-decreasing in $\alpha$ and recovers the KL divergence in the
 limit $\alpha\to1$. The order-2 member is
-$D_2(P\|Q)=\log\sum_ip_i^2/q_i$. This is the member relevant to
+$D_2(P\|Q)=\log\sum_ip_i^2/q_i$. {\color{blue} TODO this is all out of the blue and very adhoc, we need to do better here. I don't understand whhy this is relevant to IS} This is the member relevant to
 importance sampling: $\sum_ip_i^2/q_i$ is the second moment of the
 importance weights, the quantity that controls estimator variance, so
 $D_2$ measures the distance between target and sampler in exactly the
@@ -570,6 +569,7 @@ $\ESS$ targeting is its variance-aware empirical version.
 \section{Realizing the Adversary in Parameters: Reshaping the Generator}
 \label{sec:shaping}
 
+{\color{blue} Should this be the general section before we narrow it down and freeze the checkpoint and proceede with post-training?}
 Reweighting realizes the tilt exactly but passively. Hard datasets must
 still be found by sampling from $p_{\phi_0}$, and if they are rare, most
 samples earn small weights and the effective batch shrinks
@@ -630,15 +630,19 @@ and using that $p(D\mid\psi)$ does not depend on $\phi$,
 by the identity $\nabla_\phi p_\phi=p_\phi\nabla_\phi\log p_\phi$. The
 score of the \emph{latent path} $\psi$ replaces the intractable score of
 the marginal, and unlike the marginal it is known by construction: the
-sampler draws $\psi$ through a sequence of choices $c_1,c_2,\dots$, each
-with explicit probability, so
+sampler draws $\psi$ as an ordered sequence of choices $c_1,c_2,\dots$
+(its execution trace), each with explicit probability given the choices
+before it, so
 \[
 \log p_\phi(\psi)=\sum_j\log p_\phi(c_j\mid c_{<j}),
 \qquad
 \nabla_\phi\log p_\phi(\psi)
 =\sum_j\nabla_\phi\log p_\phi(c_j\mid c_{<j}),
 \]
-accumulated during generation. Each term is elementary. For a categorical
+accumulated during generation; a parameter shared across several choices
+simply collects one term from each, so a single $\phi$ entering the prior
+at different points needs no special treatment. Each term is elementary.
+For a categorical
 choice over $K$ classes with logit parameterization
 $\pi_k(\phi)=\mathrm{softmax}(\phi)_k$ and realized class $c$,
 \[
@@ -685,8 +689,12 @@ estimator, the local expectation gradients of \cite{titsias2015}.
 
 \subsection{Reparameterization for the continuous knobs}
 
-For continuous hyperparameters (noise scales, edge-weight scales, mixing
-coefficients) a pathwise estimator is available and preferable. Suppose
+The factors of \eqref{eq:scorelatent} are handled independently, so any
+one whose $\phi$-dependence can be pushed into a differentiable map may
+have its score term replaced by a lower-variance pathwise estimator. This
+is the case for the continuous hyperparameters (noise scales, edge-weight
+scales, mixing coefficients), for which a pathwise estimator is available
+and preferable. Suppose
 the dependence on $\phi$ can be moved out of the distribution and into a
 deterministic map: $D=h_\phi(\xi)$ with $\xi\sim p(\xi)$ fixed, as in a
 noise scale $s_\phi=e^{\phi_s}$ entering through
@@ -853,11 +861,11 @@ $\E_{p_{\phi_0}}[g_k]$ at $\beta=0$. (iii) Pointwise descent gives
 $g_{k+1}\le g_k$ a.e.\ $[\tilde p_k]$, and $x\mapsto\max(0,x)$ is
 monotone.
 \end{proof}
-
-The lemma is modest, and its honesty is informative. Item (iii) isolates
-the real assumption behind the claim one would like to make (that the model
-stops losing anywhere): the update must not trade losses within the tilted
-region. A LoRA rank too small to fit that region is the realistic way (iii)
+{\color{blue} TODO: this is not really a lemma}
+Item (iii) isolates the real assumption behind the claim one would like to make 
+(that the model stops losing anywhere):
+the update must not trade losses within the tilted region. 
+A LoRA rank too small to fit that region is the realistic way (iii)
 fails, which is why rank is a swept parameter and why the regret panel is
 monitored per round rather than only at the end. There is also a deliberate
 asymmetry across rounds: round $k$'s improvement is measured under round
@@ -969,7 +977,7 @@ $\CRPS=2\int_0^1\mathrm{pinball}_\tau\,d\tau$, yet it produces crossing
 quantiles on real data \cite{distregeval2026,scoringbench2026}: predicted
 quantile curves that violate monotonicity, hence predictive ``CDFs'' that
 are not CDFs. We remove the failure structurally. The head outputs a base
-quantile plus cumulative softplus increments, so
+quantile plus cumulative softplus increments {\color{blue} TODO: from the median}, so
 $q_{\tau_1}\le\dots\le q_{\tau_m}$ holds by construction, $F_\theta$ is a
 genuine CDF, and both the CRPS (by quadrature over the head's levels) and
 the Cram\'er anchor \eqref{eq:anchor} are closed-form in the quantile
