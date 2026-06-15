@@ -9,6 +9,28 @@ Two independent contributions, designed to compose:
 
 ---
 
+## 📄 Paper
+
+### [Adversarial Post-Training of Tabular Foundation Models](paper/paper1.pdf)
+*From a Prior-Shaping Game to Reweighted Supervised Rounds*
+
+[<img src="paper/figs/paper1-thumb.png" width="300" align="right" alt="Paper — first page" />](paper/paper1.pdf)
+
+> Tabular foundation models are pretrained on synthetic datasets drawn from a fixed, hand-designed prior and released as frozen checkpoints. The prior is static: it spends as much effort on datasets the model has mastered as on its weak spots. We develop a training scheme in which the data distribution responds to the model's weaknesses, and show that this scheme — a two-player game in its general form — reduces to a simple procedure when applied as post-training of a released checkpoint. The worst-case data distribution within a KL ball of the prior has a unique closed form (the exponential tilt of the prior by **regret** against a reference predictor); importance sampling estimates it from prior samples alone, and the KL trust region survives as the temperature of a softmax over regrets. Freezing the generator, the reward, and the update (to low-rank adapters) removes the instabilities of the general game one by one, leaving reweighted supervised fine-tuning with a monotone regret-descent guarantee. With a strictly proper scoring rule as the loss — CRPS with a structurally **non-crossing quantile head** — the anti-collapse property is exact, and a robust variant follows from the same DRO argument one level down. The loop uses only synthetic data, and with a gradient-boosted-tree reference it trains the model directly against the competitive metric.
+
+**Read the full paper → [`paper/paper1.pdf`](paper/paper1.pdf)**
+
+Highlights:
+
+- A first-principles derivation of adversarial data selection: regret reward, unique worst-case tilt, and a two-player game that contains APT-style adversarial pretraining as a special case.
+- Importance sampling as the bridge to an unsampleable tilt, with the KL trust region absorbed into a softmax temperature and the ESS-targeted temperature rule.
+- The post-training collapse: three freezes, a round-based algorithm, and a regret-descent guarantee, mapped onto the RLHF template.
+- A proper-scoring composition theorem, a **median-anchored, monotone-by-construction CRPS head** that removes quantile crossing at the source, and a Cramér-DRO robust loss variant.
+
+<br clear="right" />
+
+---
+
 ## Why TabICL
 
 - Full pretraining stack is open (prior, training scripts). TabPFN v3 weights are non-commercial and its training infra is not public.
