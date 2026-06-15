@@ -150,7 +150,7 @@ the data distribution changes hands; instantiated on a real synthetic-prior
 generator.
 (4) The post-training collapse (Section~\ref{sec:post}): three freezes, each
 eliminating one instability of the general game, a round-based algorithm,
-and a regret-descent lemma (Lemma~\ref{lem:descent}).
+and a regret-descent argument (Section~\ref{sec:descent}).
 (5) A composition theorem (Section~\ref{sec:proper}): the anti-collapse property
 requires strict propriety of the scoring rule. CRPS qualifies, with the
 Cram\'er distance playing the role KL plays for the log score, and a
@@ -527,6 +527,7 @@ the ratio,
 \[
 \chi^2\big(\hat p^{\,\beta}\,\|\,\hat p\big)
 :=\sum_i\frac{(\hat p^{\,\beta}_i-\hat p_i)^2}{\hat p_i}
+=\E_{\hat p}[w^2]-\big(\E_{\hat p}[w]\big)^2
 =\E_{\hat p}[w^2]-1,
 \qquad\text{so}\qquad \rho=1+\chi^2 ,
 \]
@@ -847,52 +848,53 @@ The loss $\ltheta$ is specified in Sections~\ref{sec:proper}
 and~\ref{sec:cramer},
 and the assembled objective appears in Section~\ref{sec:final}.
 
-\subsection{What the collapse buys: a descent guarantee}
+\subsection{What the collapse buys: a descent guarantee}\label{sec:descent}
 
-In the general game one hopes for convergence to a saddle point. After the
-freezes, something can be proved, and the proof is short precisely because
-the structure is doing the work.
+In the general game, convergence can be guaranteed only to a saddle point,
+and even that under restrictive conditions. The freezes trade this generality
+for a tractable per-round analysis that yields an explicit descent guarantee,
+conditional on the inner loop reducing the loss on each round's tilt.
 
-\begin{lemma}[Regret descent]\label{lem:descent}
-Fix round $k$ with tilt $\tilde p_k\propto p_{\phi_0}e^{\beta_kg_k}$.
-Suppose the inner loop achieves
-$\E_{\tilde p_k}[\ell_{\theta_{k+1}}]\le\E_{\tilde p_k}[\ell_{\theta_k}]$,
-and the reference is fixed. Then:
-\begin{enumerate}
-\item[(i)] Tilted regret is non-increasing:
-$\E_{\tilde p_k}[g_{k+1}]\le\E_{\tilde p_k}[g_k]$, where
-$g_{k+1}=\ell_{\theta_{k+1}}-\lref$.
-\item[(ii)] The tilt is at least as harsh as the prior: for every
-$\beta_k\ge0$,
-$\E_{\tilde p_k}[g_k]\ \ge\ \E_{p_{\phi_0}}[g_k]$, with equality iff $g_k$
-is a.s.\ constant. The quantity driven down in (i) therefore dominates the
-average regret under the original prior.
-\item[(iii)] If the inner loop achieves pointwise descent on the support
-of $\tilde p_k$, then the positive part also descends:
+Fix a round $k$, with the tilt $\tilde p_k\propto p_{\phi_0}e^{\beta_kg_k}$
+and the reference both held fixed, and suppose the inner loop reduces the
+tilted loss,
+$\E_{\tilde p_k}[\ell_{\theta_{k+1}}]\le\E_{\tilde p_k}[\ell_{\theta_k}]$. Two
+consequences are immediate. Since regret and loss differ only by the fixed
+reference, $g=\ell-\lref$, the tilted regret decreases by the same amount,
+$\E_{\tilde p_k}[g_{k+1}]\le\E_{\tilde p_k}[g_k]$; and if the update is a
+pointwise descent on the support of $\tilde p_k$ rather than an improvement on
+average, monotonicity of $\max(0,\cdot)$ propagates the decrease to the hinge,
 $\E_{\tilde p_k}[\max(0,g_{k+1})]\le\E_{\tilde p_k}[\max(0,g_k)]$.
-\end{enumerate}
-\end{lemma}
 
-\begin{proof}
-(i) $g_{k+1}-g_k=\ell_{\theta_{k+1}}-\ell_{\theta_k}$ since $\lref$ is
-fixed; take $\E_{\tilde p_k}$. (ii) $\beta\mapsto\E_{\tilde p^\beta}[g_k]$
-has derivative $\mathrm{Var}_{\tilde p^\beta}(g_k)\ge0$ and equals
-$\E_{p_{\phi_0}}[g_k]$ at $\beta=0$. (iii) Pointwise descent gives
-$g_{k+1}\le g_k$ a.e.\ $[\tilde p_k]$, and $x\mapsto\max(0,x)$ is
-monotone.
-\end{proof}
-{\color{blue} TODO: this is not really a lemma}
-Item (iii) isolates the real assumption behind the claim one would like to make 
-(that the model stops losing anywhere):
-the update must not trade losses within the tilted region. 
-A LoRA rank too small to fit that region is the realistic way (iii)
-fails, which is why rank is a swept parameter and why the regret panel is
-monitored per round rather than only at the end. There is also a deliberate
-asymmetry across rounds: round $k$'s improvement is measured under round
-$k$'s tilt, and the next round re-tilts toward whatever regret remains, so
-mass migrates to the next-hardest region as the current one is absorbed.
-The curriculum exhausts itself when regret is flat across the prior's
-support, which is the intended terminal state.
+This per-round descent is meaningful because the tilted regret upper-bounds
+the regret under the original prior. The tilted mean of $g_k$ is
+non-decreasing in the temperature,
+\begin{equation}\label{eq:tiltdom}
+\E_{\tilde p^{\,\beta}_k}[g_k]\ \ge\ \E_{p_{\phi_0}}[g_k]
+\quad\text{for all }\beta_k\ge0,
+\end{equation}
+with equality if and only if $g_k$ is almost surely constant, since its
+derivative in the temperature is a variance,
+$\tfrac{d}{d\beta}\E_{\tilde p^{\,\beta}_k}[g_k]
+=\mathrm{Var}_{\tilde p^{\,\beta}_k}(g_k)\ge0$, and the tilt coincides with
+the prior at $\beta=0$. Consequently, each round drives down an upper bound on
+the prior-average regret: the freezes convert an abstract appeal to saddle
+convergence into a concrete monotone improvement.
+
+The binding requirement is the pointwise condition. Improvement on average is
+insufficient for the stronger and more desirable claim, that the model ceases
+to lose ground \emph{anywhere} on the tilt; this requires that the update not
+improve one part of the tilted region at the expense of another. The
+characteristic failure mode is a LoRA rank too small to accommodate the entire
+tilted region, which is why the rank is treated as a swept hyperparameter and
+the regret profile is monitored at every round rather than only at
+termination.
+
+The rounds are deliberately asymmetric. Each round's improvement is assessed
+under its own tilt, and the subsequent round re-tilts toward the residual
+regret, so probability mass migrates to the next-hardest region as the current
+one is absorbed. The curriculum terminates when regret is uniform across the
+support of the prior, the intended fixed point of the procedure.
 
 \subsection{The post-training correspondence}\label{sec:rlhf}
 
@@ -1172,7 +1174,7 @@ the softmax temperature and realized per batch as the R\'enyi-2/$\ESS$
 radius (Lemma~\ref{lem:ess}); Cram\'er on the predictive law, spent as the
 midpoint ridge, with the sharpness caveat of Remark~\ref{rem:underconf};
 rank and anchor on the parameters. No player is unbudgeted.
-\item \textbf{Self-correction across rounds} (Lemma~\ref{lem:descent}). As
+\item \textbf{Self-correction across rounds} (Section~\ref{sec:descent}). As
 the model absorbs the tilted region its regret there falls, and the next
 round's tilt migrates onward. The curriculum exhausts itself when regret
 is flat across the prior's reachable support.
@@ -1226,9 +1228,10 @@ spots where model and reference share them, muting the signal there.
 ``Regret zero'' means parity with the competitor, not Bayes-optimality,
 since the Bayes baseline remains uncomputed. SNIS bias at finite batch
 size is controlled but not eliminated by ESS targeting. And
-Lemma~\ref{lem:descent}(iii) rests on an assumption, pointwise descent,
-that rank-limited updates can violate; this is detectable in the per-round
-regret panel but not excluded a priori.
+the descent argument of Section~\ref{sec:descent} rests on an assumption,
+pointwise descent on the tilted support, that rank-limited updates can
+violate; this is detectable in the per-round regret panel but not excluded a
+priori.
 
 \paragraph{Open questions.} Whether persistent-regret clusters correspond
 to nameable phenomena; whether the tilt can be pushed to row-level
