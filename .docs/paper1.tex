@@ -460,111 +460,131 @@ $\theta$ contributes nothing.
 
 \begin{remark}
 \label{rem:cov}
-A different object, the tilted loss functional
-$\tilde{\mathcal L}(\theta)=\E_{\tilde p^{\,\beta}_\theta}[\ltheta]$ in
-which the tilt is regarded as part of the objective rather than as an
-adversary's play, has gradient
-$\E_{\tilde p}[\nabla\ltheta]
-+\beta\,\mathrm{Cov}_{\tilde p}(\ltheta,\nabla_\theta\ltheta)$; the extra
-term comes from differentiating the normalizer. The game view of
-\eqref{eq:game} is what makes the simpler gradient the right one: the
-adversary's response is its own player's move, not a term to differentiate
-through. {\color{blue}TODO rephrase the its own player move, not sure what it means.} Post-training will give a second, independent reason the weights
-are constants, since the reward itself will be frozen.
+%The fixed-weight gradient is exact, not a choice. It is $\nabla_\theta
+%V_\beta$, the gradient of the robust value \eqref{eq:entropic} that
+%\eqref{eq:game} optimizes, as the Danskin step above shows. 
+Alowing the gradients to flow through the importance weights means differentiating 
+the tilted loss $\tilde{\mathcal L}(\theta)=\E_{\tilde p^{\,\beta}_\theta}[\ltheta]$ directly,
+\[
+\nabla_\theta\tilde{\mathcal L}
+=\E_{\tilde p}[\nabla_\theta\ltheta]
++\beta\,\mathrm{Cov}_{\tilde p}(\ltheta,\nabla_\theta\ltheta).
+\] 
+The extra covariance term appears through derivative of its normalizer now dependent on $\theta$. 
+Descending $\tilde{\mathcal L}$ does not solve the game~\eqref{eq:game}. At its stationary points
+$\E_{\tilde p}[\nabla_\theta\ltheta]
+=-\beta\,\mathrm{Cov}_{\tilde p}(\ltheta,\nabla_\theta\ltheta)\neq0$, so
+$\nabla_\theta V_\beta\neq0$ and the robust value is left unminimized,
+because $\tilde{\mathcal L}$ can be lowered by shifting weight off the hard
+datasets instead of reducing their loss. Post-training makes the
+distinction irrelevant, since a frozen reward renders the tilt independent of
+$\theta$.
 \end{remark}
 
-\subsection{Setting the temperature: the effective sample size as a trust
-region}\label{sec:ess}
+\subsection{Setting the temperature by the effective sample size}\label{sec:ess}
 
-The temperature $\beta$ is still unspecified. Proposition~\ref{prop:tilt}
-binds it to the budget through
-${\KL(\tilde p^{\,\beta}\|p_{\phi_0})=\epsilon}$, but this is a population
-equation we cannot evaluate. The practical danger is easier to name: if
-$\beta$ is too large, the softmax \eqref{eq:snis} collapses onto one or
-two datasets, and the gradient is then estimated from one or two samples {\color{blue} why only 1 or two samples? I don't get it? it would be sample size of the given dataset...},
-whatever the nominal batch size $N$. It is clear that the degeneracy of the weights
-needs to be controlled.
+The temperature $\beta$ is still free. Proposition~\ref{prop:tilt} would set
+it through the budget $\KL(\tilde p^{\,\beta}\|p_{\phi_0})=\epsilon$, but that
+is a population equation we cannot evaluate. We set it instead from the $N$
+datasets of a step, by limiting how far the empirical tilt may concentrate.
+The rest of this section builds that limit in three steps. First a count,
+the effective sample size, that says how many datasets the tilt effectively
+keeps. Then an identity making the count a R\'enyi-2 divergence from uniform,
+the divergence that governs importance-sampling variance. Then a rule that
+holds the count at half of $N$, a computable trust region that keeps the
+importance sampler stable, at the cost of one bisection.
 
-The standard measure of this is Kish's \emph{effective sample size},
-abbreviated ESS \cite{kish1965,kong1992,liu1996}. The datasets in a batch
+The failure to rule out is weight collapse. If $\beta$ is too large the
+softmax \eqref{eq:snis} puts almost all of its mass on one or two of the $N$
+datasets, and the weighted gradient becomes an average over those few no
+matter how large $N$ is.
+
+\paragraph{The count.} The collapse is measured by Kish's \emph{effective
+sample size} \cite{kish1965,kong1992,liu1996}. The $N$ datasets of a step
 are i.i.d.\ draws from $p_{\phi_0}$, so the losses $\ltheta(D_i)$ are
-i.i.d.\ random variables with variance $\sigma^2$. Treating
-the weights as fixed, the weighted loss $\sum_i\hat w_i\,\ltheta(D_i)$
-has variance $\sigma^2\sum_i\hat w_i^2$, while an equal-weight average of
-$n$ losses has variance $\sigma^2/n$. Equating the two, $\sigma^2$
-cancels, and the weighted batch is worth
+i.i.d.\ with some variance $\sigma^2$. With the weights held fixed, the
+weighted average $\sum_i\hat w_i\,\ltheta(D_i)$ has variance
+$\sigma^2\sum_i\hat w_i^2$, which is $\rho(\beta):=N\sum_i\hat w_i^2$ times
+the variance $\sigma^2/N$ of a plain $N$-sample mean. So $\sigma^2$ drops
+out and the weighted average is worth
 \[
-\ESS(\beta)
-=\frac{1}{\sum_i\hat w_i^2}
+\ESS(\beta)=\frac{N}{\rho(\beta)}=\frac{1}{\sum_i\hat w_i^2}
 =\frac{\big(\sum_iw_i\big)^2}{\sum_iw_i^2},
 \qquad w_i=e^{\beta g_i},
 \]
-unweighted samples: a count that depends only on how lopsided the weights
-are, not on what is being averaged. Uniform weights give $\ESS=N$; a
-single dominant weight gives $\ESS\approx1$. The standard rule from
-sequential Monte Carlo is to choose $\beta$ per batch so that
-$\ESS(\beta)=\alpha N$ for a target fraction $\alpha\in(0,1)$.
-{\color{blue} TODO: is this alpha just adhoc? we derived Neff just to use soma random alpha lol? This alpha is different from Renyi alpha right??? Next, where is this batch dimension coming from?? we were talking about n datasets, n samples of a given dataset, wth is the batch? Also this next sentece is somekind of defence of something that does not need defending because it hasn't been derived. Let's develop the idea step by step. Also one notch up the ladder etc makes no sense in this context.}
-This looks like a heuristic substituted for the uncomputable KL binding.
-It is not; it is a trust region of the same kind, formulated one notch up
-the divergence ladder. Recall the R\'enyi family of divergences: for
-distributions $P\ll Q$ on a finite set and order
-$\alpha\in(0,1)\cup(1,\infty)$,
-\[
-D_\alpha(P\,\|\,Q)
-=\frac{1}{\alpha-1}\,\log\sum_i p_i^{\,\alpha}\,q_i^{\,1-\alpha},
-\]
-which is non-decreasing in $\alpha$ and recovers the KL divergence in the
-limit $\alpha\to1$. The order-2 member is
-$D_2(P\|Q)=\log\sum_ip_i^2/q_i$. {\color{blue} TODO this is all out of the blue and very adhoc, we need to do better here. I don't understand whhy this is relevant to IS} This is the member relevant to
-importance sampling: $\sum_ip_i^2/q_i$ is the second moment of the
-importance weights, the quantity that controls estimator variance, so
-$D_2$ measures the distance between target and sampler in exactly the
-units that matter for estimation, where KL would understate the harm of
-heavy weight tails.
+unweighted datasets, and $\rho$ is the factor by which the weights inflate
+the estimator's variance \cite{kong1992,agapiou2017}. Uniform weights give
+$\rho=1$ and $\ESS=N$; a single dominant weight gives $\rho\approx N$ and
+$\ESS\approx1$.
 
-\begin{lemma}[ESS targeting]\label{lem:ess}
-Let $\hat p$ be the uniform distribution on the batch
-$\{D_1,\dots,D_N\}$ and $\hat p^{\,\beta}$ the normalized tilt with weights
-$\hat w_i$. Then
+\paragraph{The count is a divergence.} With $\hat p$ the uniform law on the
+$N$ datasets, $\hat p^{\,\beta}$ the tilt, and importance ratio
+$w_i=\mathrm d\hat p^{\,\beta}/\mathrm d\hat p=N\hat w_i$ (so
+$\E_{\hat p}[w]=1$), the inflation factor of the previous paragraph is the
+second moment $\rho(\beta)=\E_{\hat p}[w^2]$. Two standard divergences are
+read off this second moment. The chi-square divergence is the variance of
+the ratio,
 \[
-\log\frac{N}{\ESS(\beta)}
-=D_2\big(\hat p^{\,\beta}\,\big\|\,\hat p\big).
+\chi^2\big(\hat p^{\,\beta}\,\|\,\hat p\big)
+:=\sum_i\frac{(\hat p^{\,\beta}_i-\hat p_i)^2}{\hat p_i}
+=\E_{\hat p}[w^2]-1,
+\qquad\text{so}\qquad \rho=1+\chi^2 ,
 \]
-Moreover $\ESS$ is
-non-increasing in $\beta\ge0$, strictly decreasing unless all $g_i$ are
-equal, with $\ESS(0)=N$; hence for any feasible target $\alpha N$ the
-equation $\ESS(\beta)=\alpha N$ has a unique solution, found by bisection.
+which is the quantity that sets importance-sampling cost \cite{agapiou2017}.
+The R\'enyi-2 divergence is its logarithm,
+\[
+D_2\big(\hat p^{\,\beta}\,\|\,\hat p\big)
+:=\log\sum_i\frac{(\hat p^{\,\beta}_i)^2}{\hat p_i}
+=\log\E_{\hat p}[w^2]=\log\rho ,
+\]
+the order-2 member of the family
+$D_r(P\|Q)=\frac1{r-1}\log\sum_ip_i^{\,r}q_i^{\,1-r}$, non-decreasing in $r$
+and equal to $\KL$ as $r\to1$ \cite{vanerven2014}. Combining,
+$\ESS=N/\rho=N\,e^{-D_2(\hat p^{\,\beta}\|\hat p)}$, the effective sample size
+is $N$ times the exponential of a R\'enyi-2 divergence from uniform
+\cite{martino2017}. Order two is the member that matters because the failure
+is variance, a second-moment quantity, whereas
+$\KL=\E_{\hat p^{\,\beta}}[\log w]$ is only the ratio's first log-cumulant and
+understates its heavy upper tail.
+
+\paragraph{The rule.} The temperature $\beta$ is dual to the budget
+$\epsilon$ of Section~\ref{sec:dro} (Proposition~\ref{prop:tilt}), but
+$\epsilon$ was never a concrete number, so pinning $\beta$ to it gains
+nothing. We fix $\beta$ in a more principled way, by the effective sample
+size, which directly bounds the importance sampler's variance through the
+order-2 divergence $D_2(\hat p^{\,\beta}\|\hat p)$. Holding
+$\ESS(\beta)=\alpha N$ for a fraction $\alpha\in(0,1)$ is exactly
+\[
+D_2\big(\hat p^{\,\beta}\,\|\,\hat p\big)\le\log\tfrac1\alpha
+\qquad\Longleftrightarrow\qquad
+\chi^2\big(\hat p^{\,\beta}\,\|\,\hat p\big)\le\frac{1-\alpha}{\alpha} ,
+\]
+and we take $\alpha=\tfrac12$, so $\chi^2\le1$, the point where the
+importance ratio's variance reaches one, the standard onset of weight
+degeneracy.
+
+\begin{lemma}[Feasibility of the $\ESS$ target]\label{lem:ess}
+$\ESS(\beta)$ is non-increasing in $\beta\ge0$, strictly decreasing unless
+all $g_i$ are equal, with $\ESS(0)=N$. Hence for any attainable target
+$\alpha N$ the equation $\ESS(\beta)=\alpha N$ has a unique root, found by
+bisection.
 \end{lemma}
 
 \begin{proof}
-$D_2(\hat p^{\,\beta}\|\hat p)
-=\log\sum_i\frac{(\hat w_i)^2}{1/N}
-=\log\big(N\sum_i\hat w_i^2\big)
-=\log\frac{N}{\ESS(\beta)}$. For monotonicity, write
-$\log\ESS(\beta)=2\log\sum_ie^{\beta g_i}-\log\sum_ie^{2\beta g_i}$ and
-differentiate:
+Write $\log\ESS(\beta)=2\log\sum_ie^{\beta g_i}-\log\sum_ie^{2\beta g_i}$ and
+differentiate,
 \[
 \tfrac{d}{d\beta}\log\ESS(\beta)
-=2\big(\E_{\hat p^{\,\beta}}[g]-\E_{\hat p^{\,2\beta}}[g]\big)\ \le\ 0,
+=2\big(\E_{\hat p^{\,\beta}}[g]-\E_{\hat p^{\,2\beta}}[g]\big)\le0 ,
 \]
-since $\beta\mapsto\E_{\hat p^{\,\beta}}[g]$ is non-decreasing (its
-derivative is a variance) and $2\beta\ge\beta$. Strictness and $\ESS(0)=N$
-are immediate.
+since $\beta\mapsto\E_{\hat p^{\,\beta}}[g]$ is non-decreasing, its
+derivative being a variance, and $2\beta\ge\beta$. Strictness and
+$\ESS(0)=N$ are immediate.
 \end{proof}
 
-The reading of the lemma: holding the effective sample size at $\alpha N$
-is, exactly, the constraint
-$D_2(\hat p^{\,\beta}\|\hat p)\le\log(1/\alpha)$ on the empirical tilt.
-The KL budget of Section~\ref{sec:dro} defined the adversary at the
-population level; the $\ESS$ rule imposes a budget of the same kind on the
-adversary's empirical realization, in the member of the divergence family
-that controls the failure mode that actually matters, since estimator
-variance is a second-moment quantity. The monotonicity statement is what
-makes the rule implementable: $\ESS(\beta)=\alpha N$ has a unique root,
-found by bisection per batch at negligible cost. We use
-$\alpha=\tfrac12$. The population KL budget remains the interpretation;
-$\ESS$ targeting is its variance-aware empirical version.
+The rule is cheap, one bisection on $\beta$ per step, and $\beta$ still sits
+a definite distance from the prior, now chosen for sampler stability at
+$\alpha=\tfrac12$.
 
 \section{Realizing the Adversary in Parameters: Reshaping the Generator}
 \label{sec:shaping}
@@ -1296,6 +1316,21 @@ J.~S.~Liu.
 Metropolized independent sampling with comparisons to rejection sampling
 and importance sampling. \emph{Statistics and Computing}, 6:113--119,
 1996.
+
+\bibitem{agapiou2017}
+S.~Agapiou, O.~Papaspiliopoulos, D.~Sanz-Alonso, A.~M.~Stuart.
+Importance sampling: intrinsic dimension and computational cost.
+\emph{Statistical Science}, 32(3):405--431, 2017.
+
+\bibitem{vanerven2014}
+T.~van~Erven, P.~Harremo\"es.
+R\'enyi divergence and Kullback--Leibler divergence.
+\emph{IEEE Transactions on Information Theory}, 60(7):3797--3820, 2014.
+
+\bibitem{martino2017}
+L.~Martino, V.~Elvira, F.~Louzada.
+Effective sample size for importance sampling based on discrepancy measures.
+\emph{Signal Processing}, 131:386--401, 2017.
 
 \bibitem{donsker1975}
 M.~D.~Donsker, S.~R.~S.~Varadhan.
