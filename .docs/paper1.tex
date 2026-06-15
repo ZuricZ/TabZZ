@@ -127,7 +127,12 @@ reward is regret against a strong \emph{reference predictor}, a
 gradient-boosted tree ensemble fit in-context on each synthetic dataset. The
 curriculum therefore concentrates on the datasets where the foundation model
 loses to the benchmark it is publicly compared against, and the training
-signal coincides with the competitive metric.
+signal coincides with the competitive metric. Using regret as the reward also
+imposes a requirement on the output side: the loss must be a proper scoring
+rule for the regret to mean distance-from-optimal, and the model must emit a
+genuine predictive distribution to be scored at all. We meet both with a
+proper, non-crossing quantile head (Section~\ref{sec:head}), a contribution of
+independent interest.
 
 \paragraph{Contributions.}
 (1) A first-principles derivation of adversarial data selection for
@@ -153,11 +158,15 @@ eliminating one instability of the general game, a round-based algorithm,
 and a regret-descent argument (Section~\ref{sec:descent}).
 (5) A composition theorem (Section~\ref{sec:proper}): the anti-collapse property
 requires strict propriety of the scoring rule. CRPS qualifies, with the
-Cram\'er distance playing the role KL plays for the log score, and a
-structurally non-crossing quantile head makes CRPS closed-form while
-eliminating the quantile-crossing failure documented for current models
-\cite{distregeval2026,scoringbench2026}.
-(6) A robust variant of the loss obtained from the same recipe one level
+Cram\'er distance playing the role KL plays for the log score.
+(6) A proper, non-crossing output head (Section~\ref{sec:head}): a
+median-anchored, monotone-by-construction quantile head that emits a valid
+predictive CDF and makes CRPS and the Cram\'er anchor closed-form in the
+quantile vector. It removes quantile crossing at the source rather than by the
+post-hoc sorting current models rely on \cite{tabiclv2}; anchoring the
+cumulation at the median concentrates learning signal where the data is
+densest and improves gradient conditioning, with no change to the objective.
+(7) A robust variant of the loss obtained from the same recipe one level
 down (Section~\ref{sec:cramer}): a Cram\'er-ball adversary on the predictive law
 reduces to a midpoint ridge, and the final training objective is given in
 closed form (Section~\ref{sec:final}).
@@ -590,7 +599,14 @@ $\alpha=\tfrac12$.
 \section{Realizing the Adversary in Parameters: Reshaping the Generator}
 \label{sec:shaping}
 
-{\color{blue} Should this be the general section before we narrow it down and freeze the checkpoint and proceede with post-training?}
+This section develops the game in its most general form, with the generator
+itself as a second trainable player --- the version appropriate to
+adversarial pretraining from scratch. Section~\ref{sec:post} then narrows it
+to the post-training setting by freezing this player; the costs we catalogue
+here (Section~\ref{sec:cost}) are precisely what those freezes remove. We keep
+the general form first because the collapse is best understood as what is
+\emph{given up}, not merely what is assumed.
+
 Reweighting realizes the tilt exactly but passively. Hard datasets must
 still be found by sampling from $p_{\phi_0}$, and if they are rare, most
 samples earn small weights and the effective batch shrinks
@@ -992,21 +1008,10 @@ floor. CRPS is therefore strictly proper with $d_S=\dC$, and
 Lemma~\ref{lem:proper} applies with the Cram\'er distance in the role KL
 plays for the log score.
 
-\paragraph{A head that cannot cross.} Current models already train
-quantile-based regression heads. TabICL~v2 predicts 999 quantiles under
-pinball loss, which is a quadrature of CRPS since
-$\CRPS=2\int_0^1\mathrm{pinball}_\tau\,d\tau$, yet it produces crossing
-quantiles on real data \cite{distregeval2026,scoringbench2026}: predicted
-quantile curves that violate monotonicity, hence predictive ``CDFs'' that
-are not CDFs. We remove the failure structurally. The head outputs a base
-quantile plus cumulative softplus increments {\color{blue} TODO: from the median}, so
-$q_{\tau_1}\le\dots\le q_{\tau_m}$ holds by construction, $F_\theta$ is a
-genuine CDF, and both the CRPS (by quadrature over the head's levels) and
-the Cram\'er anchor \eqref{eq:anchor} are closed-form in the quantile
-vector. Crossing rate, a reported metric for current models, is identically
-zero here.
+The concrete head that emits a proper, non-crossing predictive realizing this
+CRPS is the subject of Section~\ref{sec:head}.
 
-\begin{remark}[What is excluded]
+\begin{remark}[What is excluded]\label{rem:excluded}
 Distance-weighted ordinal cross-entropy on discretized targets is not
 proper; by Lemma~\ref{lem:proper}(c) it may not drive the curriculum. If a
 non-proper loss is required for some reason, the curriculum can fall back
@@ -1014,6 +1019,129 @@ on a learning-progress reward $R=-\Delta_t\ltheta$, in which the reference
 cancels in the temporal difference. We treat this as an ablation, not the
 main path.
 \end{remark}
+
+\section{The Output Head: A Proper, Non-Crossing Predictive}\label{sec:head}
+
+A scoring rule only delivers what Section~\ref{sec:proper} promises if the
+model can emit the object the rule scores. For regression that object is a
+predictive CDF, and the way it is parametrized decides both whether the loss
+stays proper and whether its gradients are stable. We review the two
+representations in current use, their failure modes, and the head we adopt.
+
+\paragraph{The discretization trap.} The dominant alternative bins the target
+and trains a softmax cross-entropy over the bins, turning regression into a
+multiclass problem; TabPFN and its successors take this route
+\cite{hollmann2023tabpfn,hollmann2025tabpfn2}. Cross-entropy on bins is the
+log score, which is strictly proper but \emph{local}: it depends only on the
+probability assigned to the bin that is realized, and is therefore blind to
+the ordering and the metric of $\mathcal Y$. A forecast that places its mass
+one bin from the truth is scored exactly like one that places it at the
+opposite end of the range \cite{distregeval2026}. Two costs follow. The log
+score's gradient is unbounded, so low-density observations contribute
+disproportionately large updates and its finite-sample optimization is less
+stable than that of CRPS, which weights all quantile levels equally
+\cite{distregeval2026}; and the number of bins and their edges are a nuisance
+discretization, trading resolution against the data available per bin. The
+obvious repair --- reintroducing the metric through a distance-weighted
+ordinal cross-entropy --- forfeits propriety (Remark~\ref{rem:excluded}), so
+by Lemma~\ref{lem:proper}(c) it can no longer drive the curriculum. CRPS keeps
+both the metric sensitivity and the propriety; its price is that the model
+must emit a valid predictive CDF, which is what the head below supplies.
+
+\paragraph{Quantile heads and the crossing problem.} The proper alternative
+predicts quantiles under the pinball (quantile) loss
+$\mathrm{pinball}_\tau(q,y)=(y-q)\big(\tau-\mathbf 1[y<q]\big)\ge0$, whose
+integral over the levels recovers the CRPS~\cite{laio2007,gneitingranjan2011},
+\begin{equation}\label{eq:pinball}
+\CRPS(F,y)=2\int_0^1 \mathrm{pinball}_\tau\big(q_\tau,y\big)\,d\tau,
+\qquad q_\tau=F^{-1}(\tau)\,.
+\end{equation}
+The identity is exact, and follows from
+the defining integral by a split at $y$ and integration by parts: with
+\[
+\CRPS(F,y)=\int_{-\infty}^{y}\!F(z)^2\,dz
++\int_{y}^{\infty}\!\big(1-F(z)\big)^2\,dz,
+\]
+integrating each tail by parts (taking $v=z-y$, so the boundary terms vanish
+whenever $F$ has a finite first moment) gives
+$2\int_{-\infty}^{y}(y-z)F\,dF+2\int_{y}^{\infty}(z-y)(1-F)\,dF$, and the
+substitution $\tau=F(z)$ turns this into the right-hand side of
+\eqref{eq:pinball}. Averaging the pinball loss over a grid
+$\tau_1<\dots<\tau_m$ \emph{is} therefore minimizing a discretized CRPS.
+TabICL~v2 does exactly this with $m=999$ levels \cite{tabiclv2}. When those
+levels are predicted as independent outputs, however, nothing enforces
+monotonicity. We observe that the predicted levels then cross on real data,
+$q_{\tau_{i+1}}<q_{\tau_i}$ for some $i$, so the implied $F_\theta$ is not a
+valid CDF. Crossing is structural, not an optimization artifact that more
+training removes. The objective $\sum_i\mathrm{pinball}_{\tau_i}(q_{\tau_i},y)$
+is separable across levels: each $q_{\tau_i}$ is pulled only toward the
+$\tau_i$-quantile of the target, with no term coupling neighbouring levels and
+hence nothing penalizing an inversion $q_{\tau_{i+1}}<q_{\tau_i}$. On a dense
+grid this guarantees trouble. Adjacent levels estimate almost the same
+quantile, so the true gap $q_{\tau_{i+1}}-q_{\tau_i}$ is of order $1/m$ and is
+swamped by the finite-sample noise in either estimate; with $m=999$ the
+independent outputs invert order routinely, most often in the tails, where
+data is scarce and that noise is largest --- exactly the regions the
+curriculum is meant to drive down.
+
+The standard remedy is to repair the output after the fact, sorting the
+predicted quantiles (TabICL~v2's default) or projecting them with isotonic
+regression \cite{tabiclv2}. We argue this is the wrong place to fix the
+problem. The correction is applied only at inference, so the model is still
+\emph{trained} through a loss evaluated on crossing outputs: the gradients
+never see the monotonicity constraint and the network is never discouraged
+from violating it. Worse, sorting is a non-differentiable rearrangement that
+reassigns predictions to levels, so the value the loss optimized for level
+$\tau_i$ is not in general the one reported there; the patched CDF can mask the
+miscalibration that produced the crossing rather than cure it. For our purpose
+the defect is decisive: the curriculum needs $F_\theta$ to be a genuine CDF
+\emph{during} training, so that the CRPS and the Cram\'er anchor are
+well-defined and regret means distance-to-truth --- which a test-time sort
+cannot provide.
+
+The empirical case for nonetheless preferring the quantile/CRPS route to
+discretized cross-entropy is that proper-scoring objectives consistently win on
+probabilistic-regression metrics: fit head-to-head, a model trained to CRPS
+aligns better with the data-generating distribution at finite samples than the
+same architecture trained to the discretized log score (cross-entropy)
+\cite{distregeval2026}; fine-tuning a foundation model to a proper scoring
+rule improves the corresponding probabilistic metric across a benchmark suite
+\cite{scoringbench2026}; and foundation models with quantile/CRPS outputs
+dominate purpose-built conditional-density baselines, including discretized
+cross-entropy networks, on density-estimation metrics \cite{cdebench2026}.
+
+\paragraph{A median-anchored monotone head.} We eliminate crossing by
+construction, rather than by a penalty or a post-hoc sort. The head emits the
+median quantile $q_{\tau_c}$ (with $\tau_c=\tfrac12$, an exact level since $m$
+is odd) together with non-negative increments, and accumulates them
+\emph{outward from the median},
+\begin{equation}\label{eq:head}
+q_{\tau_{c+j}}=q_{\tau_c}+\sum_{l=1}^{j}\mathrm{softplus}(a_l),
+\qquad
+q_{\tau_{c-j}}=q_{\tau_c}-\sum_{l=1}^{j}\mathrm{softplus}(b_l),
+\qquad j=1,\dots,\tfrac{m-1}{2}.
+\end{equation}
+Because every increment is non-negative, $q_{\tau_1}\le\dots\le q_{\tau_m}$
+holds identically, $F_\theta$ is a genuine CDF, and the crossing rate --- a
+reported metric for current models --- is exactly zero. Both the CRPS by the
+quadrature \eqref{eq:pinball} and the Cram\'er anchor \eqref{eq:anchor} are
+then closed-form in the quantile vector.
+
+Anchoring at the median, rather than at the lowest level as a one-sided
+cumulation would, deliberately shapes where the model spends capacity. The
+median output is shared by every quantile in \eqref{eq:head}, so it
+accumulates a gradient contribution from all $m$ pinball terms, whereas the
+increment at level $\tau_{c\pm j}$ enters only the levels at or beyond it.
+Learning signal is thus concentrated at the center of the distribution and
+tapers into the tails --- matching the data, which is densest near the median
+and sparse at the extremes, so the well-estimated center is updated most often
+and the data-starved tails are perturbed least. The construction also halves
+the depth of the cumulative sum, from $m$ steps in a one-sided head to at most
+$(m-1)/2$ from the center, so a tail quantile no longer accumulates the error
+of every interior increment and the head's gradients are better conditioned.
+None of this changes the objective: \eqref{eq:head} is a reparametrization of
+the same quantile vector, so the CRPS being minimized is unchanged and the
+stability comes for free.
 
 \section{A Robust Variant of the Loss, by the Same Recipe}\label{sec:cramer}
 
@@ -1293,6 +1421,18 @@ LoRA: Low-rank adaptation of large language models. \emph{ICLR}, 2022.
 T.~Gneiting, A.~E.~Raftery.
 Strictly proper scoring rules, prediction, and estimation.
 \emph{JASA}, 102(477):359--378, 2007.
+
+\bibitem{laio2007}
+F.~Laio, S.~Tamea.
+Verification tools for probabilistic forecasts of continuous hydrological
+variables. \emph{Hydrology and Earth System Sciences},
+11(4):1267--1277, 2007.
+
+\bibitem{gneitingranjan2011}
+T.~Gneiting, R.~Ranjan.
+Comparing density forecasts using threshold- and quantile-weighted scoring
+rules. \emph{Journal of Business \& Economic Statistics},
+29(3):411--422, 2011.
 
 \bibitem{hu2013kl}
 Z.~Hu, L.~J.~Hong.
