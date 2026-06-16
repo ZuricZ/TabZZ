@@ -6,6 +6,8 @@ class ModelConfig:
     """TabICL model architecture hyperparameters."""
 
     max_classes: int = 10
+    task: str = "classification"   # "classification" | "regression"
+    num_quantiles: int = 999       # used only when task == "regression"
     embed_dim: int = 128
     col_num_blocks: int = 3
     col_nhead: int = 4

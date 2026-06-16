@@ -4,6 +4,7 @@ from torch import Tensor
 from tabzz.interfaces.model import Model
 from tabzz.interfaces.dataset import SyntheticBatch
 from tabzz.config.base import ModelConfig
+from tabzz.adapters.tabicl_head import install_monotone_head
 
 # vendored TabICL import — only adapters/ may import from third_party
 from tabicl._model.tabicl import TabICL
@@ -31,8 +32,10 @@ class TabICLModel(Model):
             device: Device string (e.g. "cpu" or "cuda").
         """
         self.device = torch.device(device)
+        is_regression = cfg.task == "regression"
         self.module = TabICL(
-            max_classes=cfg.max_classes,
+            max_classes=0 if is_regression else cfg.max_classes,
+            num_quantiles=cfg.num_quantiles,
             embed_dim=cfg.embed_dim,
             col_num_blocks=cfg.col_num_blocks,
             col_nhead=cfg.col_nhead,
@@ -49,6 +52,8 @@ class TabICLModel(Model):
             ff_factor=cfg.ff_factor,
             norm_first=cfg.norm_first,
         ).to(self.device)
+        if is_regression:
+            install_monotone_head(self.module)
 
     def forward_train(self, batch: SyntheticBatch) -> Tensor:
         """Forward pass returning test logits (B, test_size, max_classes).
