@@ -268,6 +268,22 @@ residual caveat (a weak reference can manufacture spurious regret on very
 short contexts), handled by flooring the context length and ensembling the
 reference; see Section~\ref{sec:collapse}.
 
+A different response to the same failure appears in adversarial pretraining.
+APT \cite{apt2025} periodically resets the synthetic generator to a fresh
+random initialization during training, which keeps the adversary from settling
+permanently onto a degenerate, unlearnable region. This is an effective guard
+against the generator \emph{parking} on noise, but it acts on the symptom
+rather than the cause. The reward remains raw loss, which still points toward
+the unlearnable between resets, so part of the training budget continues to be
+spent there; the reset is global, so it discards whatever useful structure the
+generator has found on genuinely hard-but-learnable regions along with the
+degenerate part, being unable to separate the two; and it introduces a reset
+schedule whose setting trades the collapse problem for a tuning choice.
+Rewarding regret addresses the incentive at its origin instead: because pure
+noise carries near-zero regret, the adversary never prefers it in the first
+place, so there is nothing to periodically undo and the progress made on
+learnable hard data is retained.
+
 \subsection{Which reweighting? The trust region answers uniquely}
 \label{sec:dro}
 
