@@ -8,6 +8,7 @@ from sklearn.neighbors import KNeighborsClassifier
 from torch import Tensor
 
 from tabzz.interfaces.dataset import SyntheticBatch
+from tabzz.interfaces.scoring import ScoringRule
 
 
 class Baseline(ABC):
@@ -126,6 +127,44 @@ def SurrogateBaseline(n_neighbors: int = 5) -> SklearnBaseline:
         SklearnBaseline wrapping KNeighborsClassifier with nll_scorer.
     """
     return SklearnBaseline(KNeighborsClassifier(n_neighbors=n_neighbors))
+
+
+class OracleBaseline(Baseline):
+    """Scoring-rule-aware oracle floor: the best achievable score under the true distribution.
+
+    For any (strictly) proper scoring rule, the oracle — a forecaster who knows
+    the true predictive distribution — achieves the minimum possible expected
+    score.  For normalised rules such as CRPS, this minimum is 0: scoring a
+    point-mass prediction at the true y gives zero CRPS.
+
+    `OracleBaseline` therefore returns **zeros** of shape (B,), giving an
+    apples-to-apples regret when subtracted from the model's per-dataset loss:
+
+        regret(D_i) = ℓ_θ(D_i) − 0 = ℓ_θ(D_i)
+
+    The `scoring_rule` argument is stored for type-checking and future use
+    (e.g. a non-zero oracle approximation from SCM forward samples in a later
+    phase).  For Phase 0 the floor is always zero.
+
+    Args:
+        scoring_rule: A ScoringRule instance (e.g. CRPSLoss). Must be a
+            normalised proper scoring rule so that the oracle score is 0.
+    """
+
+    def __init__(self, scoring_rule: ScoringRule) -> None:
+        self.scoring_rule = scoring_rule
+
+    def __call__(self, batch: SyntheticBatch) -> Tensor:
+        """Return zero oracle floor for every dataset in the batch.
+
+        Args:
+            batch: SyntheticBatch used only to determine batch size B.
+
+        Returns:
+            Tensor of shape (B,) filled with zeros. No gradient.
+        """
+        B = batch.X.shape[0]
+        return torch.zeros(B, dtype=torch.float32)
 
 
 class ProgressBaseline(Baseline):
