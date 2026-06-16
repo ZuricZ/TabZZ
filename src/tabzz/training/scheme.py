@@ -78,30 +78,20 @@ class AlternatingScheme:
         else:
             batch_size = base._dataset.batch_size
 
-        # When beta_mode=="ess", solve beta on a probe batch to hit target ESS,
-        # then update tilted_prior.beta before sampling the training batch.
-        if self.tilt_cfg.beta_mode == "ess":
-            probe = self.tilted_prior.base.sample(batch_size, generator=generator)
-            was_training = self.tilted_prior.model.module.training
-            self.tilted_prior.model.eval()
-            with torch.no_grad():
-                probe_logits = self.tilted_prior.model.forward_train(probe)
-                probe_per_loss = self.tilted_prior.loss_fn(probe_logits, probe)
-            if was_training:
-                self.tilted_prior.model.train()
-            probe_baseline = self.tilted_prior.baseline(probe).to(probe_per_loss.device)
-            probe_excess = (probe_per_loss - probe_baseline).clamp(min=0.0)
-            effective_beta = solve_beta_for_ess(
-                probe_excess, self.tilt_cfg.ess_target_frac
-            )
-            self.tilted_prior.beta = effective_beta
-        else:
-            effective_beta = self.tilted_prior.beta
+        effective_beta = self.tilted_prior.beta
 
         weighted = self.tilted_prior.sample(batch_size, generator=generator)
         batch = weighted.batch
         weights = weighted.weights   # (B,), no grad
         excess = weighted.excess     # (B,), no grad
+
+        # When beta_mode=="ess", solve beta from this batch's excess and store it
+        # for the next step (one-step lag; beta is a slowly-adapted meta-parameter).
+        if self.tilt_cfg.beta_mode == "ess":
+            effective_beta = solve_beta_for_ess(
+                excess, self.tilt_cfg.ess_target_frac
+            )
+            self.tilted_prior.beta = effective_beta
 
         # ESS fraction: (Σwᵢ)² / Σwᵢ² divided by B.
         # weights already sum to 1 (softmax), so unnormalized ESS = 1 / Σwᵢ².
