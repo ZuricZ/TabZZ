@@ -54,6 +54,9 @@ class TabICLModel(Model):
         ).to(self.device)
         if is_regression:
             install_monotone_head(self.module)
+        if cfg.lora_rank > 0:
+            from tabzz.adapters.lora import apply_lora
+            apply_lora(self.module, cfg.lora_rank, cfg.lora_alpha, cfg.lora_stages)
 
     def forward_train(self, batch: SyntheticBatch) -> Tensor:
         """Forward pass returning test logits (B, test_size, max_classes).

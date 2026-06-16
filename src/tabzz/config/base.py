@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 
 @dataclass
@@ -8,6 +8,9 @@ class ModelConfig:
     max_classes: int = 10
     task: str = "classification"   # "classification" | "regression"
     num_quantiles: int = 999       # used only when task == "regression"
+    lora_rank: int = 0              # 0 = disabled; {4, 16, 64} for LoRA
+    lora_alpha: float = 16.0        # LoRA scaling (effective scale = alpha/rank)
+    lora_stages: list[str] = field(default_factory=lambda: ["icl", "head"])
     embed_dim: int = 128
     col_num_blocks: int = 3
     col_nhead: int = 4
