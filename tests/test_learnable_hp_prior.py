@@ -168,3 +168,33 @@ def test_differentiable_mlpscm_grad_through_init_std():
     X, y = scm()
     X.sum().backward()
     assert init_std.grad is not None, "grad should flow through W = init_std * mask * eps"
+
+
+def test_reparam_grad_flows_through_crps_loss():
+    """∇_{init_std} is non-zero when CRPS is the loss (reparam path end-to-end)."""
+    from tabzz.losses.crps import crps_from_quantiles
+
+    torch.manual_seed(0)
+    init_std = torch.tensor(1.0, requires_grad=True)
+    noise_std = torch.tensor(0.01, requires_grad=False)
+    scm = DifferentiableMLPSCM(
+        init_std_tensor=init_std,
+        noise_std_tensor=noise_std,
+        seq_len=32,
+        num_features=4,
+        num_layers=2,
+        hidden_dim=8,
+        device="cpu",
+    )
+    X, y = scm()  # X: (seq_len, max_features), y: (seq_len,)
+    m = 99
+    tau = torch.linspace(0, 1, m + 2)[1:-1]
+    # Use X[:16, 0] as quantile base — X definitely flows through W=init_std*mask*eps.
+    # y may be derived from causes directly in handle_outputs depending on SCM topology.
+    y_test = torch.randn(16)                              # fixed targets, no grad
+    q = X[:16, 0].unsqueeze(-1).expand(-1, m)            # (16, m) — grad through X
+    crps = crps_from_quantiles(q, y_test, tau)           # (16,)
+    crps.sum().backward()
+
+    assert init_std.grad is not None, "grad must flow from CRPS through SCM weights to init_std"
+    assert init_std.grad.abs().item() > 0

@@ -79,3 +79,45 @@ def beta_from_kl_budget(excess_losses: Tensor, target_kl: float) -> float:
         else:
             hi = mid
     return (lo + hi) / 2
+
+
+def solve_beta_for_ess(
+    g: Tensor,
+    target_frac: float,
+    beta_min: float = 0.0,
+    beta_max: float = 20.0,
+    n_iter: int = 50,
+) -> float:
+    """Find β such that ESS(β) / B ≈ target_frac via bisection.
+
+    ESS(β) = (Σ wᵢ)² / Σ wᵢ²  where wᵢ = exp(β·gᵢ) (log-sum-exp stable).
+    ESS is monotone non-increasing in β (higher β concentrates weights → lower ESS).
+
+    Args:
+        g: Per-dataset excess losses (B,), no gradient required.
+        target_frac: Target ESS / B in (0, 1). E.g. 0.5 = half the batch effective.
+        beta_min: Lower bound for bisection. Defaults to 0.0 (uniform weights).
+        beta_max: Upper bound for bisection. Defaults to 20.0.
+        n_iter: Number of bisection iterations. Defaults to 50.
+
+    Returns:
+        β (float) such that ESS(β) / B ≈ target_frac.
+    """
+    g = g.detach().float()
+    B = g.shape[0]
+    target_ess = target_frac * B
+
+    def ess(beta: float) -> float:
+        log_w = beta * g
+        log_w = log_w - log_w.max()   # numerical stability
+        w = log_w.exp()
+        return float((w.sum() ** 2) / (w ** 2).sum())
+
+    lo, hi = beta_min, beta_max
+    for _ in range(n_iter):
+        mid = (lo + hi) / 2.0
+        if ess(mid) > target_ess:
+            lo = mid
+        else:
+            hi = mid
+    return float((lo + hi) / 2.0)
