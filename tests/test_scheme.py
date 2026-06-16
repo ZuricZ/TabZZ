@@ -135,3 +135,104 @@ def test_scheme_backward_compat_no_phi_optimizer():
     g = torch.Generator().manual_seed(0)
     metrics = scheme.step(g)
     assert "loss" in metrics  # base keys still present
+
+
+# P2 — pluggable loss
+
+class _RegressionMockPrior:
+    """Minimal regression Prior that yields SyntheticBatch with float y values.
+
+    Used to verify CRPS + monotone head runs end-to-end without requiring a
+    full regression PriorDataset integration (out of scope for Phase 1).
+    """
+
+    def __init__(
+        self,
+        batch_size: int = 2,
+        max_features: int = 5,
+        seq_len: int = 32,
+        train_frac: float = 0.5,
+    ) -> None:
+        self.batch_size = batch_size
+        self.max_features = max_features
+        self.seq_len = seq_len
+        self.train_frac = train_frac
+
+    def sample(self, batch_size: int, *, generator: torch.Generator):
+        from tabzz.interfaces.dataset import SyntheticBatch
+
+        B = batch_size
+        T = self.seq_len
+        H = self.max_features
+        N = int(T * self.train_frac)
+
+        X = torch.rand(B, T, H, generator=generator)
+        # Continuous regression targets in [0, 1]
+        y = torch.rand(B, T, generator=generator)
+        d = torch.full((B,), H, dtype=torch.long)
+        seq_lens = torch.full((B,), T, dtype=torch.long)
+        train_sizes = torch.full((B,), N, dtype=torch.long)
+        return SyntheticBatch(
+            X=X, y=y, d=d, seq_lens=seq_lens, train_sizes=train_sizes,
+            task="regression",
+        )
+
+    def log_prob(self, batch):
+        raise NotImplementedError
+
+
+def test_scheme_crps_regression_smoke():
+    """AlternatingScheme runs one step under CRPS + monotone head (regression mode)."""
+    from tabzz.config.base import ModelConfig, TiltConfig
+    from tabzz.adapters.tabicl_model import TabICLModel
+    from tabzz.priors.tilted_prior import TiltedPrior
+    from tabzz.training.scheme import AlternatingScheme
+    from tabzz.losses.registry import make_loss
+    from tabzz.utils.seed import set_seed
+
+    set_seed(0)
+    DEVICE = "cpu"
+
+    cfg = ModelConfig.tiny()
+    cfg.task = "regression"
+
+    model = TabICLModel(cfg, device=DEVICE)
+    base_prior = _RegressionMockPrior(batch_size=2, max_features=5, seq_len=32)
+    loss_fn = make_loss("crps", num_quantiles=cfg.num_quantiles)
+    baseline = ProgressBaseline()
+    tilted = TiltedPrior(base_prior, model, baseline, loss_fn, beta=1.0)
+    optimizer = torch.optim.Adam(model.parameters(), lr=1e-3)
+    tilt_cfg = TiltConfig(beta=1.0, baseline="progress")
+    scheme = AlternatingScheme(model, tilted, loss_fn, optimizer, tilt_cfg)
+
+    g = torch.Generator()
+    g.manual_seed(0)
+    metrics = scheme.step(generator=g)
+
+    assert "loss" in metrics
+    assert torch.isfinite(torch.tensor(metrics["loss"]))
+    assert metrics["loss"] >= 0
+
+
+def test_scheme_nll_via_registry_matches_direct():
+    """make_loss('nll') in AlternatingScheme reproduces the same loss as NLLLoss()."""
+    from tabzz.losses.registry import make_loss
+
+    def _make_scheme(loss_fn):
+        set_seed(99)
+        model = TabICLModel(ModelConfig.tiny(), device="cpu")
+        prior = TabICLPrior(PriorConfig(batch_size=4, max_features=8, max_seq_len=64), device="cpu")
+        baseline = SurrogateBaseline(n_neighbors=2)
+        tilted = TiltedPrior(prior, model, baseline, loss_fn, beta=1.0)
+        opt = torch.optim.Adam(model.parameters(), lr=1e-3)
+        return AlternatingScheme(model, tilted, loss_fn, opt, TiltConfig(beta=1.0))
+
+    g = torch.Generator()
+    g.manual_seed(42)
+    m1 = _make_scheme(NLLLoss()).step(generator=g)
+
+    g = torch.Generator()
+    g.manual_seed(42)
+    m2 = _make_scheme(make_loss("nll")).step(generator=g)
+
+    assert abs(m1["loss"] - m2["loss"]) < 1e-5
