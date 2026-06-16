@@ -21,6 +21,7 @@ class SyntheticBatch:
     d: Tensor            # (B,)
     seq_lens: Tensor     # (B,)
     train_sizes: Tensor  # (B,)
+    task: str = "classification"
 
     def split(self, i: int) -> tuple[Tensor, Tensor, Tensor, Tensor]:
         """Return (X_train, y_train, X_test, y_test) for dataset i.

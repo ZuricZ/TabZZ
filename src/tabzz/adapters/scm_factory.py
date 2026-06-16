@@ -18,6 +18,7 @@ def generate_scm_dataset(
     max_features: int,
     max_classes: int,
     device: str,
+    task: str = "classification",
 ) -> tuple[Tensor, Tensor, Tensor]:
     """Generate one (X, y, d) dataset triple via MLPSCM + Reg2Cls.
 
@@ -29,13 +30,16 @@ def generate_scm_dataset(
         max_features: Padding target for X's last dimension.
         max_classes: Maximum number of target classes.
         device: Torch device string.
+        task: Either "classification" (default) or "regression". When
+            "regression", passes num_classes=0 to Reg2Cls which standard-scales
+            y and skips class assignment.
 
     Returns:
         X: (seq_len, max_features) float tensor, zero-padded to max_features.
-        y: (seq_len,) long tensor of class labels.
+        y: (seq_len,) float tensor for regression, long tensor for classification.
         d: scalar long tensor — number of active (non-constant) features.
     """
-    num_classes = np.random.randint(2, max_classes + 1)
+    num_classes = 0 if task == "regression" else np.random.randint(2, max_classes + 1)
     params = {
         "seq_len": seq_len,
         "num_features": num_features,
@@ -85,11 +89,18 @@ def generate_scm_dataset(
         d_b = torch.tensor([num_features], device=device, dtype=torch.long)
 
         X_b, d_b = Prior.delete_unique_features(X_b, d_b)
-        if (d_b > 0).all() and Prior.sanity_check(X_b, y_b, train_size):
-            return X_b.squeeze(0).float(), y_b.squeeze(0).long(), d_b.squeeze(0)
+        sane = (d_b > 0).all() and (
+            task == "regression" or Prior.sanity_check(X_b, y_b, train_size)
+        )
+        if sane:
+            y_out = y_b.squeeze(0)
+            y_out = y_out.float() if task == "regression" else y_out.long()
+            return X_b.squeeze(0).float(), y_out, d_b.squeeze(0)
 
     # Fallback: return a zero dataset (sanity check failed all retries)
     X_fallback = torch.zeros(seq_len, max_features, device=device)
-    y_fallback = torch.zeros(seq_len, dtype=torch.long, device=device)
+    y_fallback = torch.zeros(
+        seq_len, dtype=torch.float32 if task == "regression" else torch.long, device=device
+    )
     d_fallback = torch.tensor(1, dtype=torch.long, device=device)
     return X_fallback, y_fallback, d_fallback
