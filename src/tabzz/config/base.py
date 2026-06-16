@@ -84,6 +84,19 @@ class TiltConfig:
 
 
 @dataclass
+class RoundConfig:
+    """Round-based post-training scheme hyperparameters."""
+
+    rounds: int = 10
+    steps_per_round: int = 100
+    beta: float = 1.0
+    beta_mode: str = "fixed"        # "fixed" | "ess"
+    ess_target_frac: float = 0.5
+    gamma: float = 0.0              # distillation anchor weight (0 = disabled)
+    refresh_reference: bool = False  # if True, reset θ₀ checkpoint each round
+
+
+@dataclass
 class LearnableHPConfig:
     """Learnable HP prior hyperparameters."""
 
