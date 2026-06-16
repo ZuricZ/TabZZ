@@ -1,0 +1,329 @@
+"""Paper 1 experiment configurations.
+
+One config per review §7 grid cell (prior × reward × loss × update × anchor).
+Each full config has a corresponding ``_tiny`` smoke variant for local testing.
+
+Grid dimensions:
+    prior:  "tabicl" | "learnable"
+    reward: "progress" | "regret" | "oracle"
+    loss:   "nll" | "crps"
+    update: "saddle" | "round"
+    anchor: 0.0 (none) | 0.1 (distillation weight γ)
+
+The headline cell is: prior=tabicl, reward=regret, loss=crps, update=round,
+anchor=0.0.
+"""
+
+from dataclasses import dataclass, field
+
+from tabzz.config.base import (
+    LearnableHPConfig,
+    ModelConfig,
+    PriorConfig,
+    RoundConfig,
+    TiltConfig,
+    TrainingConfig,
+)
+
+
+@dataclass
+class ExperimentConfig:
+    """Full configuration for one paper1 experiment.
+
+    Attributes:
+        name: Unique identifier for this config (key in CONFIGS).
+        prior: Prior type — "tabicl" (frozen TabICL) or "learnable"
+            (LearnableHPPrior).
+        reward: Reward signal — "progress" (ProgressBaseline), "regret"
+            (RegretBaseline / GBDT reference), or "oracle" (OracleBaseline).
+        loss: Loss name passed to ``make_loss`` — "nll" or "crps".
+        update: Training scheme — "saddle" (AlternatingScheme) or "round"
+            (RoundBasedScheme).
+        anchor: Distillation weight γ (0.0 = disabled).
+        seeds: List of random seeds to run for this config.
+        model_cfg: Model architecture hyperparameters.
+        prior_cfg: Prior (dataset generator) hyperparameters.
+        training_cfg: Training loop hyperparameters.
+        tilt_cfg: Adversarial tilt hyperparameters (None if not used).
+        round_cfg: Round-based scheme hyperparameters (None if not used).
+        learnable_hp_cfg: Learnable HP prior hyperparameters (None if
+            prior == "tabicl").
+    """
+
+    name: str
+    prior: str
+    reward: str
+    loss: str
+    update: str
+    anchor: float
+    seeds: list[int]
+    model_cfg: ModelConfig
+    prior_cfg: PriorConfig
+    training_cfg: TrainingConfig
+    tilt_cfg: TiltConfig | None
+    round_cfg: RoundConfig | None
+    learnable_hp_cfg: LearnableHPConfig | None = None
+
+
+def _full_model() -> ModelConfig:
+    """Return the default full-size model config (cloud H100 runs).
+
+    Returns:
+        ModelConfig with default (full) dimensions.
+    """
+    return ModelConfig(task="regression")
+
+
+def _tiny_model() -> ModelConfig:
+    """Return the tiny model config for local 4 GB VRAM smoke tests.
+
+    Returns:
+        ModelConfig.tiny() with task set to regression.
+    """
+    cfg = ModelConfig.tiny()
+    cfg.task = "regression"
+    return cfg
+
+
+def _full_prior() -> PriorConfig:
+    """Return the default full-size prior config.
+
+    Returns:
+        PriorConfig with default hyperparameters.
+    """
+    return PriorConfig()
+
+
+def _tiny_prior() -> PriorConfig:
+    """Return a small prior config for smoke tests.
+
+    Returns:
+        PriorConfig with reduced batch and sequence sizes.
+    """
+    return PriorConfig(batch_size=2, max_seq_len=32)
+
+
+def _full_training(seed: int = 0) -> TrainingConfig:
+    """Return the default full-scale training config.
+
+    Args:
+        seed: Random seed.
+
+    Returns:
+        TrainingConfig with full hyperparameters.
+    """
+    return TrainingConfig(seed=seed)
+
+
+def _tiny_training(seed: int = 0) -> TrainingConfig:
+    """Return a minimal training config for smoke tests.
+
+    Args:
+        seed: Random seed.
+
+    Returns:
+        TrainingConfig with max_steps=20 and batch_size=2.
+    """
+    return TrainingConfig(seed=seed, max_steps=20, batch_size=2, device="cpu")
+
+
+def _round_cfg(anchor: float = 0.0) -> RoundConfig:
+    """Return a RoundConfig with the given distillation anchor weight.
+
+    Args:
+        anchor: Distillation weight γ (0.0 = disabled).
+
+    Returns:
+        RoundConfig with standard post-training hyperparameters.
+    """
+    return RoundConfig(rounds=10, steps_per_round=100, gamma=anchor)
+
+
+def _tiny_round_cfg(anchor: float = 0.0) -> RoundConfig:
+    """Return a minimal RoundConfig for smoke tests.
+
+    Args:
+        anchor: Distillation weight γ (0.0 = disabled).
+
+    Returns:
+        RoundConfig with rounds=2 and steps_per_round=10.
+    """
+    return RoundConfig(rounds=2, steps_per_round=10, gamma=anchor)
+
+
+def _tilt_cfg(reward: str) -> TiltConfig:
+    """Return a TiltConfig for the given reward signal.
+
+    Args:
+        reward: One of "progress", "regret", or "oracle".
+
+    Returns:
+        TiltConfig with the matching baseline string.
+    """
+    baseline_map = {
+        "progress": "progress",
+        "regret": "surrogate",
+        "oracle": "oracle",
+    }
+    return TiltConfig(baseline=baseline_map[reward])
+
+
+# ---------------------------------------------------------------------------
+# Named configs
+# ---------------------------------------------------------------------------
+
+def _make_headline(
+    name: str,
+    *,
+    prior: str = "tabicl",
+    reward: str = "regret",
+    loss: str = "crps",
+    update: str = "round",
+    anchor: float = 0.0,
+    seeds: list[int] | None = None,
+    tiny: bool = False,
+) -> ExperimentConfig:
+    """Build one experiment config with sensible defaults.
+
+    Args:
+        name: Config identifier.
+        prior: "tabicl" or "learnable".
+        reward: "progress", "regret", or "oracle".
+        loss: "nll" or "crps".
+        update: "saddle" or "round".
+        anchor: Distillation weight γ.
+        seeds: List of random seeds; defaults to [0] for tiny, [0, 1, 2] for full.
+        tiny: If True, use tiny model/prior/training/round configs.
+
+    Returns:
+        ExperimentConfig for the specified grid cell.
+    """
+    if seeds is None:
+        seeds = [0] if tiny else [0, 1, 2]
+
+    model_cfg = _tiny_model() if tiny else _full_model()
+    prior_cfg = _tiny_prior() if tiny else _full_prior()
+    training_cfg = _tiny_training(seeds[0]) if tiny else _full_training(seeds[0])
+
+    tilt_cfg: TiltConfig | None = _tilt_cfg(reward) if update == "saddle" else None
+    round_cfg: RoundConfig | None = (
+        _tiny_round_cfg(anchor) if tiny else _round_cfg(anchor)
+    ) if update == "round" else None
+
+    learnable_hp_cfg: LearnableHPConfig | None = (
+        LearnableHPConfig() if prior == "learnable" else None
+    )
+
+    return ExperimentConfig(
+        name=name,
+        prior=prior,
+        reward=reward,
+        loss=loss,
+        update=update,
+        anchor=anchor,
+        seeds=seeds,
+        model_cfg=model_cfg,
+        prior_cfg=prior_cfg,
+        training_cfg=training_cfg,
+        tilt_cfg=tilt_cfg,
+        round_cfg=round_cfg,
+        learnable_hp_cfg=learnable_hp_cfg,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Full configs (all seeds, full model — for H100 runs)
+# ---------------------------------------------------------------------------
+
+_FULL_SPECS: list[dict] = [
+    # Headline: tabicl + regret + crps + round + anchor=0.0, ≥3 seeds
+    dict(
+        name="headline",
+        prior="tabicl",
+        reward="regret",
+        loss="crps",
+        update="round",
+        anchor=0.0,
+        seeds=[0, 1, 2],
+    ),
+    # Ablation: same but loss=nll
+    dict(
+        name="headline_nll",
+        prior="tabicl",
+        reward="regret",
+        loss="nll",
+        update="round",
+        anchor=0.0,
+    ),
+    # Ablation: same but reward=progress
+    dict(
+        name="headline_progress",
+        prior="tabicl",
+        reward="progress",
+        loss="crps",
+        update="round",
+        anchor=0.0,
+    ),
+    # Ablation: same but update=saddle
+    dict(
+        name="headline_saddle",
+        prior="tabicl",
+        reward="regret",
+        loss="crps",
+        update="saddle",
+        anchor=0.0,
+    ),
+    # Baseline: tabicl + progress + nll + saddle + anchor=0.0
+    dict(
+        name="saddle_nll",
+        prior="tabicl",
+        reward="progress",
+        loss="nll",
+        update="saddle",
+        anchor=0.0,
+    ),
+    # Prior ablation: learnable + regret + crps + round
+    dict(
+        name="learnable_crps",
+        prior="learnable",
+        reward="regret",
+        loss="crps",
+        update="round",
+        anchor=0.0,
+    ),
+    # Anchor ablation: headline + distillation weight γ=0.1
+    dict(
+        name="headline_anchor",
+        prior="tabicl",
+        reward="regret",
+        loss="crps",
+        update="round",
+        anchor=0.1,
+    ),
+    # Oracle reward (upper-bound reference)
+    dict(
+        name="oracle_crps",
+        prior="tabicl",
+        reward="oracle",
+        loss="crps",
+        update="round",
+        anchor=0.0,
+    ),
+]
+
+# Build the CONFIGS dict: full + tiny variants
+CONFIGS: dict[str, ExperimentConfig] = {}
+
+for _spec in _FULL_SPECS:
+    _name = _spec["name"]
+    _seeds = _spec.get("seeds")
+    _kwargs = {k: v for k, v in _spec.items() if k not in ("name", "seeds")}
+
+    # Full variant
+    CONFIGS[_name] = _make_headline(_name, seeds=_seeds, tiny=False, **_kwargs)
+
+    # Tiny smoke variant
+    _tiny_name = f"{_name}_tiny"
+    CONFIGS[_tiny_name] = _make_headline(
+        _tiny_name, seeds=[0], tiny=True, **_kwargs
+    )
