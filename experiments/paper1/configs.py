@@ -209,16 +209,40 @@ def _make_headline(
     if seeds is None:
         seeds = [0] if tiny else [0, 1, 2]
 
-    # Round-based post-training uses LoRA; saddle-point pre-training does not.
-    lora_rank = (4 if tiny else 16) if update == "round" else 0
+    # LoRA rank: round-based uses LoRA; saddle does not.
+    # Rank sweep configs override default r=16/4.
+    base_name = name.removesuffix("_tiny")
+    if "lora_r4" in base_name:
+        lora_rank = 4
+    elif "lora_r64" in base_name:
+        lora_rank = 64
+    elif update == "round":
+        lora_rank = 4 if tiny else 16
+    else:
+        lora_rank = 0
+
     model_cfg = _tiny_model(lora_rank) if tiny else _full_model(lora_rank)
     prior_cfg = _tiny_prior() if tiny else _full_prior()
     training_cfg = _tiny_training(seeds[0]) if tiny else _full_training(seeds[0])
 
     tilt_cfg: TiltConfig | None = _tilt_cfg(reward) if update == "saddle" else None
-    round_cfg: RoundConfig | None = (
-        _tiny_round_cfg(anchor) if tiny else _round_cfg(anchor)
-    ) if update == "round" else None
+
+    # uniform_control: beta=0 gives uniform SNIS weights (no tilt).
+    # stage0_smoke: very few rounds for OOM/timing pre-flight.
+    if update == "round":
+        beta = 0.0 if "uniform_control" in base_name else 1.0
+        if "stage0_smoke" in base_name:
+            rc = RoundConfig(rounds=2 if tiny else 3, steps_per_round=5 if tiny else 20,
+                             beta=beta, gamma=anchor)
+        elif tiny:
+            rc = _tiny_round_cfg(anchor)
+            rc.beta = beta
+        else:
+            rc = _round_cfg(anchor)
+            rc.beta = beta
+        round_cfg: RoundConfig | None = rc
+    else:
+        round_cfg = None
 
     learnable_hp_cfg: LearnableHPConfig | None = (
         LearnableHPConfig() if prior == "learnable" else None
@@ -246,7 +270,10 @@ def _make_headline(
 # ---------------------------------------------------------------------------
 
 _FULL_SPECS: list[dict] = [
-    # Headline: tabicl + regret + crps + round + anchor=0.0, ≥3 seeds
+    # -----------------------------------------------------------------
+    # Stage 1 — The two decisive runs (paper lives or dies here)
+    # -----------------------------------------------------------------
+    # S1.A Headline: tilt + CRPS + monotone head + LoRA r=16 + GBDT regret
     dict(
         name="headline",
         prior="tabicl",
@@ -256,7 +283,53 @@ _FULL_SPECS: list[dict] = [
         anchor=0.0,
         seeds=[0, 1, 2],
     ),
-    # Ablation: same but loss=nll
+    # S1.B Uniform control: identical compute, beta=0 → uniform SNIS weights
+    # (no tilt). Proves the tilt — not extra compute — drives the gain.
+    dict(
+        name="uniform_control",
+        prior="tabicl",
+        reward="regret",    # baseline computed but weights are flat (beta=0)
+        loss="crps",
+        update="round",
+        anchor=0.0,
+        seeds=[0, 1, 2],
+    ),
+    # -----------------------------------------------------------------
+    # Stage 0 — Pre-flight smoke (few rounds; just checks OOM + timing)
+    # -----------------------------------------------------------------
+    dict(
+        name="stage0_smoke",
+        prior="tabicl",
+        reward="regret",
+        loss="crps",
+        update="round",
+        anchor=0.0,
+    ),
+    # -----------------------------------------------------------------
+    # Stage 2 — Ablations (run only after Stage 1 wins)
+    # -----------------------------------------------------------------
+    # Reward row (novelty defended):
+    #   oracle = floor 0 → g = ℓ_θ (raw-loss / APT-style tilt, no noise-floor cancel)
+    dict(
+        name="oracle_crps",
+        prior="tabicl",
+        reward="oracle",
+        loss="crps",
+        update="round",
+        anchor=0.0,
+        seeds=[0, 1, 2],
+    ),
+    #   progress = EMA baseline
+    dict(
+        name="headline_progress",
+        prior="tabicl",
+        reward="progress",
+        loss="crps",
+        update="round",
+        anchor=0.0,
+        seeds=[0, 1, 2],
+    ),
+    # Loss row:
     dict(
         name="headline_nll",
         prior="tabicl",
@@ -265,16 +338,7 @@ _FULL_SPECS: list[dict] = [
         update="round",
         anchor=0.0,
     ),
-    # Ablation: same but reward=progress
-    dict(
-        name="headline_progress",
-        prior="tabicl",
-        reward="progress",
-        loss="crps",
-        update="round",
-        anchor=0.0,
-    ),
-    # Ablation: same but update=saddle
+    # Update row (saddle-point variant):
     dict(
         name="headline_saddle",
         prior="tabicl",
@@ -283,16 +347,34 @@ _FULL_SPECS: list[dict] = [
         update="saddle",
         anchor=0.0,
     ),
-    # Baseline: tabicl + progress + nll + saddle + anchor=0.0
+    # LoRA rank sweep (r=4 under-capacity; r=64 over-capacity):
     dict(
-        name="saddle_nll",
+        name="lora_r4",
         prior="tabicl",
-        reward="progress",
-        loss="nll",
-        update="saddle",
+        reward="regret",
+        loss="crps",
+        update="round",
         anchor=0.0,
     ),
-    # Prior ablation: learnable + regret + crps + round
+    dict(
+        name="lora_r64",
+        prior="tabicl",
+        reward="regret",
+        loss="crps",
+        update="round",
+        anchor=0.0,
+    ),
+    # Anchor ablation: distillation weight γ=0.1 (anti-forgetting)
+    dict(
+        name="headline_anchor",
+        prior="tabicl",
+        reward="regret",
+        loss="crps",
+        update="round",
+        anchor=0.1,
+        seeds=[0, 1, 2],
+    ),
+    # Prior ablation: learnable HP prior
     dict(
         name="learnable_crps",
         prior="learnable",
@@ -301,22 +383,13 @@ _FULL_SPECS: list[dict] = [
         update="round",
         anchor=0.0,
     ),
-    # Anchor ablation: headline + distillation weight γ=0.1
+    # Legacy saddle baseline (classification-era config; kept for ref)
     dict(
-        name="headline_anchor",
+        name="saddle_nll",
         prior="tabicl",
-        reward="regret",
-        loss="crps",
-        update="round",
-        anchor=0.1,
-    ),
-    # Oracle reward (upper-bound reference)
-    dict(
-        name="oracle_crps",
-        prior="tabicl",
-        reward="oracle",
-        loss="crps",
-        update="round",
+        reward="progress",
+        loss="nll",
+        update="saddle",
         anchor=0.0,
     ),
 ]

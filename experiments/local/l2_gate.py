@@ -1,0 +1,192 @@
+"""L2 go/no-go gate — tilt vs uniform control at matched compute, tiny model.
+
+Run with:
+    conda run -n tabzz python experiments/local/l2_gate.py [--steps N] [--rounds R]
+
+Trains two tiny models from the same random init:
+    S1.A_tiny  headline_tiny  (tilted CRPS, beta=1, GBDT regret reward)
+    S1.B_tiny  uniform_tiny   (same rounds/steps, beta=0 → uniform weights)
+
+Evaluates both on a synthetic holdout, split into:
+    tilted region  — datasets where the baseline model had high regret (>median)
+    bulk           — the rest
+
+GO criteria (print GO / NO-GO):
+    1. tilt CRPS < uniform CRPS on tilted region
+    2. tilt CRPS <= baseline CRPS * 1.02 on bulk (≤2% regression allowed)
+"""
+
+import argparse
+import math
+import sys
+
+import torch
+
+from tabzz.utils.seed import set_seed
+
+
+# ---------------------------------------------------------------------------
+# Build components from config name
+# ---------------------------------------------------------------------------
+
+def _build(cfg_name: str, device: str):
+    from experiments.paper1.configs import CONFIGS
+    from tabzz.adapters.tabicl_model import TabICLModel
+    from tabzz.adapters.tabicl_prior import TabICLPrior
+    from tabzz.losses.registry import make_loss
+    from tabzz.priors.baselines import make_baseline
+
+    cfg = CONFIGS[cfg_name]
+    model = TabICLModel(cfg.model_cfg, device=device)
+    prior = TabICLPrior(cfg.prior_cfg, device=device)
+    loss_fn = make_loss(cfg.loss, num_quantiles=cfg.model_cfg.num_quantiles)
+    baseline = make_baseline(cfg.reward, loss_fn)
+    return cfg, model, prior, loss_fn, baseline
+
+
+def _train_round(cfg, model, prior, loss_fn, baseline, seed: int):
+    from tabzz.priors.tilted_prior import TiltedPrior
+    from tabzz.training.scheme import RoundBasedScheme
+
+    rc = cfg.round_cfg
+    tilted = TiltedPrior(prior, model, baseline, loss_fn, beta=rc.beta)
+    optimizer = torch.optim.AdamW(model.trainable_parameters(), lr=cfg.training_cfg.lr)
+    scheme = RoundBasedScheme(
+        model, tilted, loss_fn, baseline, optimizer, rc,
+        grad_clip=cfg.training_cfg.gradient_clipping,
+    )
+    g = torch.Generator().manual_seed(seed)
+    for rnd in range(rc.rounds):
+        m = scheme.run_round(g)
+        print(f"    round {rnd+1}/{rc.rounds}  loss={m['loss']:.4f}  "
+              f"excess={m['mean_excess']:.4f}  beta={m['beta']:.2f}")
+
+
+# ---------------------------------------------------------------------------
+# Evaluation on synthetic holdout
+# ---------------------------------------------------------------------------
+
+def _eval_crps(model, prior, loss_fn, n_batches: int, seed: int) -> torch.Tensor:
+    """Return per-dataset CRPS on n_batches × batch_size synthetic datasets."""
+    from tabzz.adapters.tabicl_prior import TabICLPrior
+
+    batch_size = prior._dataset.batch_size if hasattr(prior, "_dataset") else 4
+    g = torch.Generator().manual_seed(seed)
+    all_losses = []
+    model.eval()
+    with torch.no_grad():
+        for _ in range(n_batches):
+            batch = prior.sample(batch_size, generator=g)
+            logits = model.forward_train(batch)
+            losses = loss_fn(logits, batch)  # (B,)
+            all_losses.append(losses.cpu())
+    return torch.cat(all_losses)  # (n_batches * B,)
+
+
+def _eval_regret(model, prior, loss_fn, baseline, n_batches: int, seed: int) -> torch.Tensor:
+    """Return per-dataset regret on n_batches × B datasets."""
+    batch_size = prior._dataset.batch_size if hasattr(prior, "_dataset") else 4
+    g = torch.Generator().manual_seed(seed)
+    all_regret = []
+    model.eval()
+    with torch.no_grad():
+        for _ in range(n_batches):
+            batch = prior.sample(batch_size, generator=g)
+            logits = model.forward_train(batch)
+            losses = loss_fn(logits, batch).cpu()
+            ref = baseline(batch).cpu()
+            all_regret.append((losses - ref).clamp(min=0.0))
+    return torch.cat(all_regret)
+
+
+# ---------------------------------------------------------------------------
+# Main
+# ---------------------------------------------------------------------------
+
+def main():
+    parser = argparse.ArgumentParser(description="L2 go/no-go gate")
+    parser.add_argument("--device", default="cpu")
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--eval-batches", type=int, default=8,
+                        help="Holdout batches for evaluation")
+    args = parser.parse_args()
+
+    device = args.device
+    seed = args.seed
+
+    print("=" * 60)
+    print("L2 gate: tilt vs uniform control (tiny model)")
+    print("=" * 60)
+
+    # ---- Phase 0: baseline model (θ₀) ----
+    print("\n[0] Computing baseline regret (θ₀) on holdout …")
+    set_seed(seed)
+    cfg0, model0, prior0, loss_fn0, baseline0 = _build("headline_tiny", device)
+    base_regret = _eval_regret(model0, prior0, loss_fn0, baseline0,
+                               args.eval_batches, seed=seed + 100)
+    median_regret = base_regret.median().item()
+    tilted_mask = base_regret > median_regret   # high-regret = tilted region
+    print(f"    median regret={median_regret:.4f}  "
+          f"tilted={tilted_mask.sum().item()}  bulk={( ~tilted_mask).sum().item()}")
+
+    # Also record θ₀ CRPS as the no-regression reference
+    base_crps = _eval_crps(model0, prior0, loss_fn0, args.eval_batches, seed=seed + 100)
+
+    # ---- Phase 1: train S1.A (tilted) ----
+    print("\n[S1.A] Training headline_tiny (beta=1, GBDT regret reward) …")
+    set_seed(seed)
+    cfg_a, model_a, prior_a, loss_fn_a, baseline_a = _build("headline_tiny", device)
+    _train_round(cfg_a, model_a, prior_a, loss_fn_a, baseline_a, seed=seed)
+
+    # ---- Phase 2: train S1.B (uniform) ----
+    print("\n[S1.B] Training uniform_control_tiny (beta=0, no tilt) …")
+    set_seed(seed)
+    cfg_b, model_b, prior_b, loss_fn_b, baseline_b = _build("uniform_control_tiny", device)
+    _train_round(cfg_b, model_b, prior_b, loss_fn_b, baseline_b, seed=seed)
+
+    # ---- Evaluate ----
+    print("\n[eval] Evaluating on synthetic holdout …")
+    crps_a = _eval_crps(model_a, prior_a, loss_fn_a, args.eval_batches, seed=seed + 200)
+    crps_b = _eval_crps(model_b, prior_b, loss_fn_b, args.eval_batches, seed=seed + 200)
+
+    # Align mask length to eval output (eval may differ from baseline eval size)
+    n = min(len(crps_a), len(tilted_mask))
+    crps_a = crps_a[:n]
+    crps_b = crps_b[:n]
+    base_crps = base_crps[:n]
+    mask = tilted_mask[:n]
+
+    # --- Tilted region ---
+    crps_a_tilt = crps_a[mask].mean().item()
+    crps_b_tilt = crps_b[mask].mean().item()
+    base_tilt = base_crps[mask].mean().item()
+
+    # --- Bulk ---
+    crps_a_bulk = crps_a[~mask].mean().item() if (~mask).any() else float("nan")
+    crps_b_bulk = crps_b[~mask].mean().item() if (~mask).any() else float("nan")
+    base_bulk = base_crps[~mask].mean().item() if (~mask).any() else float("nan")
+
+    print(f"\n  {'Metric':<30} {'θ₀ (base)':<14} {'S1.A tilt':<14} {'S1.B uniform'}")
+    print(f"  {'CRPS tilted region':<30} {base_tilt:<14.4f} {crps_a_tilt:<14.4f} {crps_b_tilt:.4f}")
+    print(f"  {'CRPS bulk':<30} {base_bulk:<14.4f} {crps_a_bulk:<14.4f} {crps_b_bulk:.4f}")
+
+    # ---- GO / NO-GO criteria ----
+    print("\n" + "=" * 60)
+    crit1 = crps_a_tilt < crps_b_tilt
+    crit2 = math.isnan(base_bulk) or crps_a_bulk <= base_bulk * 1.02
+
+    print(f"  Crit 1  tilt < uniform on tilted region: "
+          f"{crps_a_tilt:.4f} < {crps_b_tilt:.4f} → {'PASS' if crit1 else 'FAIL'}")
+    print(f"  Crit 2  tilt ≤ θ₀·1.02 on bulk:          "
+          f"{crps_a_bulk:.4f} ≤ {base_bulk * 1.02:.4f} → {'PASS' if crit2 else 'FAIL'}")
+
+    if crit1 and crit2:
+        print("\n  *** GO — proceed to cloud (Stage 0 smoke first) ***")
+    else:
+        print("\n  *** NO-GO — mechanism broken, do not rent GPU ***")
+        print("      Diagnose: check ESS values, beta, regret baseline quality.")
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()
