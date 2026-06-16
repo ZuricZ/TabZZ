@@ -16,6 +16,8 @@ class NLLLoss(Loss):
         returns: (B,)  — mean CE per dataset
     """
 
+    is_strictly_proper: bool = True
+
     def __call__(self, logits: Tensor, batch: SyntheticBatch) -> Tensor:
         """Compute per-dataset mean cross-entropy over test rows.
 
