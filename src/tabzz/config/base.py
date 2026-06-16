@@ -78,6 +78,9 @@ class TiltConfig:
     baseline: str = "surrogate"  # "surrogate" | "progress" | "oracle"
     phi_steps_per_theta_step: int = 1
     kl_budget: float | None = None  # if set, beta is solved from epsilon
+    beta_mode: str = "fixed"        # "fixed" | "ess" — how beta is determined each step
+    ess_target_frac: float = 0.5    # target ESS / B when beta_mode == "ess"
+    stop_grad: bool = True          # if False, phi sees fresh theta gradient during phi step
 
 
 @dataclass

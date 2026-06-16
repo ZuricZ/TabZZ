@@ -4,6 +4,7 @@ import torch.nn as nn
 from tabzz.config.base import TiltConfig, LearnableHPConfig
 from tabzz.interfaces.loss import Loss
 from tabzz.interfaces.model import Model
+from tabzz.priors.tilt import snis_weights, solve_beta_for_ess
 from tabzz.priors.tilted_prior import TiltedPrior
 from tabzz.training.reweight import reweight_loss
 
@@ -65,6 +66,8 @@ class AlternatingScheme:
                 "kl_phi" (float): KL(phi || phi_0), 0.0 if no guard_cfg.
                 "mean_phi_entropy" (float): Mean entropy of discrete HP distributions,
                     0.0 if no guard_cfg.
+                "beta" (float): Effective inverse temperature used this step.
+                "ess_frac" (float): Effective sample size fraction ESS / B.
         """
         base = self.tilted_prior.base
 
@@ -75,10 +78,35 @@ class AlternatingScheme:
         else:
             batch_size = base._dataset.batch_size
 
+        # When beta_mode=="ess", solve beta on a probe batch to hit target ESS,
+        # then update tilted_prior.beta before sampling the training batch.
+        if self.tilt_cfg.beta_mode == "ess":
+            probe = self.tilted_prior.base.sample(batch_size, generator=generator)
+            was_training = self.tilted_prior.model.module.training
+            self.tilted_prior.model.eval()
+            with torch.no_grad():
+                probe_logits = self.tilted_prior.model.forward_train(probe)
+                probe_per_loss = self.tilted_prior.loss_fn(probe_logits, probe)
+            if was_training:
+                self.tilted_prior.model.train()
+            probe_baseline = self.tilted_prior.baseline(probe).to(probe_per_loss.device)
+            probe_excess = (probe_per_loss - probe_baseline).clamp(min=0.0)
+            effective_beta = solve_beta_for_ess(
+                probe_excess, self.tilt_cfg.ess_target_frac
+            )
+            self.tilted_prior.beta = effective_beta
+        else:
+            effective_beta = self.tilted_prior.beta
+
         weighted = self.tilted_prior.sample(batch_size, generator=generator)
         batch = weighted.batch
         weights = weighted.weights   # (B,), no grad
         excess = weighted.excess     # (B,), no grad
+
+        # ESS fraction: (Σwᵢ)² / Σwᵢ² divided by B.
+        # weights already sum to 1 (softmax), so unnormalized ESS = 1 / Σwᵢ².
+        ess = float(1.0 / (weights ** 2).sum().item())
+        ess_frac = ess / batch_size
 
         # Outer step: update theta with IS-weighted loss.
         self.model.train()
@@ -98,7 +126,24 @@ class AlternatingScheme:
                 from tabzz.priors.shaping import reinforce_grad
 
                 log_probs = base.log_prob(batch)                    # (B,) from phi
-                pseudo_loss = reinforce_grad(log_probs, excess)
+
+                if self.tilt_cfg.stop_grad:
+                    # Default: use the pre-computed stop-grad excess from sampling.
+                    phi_excess = excess
+                else:
+                    # Two-timescale variant: recompute excess with the now-updated
+                    # theta so phi sees a fresh gradient signal.
+                    self.model.eval()
+                    with torch.no_grad():
+                        fresh_logits = self.model.forward_train(batch)
+                        fresh_per_loss = self.loss_fn(fresh_logits, batch)
+                    self.model.train()
+                    fresh_baseline = self.tilted_prior.baseline(batch).to(
+                        fresh_per_loss.device
+                    )
+                    phi_excess = (fresh_per_loss - fresh_baseline).clamp(min=0.0)
+
+                pseudo_loss = reinforce_grad(log_probs, phi_excess)
                 # Negate: gradient descent on -pseudo_loss = gradient ascent on
                 # E_phi[g_theta(D)], shifting the prior toward harder datasets.
                 phi_loss = -pseudo_loss.sum()
@@ -145,4 +190,6 @@ class AlternatingScheme:
             "mean_excess": float(excess.mean().item()),
             "kl_phi": kl_phi_val,
             "mean_phi_entropy": mean_entropy_val,
+            "beta": float(effective_beta),
+            "ess_frac": float(ess_frac),
         }
