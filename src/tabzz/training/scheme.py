@@ -106,7 +106,7 @@ class AlternatingScheme:
         per_loss = self.loss_fn(logits, batch)            # (B,)
         loss = reweight_loss(per_loss, weights)           # scalar
         loss.backward()
-        nn.utils.clip_grad_norm_(self.model.trainable_parameters(), self.grad_clip)
+        nn.utils.clip_grad_norm_(self.model.parameters(), self.grad_clip)
         self.optimizer.step()
 
         # Inner step: update phi via REINFORCE + guard penalties.
@@ -294,7 +294,7 @@ class RoundBasedScheme:
             if self.round_cfg.gamma > 0.0:
                 loss = loss  # placeholder; full impl in later phase
             loss.backward()
-            nn.utils.clip_grad_norm_(self.model.trainable_parameters(), self.grad_clip)
+            nn.utils.clip_grad_norm_(self.model.parameters(), self.grad_clip)
             self.optimizer.step()
             step_losses.append(loss.item())
 

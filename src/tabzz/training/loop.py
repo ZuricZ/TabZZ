@@ -58,12 +58,12 @@ def train_step(
     if scaler is not None:
         scaler.scale(loss).backward()
         scaler.unscale_(optimizer)
-        nn.utils.clip_grad_norm_(model.trainable_parameters(), grad_clip)
+        nn.utils.clip_grad_norm_(model.parameters(), grad_clip)
         scaler.step(optimizer)
         scaler.update()
     else:
         loss.backward()
-        nn.utils.clip_grad_norm_(model.trainable_parameters(), grad_clip)
+        nn.utils.clip_grad_norm_(model.parameters(), grad_clip)
         optimizer.step()
 
     return loss.item()
