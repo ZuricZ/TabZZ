@@ -7,6 +7,7 @@ from tabzz.interfaces.prior import Prior
 from tabzz.interfaces.model import Model
 from tabzz.interfaces.loss import Loss
 from tabzz.interfaces.dataset import SyntheticBatch
+from tabzz.interfaces.scoring import ScoringRule
 from tabzz.priors.baselines import Baseline
 from tabzz.priors.tilt import snis_weights
 
@@ -59,6 +60,14 @@ class TiltedPrior(Prior):
             beta: Inverse temperature >= 0. Dual to KL budget epsilon.
                 beta=0 recovers uniform (plain training). Defaults to 1.0.
         """
+        if getattr(baseline, "requires_proper_loss", False):
+            if not (isinstance(loss_fn, ScoringRule) and loss_fn.is_strictly_proper):
+                raise TypeError(
+                    f"{type(baseline).__name__} requires a strictly proper scoring "
+                    f"rule as loss_fn (D1×D2 composability contract). "
+                    f"Got {type(loss_fn).__name__}. "
+                    "Use CRPSLoss, or switch to ProgressBaseline for non-proper losses."
+                )
         self.base = base
         self.model = model
         self.baseline = baseline

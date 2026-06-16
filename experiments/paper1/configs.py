@@ -170,7 +170,7 @@ def _tilt_cfg(reward: str) -> TiltConfig:
     """
     baseline_map = {
         "progress": "progress",
-        "regret": "surrogate",
+        "regret": "regret",
         "oracle": "oracle",
     }
     return TiltConfig(baseline=baseline_map[reward])

@@ -11,13 +11,136 @@ Usage::
 import argparse
 import sys
 
+import torch
+
+
+def _make_prior(cfg, device: str):
+    """Construct the base prior from the experiment config.
+
+    Args:
+        cfg: ExperimentConfig.
+        device: Torch device string.
+
+    Returns:
+        A Prior instance (TabICLPrior or LearnableHPPrior).
+    """
+    from tabzz.adapters.tabicl_prior import TabICLPrior
+    from tabzz.config.base import PriorConfig
+
+    prior_cfg = cfg.prior_cfg
+    if cfg.prior == "learnable":
+        from tabzz.priors.learnable_hp_prior import LearnableHPPrior
+        return LearnableHPPrior(
+            cfg=cfg.learnable_hp_cfg,
+            prior_cfg=prior_cfg,
+            device=device,
+        )
+    return TabICLPrior(prior_cfg, device=device)
+
+
+def _run_saddle(cfg, model, prior, loss_fn, baseline, device: str, seed: int) -> None:
+    """Run AlternatingScheme (D1 adversarial prior refinement).
+
+    Args:
+        cfg: ExperimentConfig.
+        model: TabICLModel.
+        prior: Base prior.
+        loss_fn: Loss function.
+        baseline: Baseline for regret computation.
+        device: Torch device string.
+        seed: Random seed.
+    """
+    from tabzz.priors.tilted_prior import TiltedPrior
+    from tabzz.training.scheme import AlternatingScheme
+    from tabzz.utils.seed import set_seed
+
+    set_seed(seed)
+    tc = cfg.tilt_cfg
+    tilted = TiltedPrior(prior, model, baseline, loss_fn, beta=tc.beta)
+
+    optimizer = torch.optim.AdamW(
+        model.trainable_parameters(), lr=cfg.training_cfg.lr
+    )
+    phi_optimizer = None
+    if cfg.prior == "learnable" and cfg.learnable_hp_cfg is not None:
+        phi_optimizer = torch.optim.AdamW(
+            prior.parameters(), lr=cfg.learnable_hp_cfg.phi_lr
+        )
+
+    scheme = AlternatingScheme(
+        model=model,
+        tilted_prior=tilted,
+        loss_fn=loss_fn,
+        optimizer=optimizer,
+        tilt_cfg=tc,
+        grad_clip=cfg.training_cfg.gradient_clipping,
+        phi_optimizer=phi_optimizer,
+        guard_cfg=cfg.learnable_hp_cfg,
+    )
+
+    g = torch.Generator()
+    g.manual_seed(seed)
+    for step in range(cfg.training_cfg.max_steps):
+        metrics = scheme.step(generator=g)
+        if step % cfg.training_cfg.eval_every == 0:
+            print(
+                f"  step={step:5d}  loss={metrics['loss']:.4f}"
+                f"  excess={metrics['mean_excess']:.4f}"
+                f"  beta={metrics['beta']:.3f}"
+                f"  ess={metrics['ess_frac']:.3f}"
+            )
+
+
+def _run_round(cfg, model, prior, loss_fn, baseline, device: str, seed: int) -> None:
+    """Run RoundBasedScheme (D2 post-training with frozen regret).
+
+    Args:
+        cfg: ExperimentConfig.
+        model: TabICLModel.
+        prior: Base prior.
+        loss_fn: Loss function.
+        baseline: Baseline for regret computation.
+        device: Torch device string.
+        seed: Random seed.
+    """
+    from tabzz.priors.tilted_prior import TiltedPrior
+    from tabzz.training.scheme import RoundBasedScheme
+    from tabzz.utils.seed import set_seed
+
+    set_seed(seed)
+    rc = cfg.round_cfg
+    tilted = TiltedPrior(prior, model, baseline, loss_fn, beta=rc.beta)
+
+    optimizer = torch.optim.AdamW(
+        model.trainable_parameters(), lr=cfg.training_cfg.lr
+    )
+    scheme = RoundBasedScheme(
+        model=model,
+        tilted_prior=tilted,
+        loss_fn=loss_fn,
+        reference_loss_fn=baseline,
+        optimizer=optimizer,
+        round_cfg=rc,
+        grad_clip=cfg.training_cfg.gradient_clipping,
+    )
+
+    g = torch.Generator()
+    g.manual_seed(seed)
+    for rnd in range(rc.rounds):
+        metrics = scheme.run_round(g)
+        print(
+            f"  round={rnd:3d}  loss={metrics['loss']:.4f}"
+            f"  excess={metrics['mean_excess']:.4f}"
+            f"  beta={metrics['beta']:.3f}"
+            f"  ess={metrics['ess_frac']:.3f}"
+        )
+
 
 def main() -> None:
-    """Parse arguments and run (or describe) the selected experiment config.
+    """Parse arguments, build all components, and run the experiment.
 
-    Reads the named config from ``experiments.paper1.configs.CONFIGS``, prints
-    a summary, and exits.  Full training-loop wiring is a Phase 2 follow-up;
-    this entry point validates config resolution and is used by ``smoke_all.sh``.
+    Reads the named config from ``experiments.paper1.configs.CONFIGS``,
+    constructs model / prior / loss / baseline / scheme, and runs training.
     """
     parser = argparse.ArgumentParser(
         description="Run a paper1 experiment.",
@@ -51,25 +174,30 @@ def main() -> None:
 
     cfg = CONFIGS[args.config]
     seed = args.seed if args.seed is not None else cfg.seeds[0]
+    device = args.device
 
     print(f"Running experiment: {cfg.name}")
     print(f"  prior={cfg.prior}, reward={cfg.reward}, loss={cfg.loss}")
-    print(f"  update={cfg.update}, anchor={cfg.anchor}, seeds={cfg.seeds}")
-    print(f"  seed (active)={seed}, device={args.device}")
-    print(f"  model embed_dim={cfg.model_cfg.embed_dim}")
-    if cfg.round_cfg is not None:
-        print(
-            f"  round_cfg: rounds={cfg.round_cfg.rounds}, "
-            f"steps_per_round={cfg.round_cfg.steps_per_round}, "
-            f"gamma={cfg.round_cfg.gamma}"
-        )
-    if cfg.tilt_cfg is not None:
-        print(
-            f"  tilt_cfg: baseline={cfg.tilt_cfg.baseline}, "
-            f"beta={cfg.tilt_cfg.beta}"
-        )
-    # Full training loop wiring is Phase 2 C8 follow-up; print config and exit cleanly.
-    print("Config loaded successfully. Full training loop wiring: Phase 2 follow-up.")
+    print(f"  update={cfg.update}, anchor={cfg.anchor}, seed={seed}, device={device}")
+
+    from tabzz.adapters.tabicl_model import TabICLModel
+    from tabzz.losses.registry import make_loss
+    from tabzz.priors.baselines import make_baseline
+
+    model = TabICLModel(cfg.model_cfg, device=device)
+    prior = _make_prior(cfg, device)
+    loss_fn = make_loss(cfg.loss, num_quantiles=cfg.model_cfg.num_quantiles)
+    baseline = make_baseline(cfg.reward, loss_fn)
+
+    if cfg.update == "saddle":
+        _run_saddle(cfg, model, prior, loss_fn, baseline, device, seed)
+    elif cfg.update == "round":
+        _run_round(cfg, model, prior, loss_fn, baseline, device, seed)
+    else:
+        print(f"Unknown update scheme: {cfg.update}", file=sys.stderr)
+        sys.exit(1)
+
+    print("Done.")
 
 
 if __name__ == "__main__":

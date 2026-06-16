@@ -19,7 +19,15 @@ class Baseline(ABC):
 
     Returns shape (B,): one non-negative value per dataset in the batch.
     Used by TiltedPrior to compute excess loss g_θ(D) = ℓ_θ(D) - ℓ★(D).
+
+    Attributes:
+        requires_proper_loss: True if this baseline is only valid when paired
+            with a strictly proper scoring rule as the training loss. Set to
+            True on RegretBaseline and OracleBaseline; False on others.
+            TiltedPrior reads this to enforce the D1×D2 composability contract.
     """
+
+    requires_proper_loss: bool = False
 
     @abstractmethod
     def __call__(self, batch: SyntheticBatch) -> Tensor:
@@ -135,6 +143,9 @@ def SurrogateBaseline(n_neighbors: int = 5) -> SklearnBaseline:
 class OracleBaseline(Baseline):
     """Scoring-rule-aware oracle floor: the best achievable score under the true distribution.
 
+    requires_proper_loss = True: regret = ℓ_θ − 0 is only interpretable as
+    distance-from-optimal when ℓ is a proper scoring rule.
+
     For any (strictly) proper scoring rule, the oracle — a forecaster who knows
     the true predictive distribution — achieves the minimum possible expected
     score.  For normalised rules such as CRPS, this minimum is 0: scoring a
@@ -153,6 +164,8 @@ class OracleBaseline(Baseline):
         scoring_rule: A ScoringRule instance (e.g. CRPSLoss). Must be a
             normalised proper scoring rule so that the oracle score is 0.
     """
+
+    requires_proper_loss: bool = True
 
     def __init__(self, scoring_rule: ScoringRule) -> None:
         self.scoring_rule = scoring_rule
@@ -173,6 +186,9 @@ class OracleBaseline(Baseline):
 class RegretBaseline(Baseline):
     """GBDT reference baseline for regression regret (paper §4.1).
 
+    requires_proper_loss = True: ℓ_θ − ℓ★ is only a valid regret when ℓ is
+    the same proper scoring rule used to score the GBDT reference.
+
     Fits HistGradientBoostingRegressor per dataset in the batch, calibrates a
     Gaussian predictive distribution from train residuals, and scores it with
     the provided ScoringRule (typically CRPSLoss). The result is the reference
@@ -186,6 +202,8 @@ class RegretBaseline(Baseline):
         min_train_rows: Minimum training rows required; datasets with fewer are
             given a fallback score of 0.0 (oracle floor).
     """
+
+    requires_proper_loss: bool = True
 
     def __init__(
         self,
@@ -283,3 +301,49 @@ class ProgressBaseline(Baseline):
             return torch.zeros(batch.X.shape[0])
         B = batch.X.shape[0]
         return torch.full((B,), self._ema, dtype=torch.float32)
+
+
+def make_baseline(name: str, loss_fn=None) -> "Baseline":
+    """Construct a Baseline by name.
+
+    The D1×D2 seam: regret and oracle baselines require a proper scoring rule
+    as the training loss (their ``requires_proper_loss`` is True). Pass the
+    same ``loss_fn`` used for training so the reference and the model are
+    scored on the same scale.
+
+    Args:
+        name: One of "progress", "surrogate", "regret", "oracle".
+        loss_fn: The training loss (required for "regret" and "oracle").
+            Must be a ScoringRule with is_strictly_proper=True.
+
+    Returns:
+        The constructed Baseline.
+
+    Raises:
+        ValueError: If name is unknown or loss_fn is missing/improper for
+            regret/oracle baselines.
+    """
+    if name == "progress":
+        return ProgressBaseline()
+    if name == "surrogate":
+        return SurrogateBaseline()
+    if name in ("regret", "oracle"):
+        if loss_fn is None:
+            raise ValueError(
+                f"Baseline '{name}' requires loss_fn (a ScoringRule). "
+                "Pass the same loss used for training."
+            )
+        from tabzz.interfaces.scoring import ScoringRule
+        if not (isinstance(loss_fn, ScoringRule) and loss_fn.is_strictly_proper):
+            raise ValueError(
+                f"Baseline '{name}' requires a strictly proper scoring rule. "
+                f"Got {type(loss_fn).__name__} which is not. "
+                "Use loss='crps' or switch to baseline='progress'."
+            )
+        if name == "oracle":
+            return OracleBaseline(loss_fn)
+        return RegretBaseline(loss_fn)
+    raise ValueError(
+        f"Unknown baseline '{name}'. Choose from: 'progress', 'surrogate', "
+        "'regret', 'oracle'."
+    )

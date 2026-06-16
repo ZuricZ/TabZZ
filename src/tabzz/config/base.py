@@ -78,7 +78,7 @@ class TiltConfig:
     """Direction 1 adversarial tilt hyperparameters."""
 
     beta: float = 1.0
-    baseline: str = "surrogate"  # "surrogate" | "progress" | "oracle"
+    baseline: str = "surrogate"  # "surrogate" | "progress" | "regret" | "oracle"
     phi_steps_per_theta_step: int = 1
     kl_budget: float | None = None  # if set, beta is solved from epsilon
     beta_mode: str = "fixed"        # "fixed" | "ess" — how beta is determined each step
