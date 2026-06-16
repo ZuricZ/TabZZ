@@ -16,7 +16,7 @@ def setup():
     model = TabICLModel(ModelConfig.tiny(), device=device)
     prior = TabICLPrior(PriorConfig(batch_size=4, max_features=8, max_seq_len=64), device=device)
     loss_fn = NLLLoss()
-    optimizer = torch.optim.Adam(model.trainable_parameters(), lr=1e-3)
+    optimizer = torch.optim.AdamW(model.trainable_parameters(), lr=1e-3)
     return model, prior, loss_fn, optimizer
 
 
