@@ -110,11 +110,6 @@ TabZZ/
 │       ├── device.py
 │       └── checkpoint.py
 ├── tests/               # unit tests, all CPU
-├── .docs/               # design specs and implementation plans
-│   ├── tab_pfn_icl_arch.md                        # TabPFN vs TabICL architecture reference
-│   ├── 2026-06-04-tabzz-design.md                 # full design spec
-│   ├── 2026-06-04-foundation-direction1-plan.md   # D1 implementation plan
-│   └── 2026-06-04-learnable-hp-prior-design.md   # learnable HP prior spec
 └── pyproject.toml
 ```
 
@@ -139,8 +134,6 @@ Vendored TabICL is never imported outside `adapters/`. If upstream releases a ne
 ---
 
 ## Direction 1 — Adversarial Prior Refinement
-
-Theory: `tab_gan_v2.tex` (Eq. 7–16).
 
 **Core idea:** At each training step, weight dataset batches by how much the model underperforms its attainable loss floor:
 
@@ -282,13 +275,3 @@ Targets TabICL's quantile crossing problem. Planned additions under `losses/`:
 - `monotone_head.py` — structurally non-crossing quantile head (softplus cumulative increments)
 
 D1 × D2 composition is valid for CRPS (strictly proper scoring rule → `g_θ` stays non-negative). The oracle baseline must use the same scoring rule as the active loss.
-
----
-
-## Design references
-
-- Design spec: `.docs/2026-06-04-tabzz-design.md`
-- Architecture reference (TabPFN vs TabICL): `.docs/tab_pfn_icl_arch.md`
-- D1 implementation plan: `.docs/2026-06-04-foundation-direction1-plan.md`
-- Learnable HP prior spec: `.docs/2026-06-04-learnable-hp-prior-design.md`
-- Theory: `tab_gan_v2.tex` (adversarial prior, Eq. 7–16)
