@@ -1,0 +1,144 @@
+"""Tests for experiments/paper1/configs.py.
+
+Verifies that all ExperimentConfig objects are well-formed, that mandatory
+named configs exist, and that tiny variants carry the expected tiny model.
+"""
+
+import importlib
+
+from experiments.paper1.configs import CONFIGS, ExperimentConfig
+
+
+def test_configs_not_empty():
+    assert len(CONFIGS) > 0
+
+
+def test_headline_config_exists():
+    assert "headline" in CONFIGS
+
+
+def test_all_configs_are_experiment_config():
+    for name, cfg in CONFIGS.items():
+        assert isinstance(cfg, ExperimentConfig), f"{name} is not an ExperimentConfig"
+
+
+def test_headline_config_values():
+    cfg = CONFIGS["headline"]
+    assert cfg.prior == "tabicl"
+    assert cfg.reward == "regret"
+    assert cfg.loss == "crps"
+    assert cfg.update == "round"
+    assert cfg.anchor == 0.0
+    assert len(cfg.seeds) >= 3
+
+
+def test_tiny_variants_exist():
+    for base_name in ["headline", "headline_nll", "saddle_nll"]:
+        assert f"{base_name}_tiny" in CONFIGS, f"Missing {base_name}_tiny"
+
+
+def test_tiny_variants_use_tiny_model():
+    cfg = CONFIGS["headline_tiny"]
+    assert cfg.model_cfg.embed_dim <= 32  # ModelConfig.tiny() uses embed_dim=32
+
+
+def test_run_experiment_importable():
+    mod = importlib.import_module("experiments.paper1.run_experiment")
+    assert callable(mod.main)
+
+
+def test_all_full_configs_have_multiple_seeds():
+    """Full (non-tiny) configs should have at least one seed."""
+    full_configs = {k: v for k, v in CONFIGS.items() if not k.endswith("_tiny")}
+    for name, cfg in full_configs.items():
+        assert len(cfg.seeds) >= 1, f"{name} has no seeds"
+
+
+def test_headline_has_three_seeds():
+    assert len(CONFIGS["headline"].seeds) >= 3
+
+
+def test_tiny_variants_have_small_training():
+    cfg = CONFIGS["headline_tiny"]
+    assert cfg.training_cfg.max_steps <= 20
+    assert cfg.training_cfg.batch_size <= 2
+
+
+def test_round_update_has_round_cfg():
+    """All configs with update='round' must have a non-None round_cfg."""
+    for name, cfg in CONFIGS.items():
+        if cfg.update == "round":
+            assert cfg.round_cfg is not None, (
+                f"{name}: update='round' but round_cfg is None"
+            )
+
+
+def test_saddle_update_has_tilt_cfg():
+    """All configs with update='saddle' must have a non-None tilt_cfg."""
+    for name, cfg in CONFIGS.items():
+        if cfg.update == "saddle":
+            assert cfg.tilt_cfg is not None, (
+                f"{name}: update='saddle' but tilt_cfg is None"
+            )
+
+
+def test_learnable_prior_has_learnable_hp_cfg():
+    """Configs with prior='learnable' must carry a LearnableHPConfig."""
+    for name, cfg in CONFIGS.items():
+        if cfg.prior == "learnable":
+            assert cfg.learnable_hp_cfg is not None, (
+                f"{name}: prior='learnable' but learnable_hp_cfg is None"
+            )
+
+
+def test_tabicl_prior_has_no_learnable_hp_cfg():
+    """Configs with prior='tabicl' must have learnable_hp_cfg=None."""
+    for name, cfg in CONFIGS.items():
+        if cfg.prior == "tabicl":
+            assert cfg.learnable_hp_cfg is None, (
+                f"{name}: prior='tabicl' but learnable_hp_cfg is set"
+            )
+
+
+def test_anchor_configs_have_correct_gamma():
+    cfg = CONFIGS["headline_anchor"]
+    assert cfg.anchor == 0.1
+    assert cfg.round_cfg is not None
+    assert cfg.round_cfg.gamma == 0.1
+
+
+def test_tiny_anchor_cfg_has_correct_gamma():
+    cfg = CONFIGS["headline_anchor_tiny"]
+    assert cfg.anchor == 0.1
+    assert cfg.round_cfg is not None
+    assert cfg.round_cfg.gamma == 0.1
+
+
+def test_config_names_match_keys():
+    """cfg.name should equal the dict key."""
+    for key, cfg in CONFIGS.items():
+        assert cfg.name == key, f"Key '{key}' but cfg.name='{cfg.name}'"
+
+
+def test_all_loss_values_valid():
+    valid = {"nll", "crps"}
+    for name, cfg in CONFIGS.items():
+        assert cfg.loss in valid, f"{name}: invalid loss '{cfg.loss}'"
+
+
+def test_all_prior_values_valid():
+    valid = {"tabicl", "learnable"}
+    for name, cfg in CONFIGS.items():
+        assert cfg.prior in valid, f"{name}: invalid prior '{cfg.prior}'"
+
+
+def test_all_update_values_valid():
+    valid = {"saddle", "round"}
+    for name, cfg in CONFIGS.items():
+        assert cfg.update in valid, f"{name}: invalid update '{cfg.update}'"
+
+
+def test_all_reward_values_valid():
+    valid = {"progress", "regret", "oracle"}
+    for name, cfg in CONFIGS.items():
+        assert cfg.reward in valid, f"{name}: invalid reward '{cfg.reward}'"

@@ -3,12 +3,15 @@ from typing import Protocol
 
 import numpy as np
 import torch
+from scipy.stats import norm as scipy_norm
 from sklearn.base import clone
+from sklearn.ensemble import HistGradientBoostingRegressor
 from sklearn.neighbors import KNeighborsClassifier
 from torch import Tensor
 
 from tabzz.interfaces.dataset import SyntheticBatch
 from tabzz.interfaces.scoring import ScoringRule
+from tabzz.losses.crps import crps_scorer
 
 
 class Baseline(ABC):
@@ -165,6 +168,81 @@ class OracleBaseline(Baseline):
         """
         B = batch.X.shape[0]
         return torch.zeros(B, dtype=torch.float32, device=batch.X.device)
+
+
+class RegretBaseline(Baseline):
+    """GBDT reference baseline for regression regret (paper §4.1).
+
+    Fits HistGradientBoostingRegressor per dataset in the batch, calibrates a
+    Gaussian predictive distribution from train residuals, and scores it with
+    the provided ScoringRule (typically CRPSLoss). The result is the reference
+    loss ℓ★ used to compute regret g = ℓ_θ − ℓ★.
+
+    Args:
+        scoring_rule: A ScoringRule instance. Must support numpy scoring via
+            crps_scorer for CPU-only evaluation.
+        num_quantiles: Number of quantile levels at which to evaluate. Should
+            match the head's num_quantiles.
+        min_train_rows: Minimum training rows required; datasets with fewer are
+            given a fallback score of 0.0 (oracle floor).
+    """
+
+    def __init__(
+        self,
+        scoring_rule: ScoringRule,
+        num_quantiles: int = 999,
+        min_train_rows: int = 8,
+    ) -> None:
+        self.scoring_rule = scoring_rule
+        self.num_quantiles = num_quantiles
+        self.min_train_rows = min_train_rows
+        self._tau = np.linspace(0.0, 1.0, num_quantiles + 2)[1:-1]  # (m,)
+
+    def __call__(self, batch: SyntheticBatch) -> Tensor:
+        """Fit a GBDT per dataset, calibrate Gaussian quantiles, score with CRPS.
+
+        For each dataset: fits HistGradientBoostingRegressor on the train split,
+        predicts the mean on the test split, computes train-residual std σ, then
+        constructs Gaussian quantiles q_i = μ̂ + σ · Φ⁻¹(τ_i) and scores them
+        with crps_scorer. Uses train_sizes.min() to split (CLAUDE.md invariant).
+
+        Args:
+            batch: SyntheticBatch with X (B, T, H), y (B, T), train_sizes (B,).
+
+        Returns:
+            Per-dataset CRPS of shape (B,). No gradient.
+        """
+        B = batch.X.shape[0]
+        train_size = int(batch.train_sizes.min().item())
+        scores = []
+
+        for i in range(B):
+            if train_size < self.min_train_rows:
+                scores.append(0.0)
+                continue
+
+            X_np = batch.X[i].cpu().numpy()
+            y_np = batch.y[i].cpu().numpy()
+
+            X_tr = X_np[:train_size]
+            y_tr = y_np[:train_size]
+            X_te = X_np[train_size:]
+            y_te = y_np[train_size:]
+
+            gbdt = HistGradientBoostingRegressor(loss="squared_error")
+            gbdt.fit(X_tr, y_tr)
+
+            mu = gbdt.predict(X_te)                     # (test_size,)
+            residuals = y_tr - gbdt.predict(X_tr)
+            sigma = float(residuals.std())
+            sigma = max(sigma, 1e-6)
+
+            # Gaussian quantiles: q_i = μ̂ + σ · Φ⁻¹(τ_i)
+            q = mu[:, None] + sigma * scipy_norm.ppf(self._tau)[None, :]  # (test_size, m)
+            crps_per_row = crps_scorer(q, y_te, self._tau)                 # (test_size,)
+            scores.append(float(crps_per_row.mean()))
+
+        return torch.tensor(scores, dtype=torch.float32)
 
 
 class ProgressBaseline(Baseline):

@@ -48,7 +48,7 @@ def train_step(
     """
     model.train()
     optimizer.zero_grad(set_to_none=True)
-    device_str = next(iter(model.parameters())).device.type
+    device_str = next(model.parameters()).device.type
 
     with torch.amp.autocast(device_str, enabled=scaler is not None):
         logits = model.forward_train(batch)        # (B, test_size, C)

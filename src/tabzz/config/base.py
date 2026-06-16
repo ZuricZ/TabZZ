@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 
 @dataclass
@@ -8,6 +8,9 @@ class ModelConfig:
     max_classes: int = 10
     task: str = "classification"   # "classification" | "regression"
     num_quantiles: int = 999       # used only when task == "regression"
+    lora_rank: int = 0              # 0 = disabled; {4, 16, 64} for LoRA
+    lora_alpha: float = 16.0        # LoRA scaling (effective scale = alpha/rank)
+    lora_stages: list[str] = field(default_factory=lambda: ["icl", "head"])
     embed_dim: int = 128
     col_num_blocks: int = 3
     col_nhead: int = 4
@@ -81,6 +84,19 @@ class TiltConfig:
     beta_mode: str = "fixed"        # "fixed" | "ess" — how beta is determined each step
     ess_target_frac: float = 0.5    # target ESS / B when beta_mode == "ess"
     stop_grad: bool = True          # if False, phi sees fresh theta gradient during phi step
+
+
+@dataclass
+class RoundConfig:
+    """Round-based post-training scheme hyperparameters."""
+
+    rounds: int = 10
+    steps_per_round: int = 100
+    beta: float = 1.0
+    beta_mode: str = "fixed"        # "fixed" | "ess"
+    ess_target_frac: float = 0.5
+    gamma: float = 0.0              # distillation anchor weight (0 = disabled)
+    refresh_reference: bool = False  # if True, reset θ₀ checkpoint each round
 
 
 @dataclass

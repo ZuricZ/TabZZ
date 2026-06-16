@@ -110,7 +110,7 @@ def _make_scheme(tilt_cfg: TiltConfig) -> AlternatingScheme:
     baseline = SurrogateBaseline(n_neighbors=2)
     loss_fn = NLLLoss()
     tilted = TiltedPrior(prior, model, baseline, loss_fn, beta=tilt_cfg.beta)
-    optimizer = torch.optim.Adam(model.parameters(), lr=1e-3)
+    optimizer = torch.optim.AdamW(model.trainable_parameters(), lr=1e-3)
     return AlternatingScheme(model, tilted, loss_fn, optimizer, tilt_cfg)
 
 
@@ -147,7 +147,7 @@ def test_scheme_ess_mode_uses_dynamic_beta():
     loss_fn = NLLLoss()
     cfg = TiltConfig(beta=1.0, beta_mode="ess", ess_target_frac=0.5)
     tilted = TiltedPrior(prior, model, baseline, loss_fn, beta=cfg.beta)
-    optimizer = torch.optim.Adam(model.parameters(), lr=1e-3)
+    optimizer = torch.optim.AdamW(model.trainable_parameters(), lr=1e-3)
     scheme = AlternatingScheme(model, tilted, loss_fn, optimizer, cfg)
 
     g = torch.Generator()

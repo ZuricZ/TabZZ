@@ -19,7 +19,7 @@ def scheme_components():
     baseline = SurrogateBaseline(n_neighbors=2)
     loss_fn = NLLLoss()
     tilted = TiltedPrior(base_prior, model, baseline, loss_fn, beta=1.0)
-    optimizer = torch.optim.Adam(model.parameters(), lr=1e-3)
+    optimizer = torch.optim.AdamW(model.trainable_parameters(), lr=1e-3)
     tilt_cfg = TiltConfig(beta=1.0, baseline="surrogate")
     return AlternatingScheme(model, tilted, loss_fn, optimizer, tilt_cfg)
 
@@ -79,7 +79,7 @@ def _make_learnable_scheme():
     baseline = ProgressBaseline()
     loss_fn = NLLLoss()
     tilted = TiltedPrior(base=prior, model=model, baseline=baseline, loss_fn=loss_fn, beta=1.0)
-    theta_opt = torch.optim.SGD(model.parameters(), lr=1e-4)
+    theta_opt = torch.optim.SGD(model.trainable_parameters(), lr=1e-4)
     phi_opt = torch.optim.SGD(prior.parameters(), lr=1e-3)
     scheme = AlternatingScheme(
         model=model,
@@ -129,7 +129,7 @@ def test_scheme_backward_compat_no_phi_optimizer():
         model=model,
         tilted_prior=tilted,
         loss_fn=NLLLoss(),
-        optimizer=torch.optim.SGD(model.parameters(), lr=1e-4),
+        optimizer=torch.optim.SGD(model.trainable_parameters(), lr=1e-4),
         tilt_cfg=TiltConfig(),
     )
     g = torch.Generator().manual_seed(0)
@@ -201,7 +201,7 @@ def test_scheme_crps_regression_smoke():
     loss_fn = make_loss("crps", num_quantiles=cfg.num_quantiles)
     baseline = ProgressBaseline()
     tilted = TiltedPrior(base_prior, model, baseline, loss_fn, beta=1.0)
-    optimizer = torch.optim.Adam(model.parameters(), lr=1e-3)
+    optimizer = torch.optim.AdamW(model.trainable_parameters(), lr=1e-3)
     tilt_cfg = TiltConfig(beta=1.0, baseline="progress")
     scheme = AlternatingScheme(model, tilted, loss_fn, optimizer, tilt_cfg)
 
@@ -224,7 +224,7 @@ def test_scheme_nll_via_registry_matches_direct():
         prior = TabICLPrior(PriorConfig(batch_size=4, max_features=8, max_seq_len=64), device="cpu")
         baseline = SurrogateBaseline(n_neighbors=2)
         tilted = TiltedPrior(prior, model, baseline, loss_fn, beta=1.0)
-        opt = torch.optim.Adam(model.parameters(), lr=1e-3)
+        opt = torch.optim.AdamW(model.trainable_parameters(), lr=1e-3)
         return AlternatingScheme(model, tilted, loss_fn, opt, TiltConfig(beta=1.0))
 
     g = torch.Generator()

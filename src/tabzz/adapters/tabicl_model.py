@@ -54,6 +54,9 @@ class TabICLModel(Model):
         ).to(self.device)
         if is_regression:
             install_monotone_head(self.module)
+        if cfg.lora_rank > 0:
+            from tabzz.adapters.lora import apply_lora
+            apply_lora(self.module, cfg.lora_rank, cfg.lora_alpha, cfg.lora_stages)
 
     def forward_train(self, batch: SyntheticBatch) -> Tensor:
         """Forward pass returning test logits (B, test_size, max_classes).
@@ -102,6 +105,24 @@ class TabICLModel(Model):
             Iterator over model parameters.
         """
         return self.module.parameters()
+
+    def trainable_parameters(self):
+        """Returns only parameters with requires_grad=True.
+
+        This is the correct way to get LoRA-only parameters after apply_lora():
+        apply_lora() freezes all base weights and sets requires_grad=False on them,
+        leaving only the LoRA A/B matrices trainable. Use this for the optimizer
+        in RoundBasedScheme (post-training).
+
+        Always use this to build the optimizer — it correctly handles both cases:
+        - LoRA applied (lora_rank > 0): returns only A/B matrices; base weights frozen.
+        - No LoRA (lora_rank == 0): returns all params with requires_grad=True (any
+          TabICL-internal frozen params are automatically excluded).
+
+        Returns:
+            Iterator over parameters with requires_grad=True.
+        """
+        return (p for p in self.module.parameters() if p.requires_grad)
 
     def train(self):
         """Sets the underlying module to training mode."""
