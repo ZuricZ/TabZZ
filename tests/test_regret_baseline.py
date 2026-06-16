@@ -1,0 +1,65 @@
+import torch
+import numpy as np
+from tabzz.priors.baselines import RegretBaseline
+from tabzz.losses.crps import CRPSLoss
+from tabzz.interfaces.dataset import SyntheticBatch
+from tabzz.interfaces.scoring import ScoringRule
+
+
+def _reg_batch(B=3, T=32, H=5, train_n=24):
+    return SyntheticBatch(
+        X=torch.randn(B, T, H),
+        y=torch.randn(B, T),
+        d=torch.full((B,), H, dtype=torch.long),
+        seq_lens=torch.full((B,), T, dtype=torch.long),
+        train_sizes=torch.full((B,), train_n, dtype=torch.long),
+        task="regression",
+    )
+
+
+def test_regret_baseline_is_baseline():
+    from tabzz.priors.baselines import Baseline
+    rb = RegretBaseline(CRPSLoss(num_quantiles=99), num_quantiles=99)
+    assert isinstance(rb, Baseline)
+
+
+def test_regret_baseline_output_shape():
+    rb = RegretBaseline(CRPSLoss(num_quantiles=99), num_quantiles=99)
+    batch = _reg_batch()
+    out = rb(batch)
+    assert out.shape == (3,)
+
+
+def test_regret_baseline_nonneg():
+    rb = RegretBaseline(CRPSLoss(num_quantiles=99), num_quantiles=99)
+    batch = _reg_batch()
+    out = rb(batch)
+    assert (out >= 0).all()
+
+
+def test_regret_baseline_finite():
+    rb = RegretBaseline(CRPSLoss(num_quantiles=99), num_quantiles=99)
+    batch = _reg_batch()
+    out = rb(batch)
+    assert torch.isfinite(out).all()
+
+
+def test_regret_baseline_lower_than_random_model():
+    """GBDT score should be lower than a uniformly-random quantile forecast."""
+    torch.manual_seed(0)
+    rb = RegretBaseline(CRPSLoss(num_quantiles=99), num_quantiles=99)
+    batch = _reg_batch(B=4, T=64, H=3, train_n=48)
+    ref_score = rb(batch).mean().item()
+    # Random quantile forecast: random sorted values over wide range
+    rand_score = CRPSLoss(num_quantiles=99)(
+        torch.randn(4, 16, 99) * 10, batch
+    ).mean().item()
+    assert ref_score < rand_score
+
+
+def test_regret_baseline_min_train_fallback():
+    """Datasets with fewer than min_train_rows get oracle floor (0.0)."""
+    rb = RegretBaseline(CRPSLoss(num_quantiles=99), num_quantiles=99, min_train_rows=100)
+    batch = _reg_batch(train_n=10)  # 10 < 100
+    out = rb(batch)
+    assert (out == 0.0).all()
