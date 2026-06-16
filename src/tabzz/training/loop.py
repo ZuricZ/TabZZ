@@ -48,7 +48,7 @@ def train_step(
     """
     model.train()
     optimizer.zero_grad(set_to_none=True)
-    device_str = next(iter(model.parameters())).device.type
+    device_str = next(model.parameters()).device.type
 
     with torch.amp.autocast(device_str, enabled=scaler is not None):
         logits = model.forward_train(batch)        # (B, test_size, C)
@@ -58,12 +58,12 @@ def train_step(
     if scaler is not None:
         scaler.scale(loss).backward()
         scaler.unscale_(optimizer)
-        nn.utils.clip_grad_norm_(model.parameters(), grad_clip)
+        nn.utils.clip_grad_norm_(model.trainable_parameters(), grad_clip)
         scaler.step(optimizer)
         scaler.update()
     else:
         loss.backward()
-        nn.utils.clip_grad_norm_(model.parameters(), grad_clip)
+        nn.utils.clip_grad_norm_(model.trainable_parameters(), grad_clip)
         optimizer.step()
 
     return loss.item()

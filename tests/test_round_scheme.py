@@ -19,7 +19,7 @@ def _make_round_scheme(round_cfg=None):
     loss_fn = NLLLoss()
     baseline = ProgressBaseline()
     tilted = TiltedPrior(prior, model, baseline, loss_fn, beta=0.0)
-    optimizer = torch.optim.Adam(model.parameters(), lr=1e-3)
+    optimizer = torch.optim.Adam(model.trainable_parameters(), lr=1e-3)
     if round_cfg is None:
         round_cfg = RoundConfig(rounds=1, steps_per_round=2, beta=0.0, gamma=0.0)
     return RoundBasedScheme(model, tilted, loss_fn, baseline, optimizer, round_cfg)
@@ -69,7 +69,7 @@ def test_round_scheme_beta_zero_uniform_weights():
     loss_fn = NLLLoss()
     baseline = ProgressBaseline()
     tilted = TiltedPrior(prior, model, baseline, loss_fn, beta=0.0)
-    opt = torch.optim.Adam(model.parameters(), lr=0.0)  # lr=0: no param change
+    opt = torch.optim.Adam(model.trainable_parameters(), lr=0.0)  # lr=0: no param change
     scheme = RoundBasedScheme(
         model, tilted, loss_fn, baseline, opt,
         RoundConfig(rounds=1, steps_per_round=1, beta=0.0, gamma=0.0)

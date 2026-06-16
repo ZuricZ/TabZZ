@@ -106,7 +106,7 @@ class AlternatingScheme:
         per_loss = self.loss_fn(logits, batch)            # (B,)
         loss = reweight_loss(per_loss, weights)           # scalar
         loss.backward()
-        nn.utils.clip_grad_norm_(self.model.parameters(), self.grad_clip)
+        nn.utils.clip_grad_norm_(self.model.trainable_parameters(), self.grad_clip)
         self.optimizer.step()
 
         # Inner step: update phi via REINFORCE + guard penalties.
