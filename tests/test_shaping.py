@@ -38,3 +38,56 @@ def test_reinforce_grad_backward_populates_grads():
     pseudo_loss = reinforce_grad(log_probs, excess)
     pseudo_loss.sum().backward()
     assert log_probs.grad is not None
+
+
+def test_reinforce_grad_matches_policy_gradient_direction():
+    """Gradient direction: high-reward datasets increase their log-prob."""
+    torch.manual_seed(0)
+    B = 8
+    # phi is a 1-D parameter; log_prob_i = -0.5 * (z_i - phi)^2 (Gaussian)
+    # So d log_p_i / d phi = (z_i - phi)
+    phi = torch.tensor(0.0, requires_grad=True)
+    z = torch.linspace(-2.0, 2.0, B)
+    log_probs = -0.5 * (z - phi) ** 2   # (B,) — grad-carrying
+    excess = z.detach().clone()         # reward = z (higher z = harder dataset)
+
+    pseudo = reinforce_grad(log_probs, excess)
+    pseudo.sum().backward()
+
+    # REINFORCE gradient: sum_i (z_i - z_bar) * (z_i - phi=0)
+    # = sum_i (z_i - z_bar) * z_i  (since phi=0 => d log_p_i / d phi = z_i)
+    # = sum_i z_i^2 - z_bar * sum_i z_i = sum_i z_i^2 - n * z_bar^2 >= 0
+    # (variance of z, always non-negative)
+    expected = ((z - z.mean()) * z).sum()
+    assert phi.grad is not None
+    assert torch.isclose(phi.grad, expected, atol=1e-5)
+
+
+def test_variance_reduction_lowers_gradient_variance():
+    """Batch-mean baseline reduces variance of the REINFORCE gradient estimate."""
+    torch.manual_seed(42)
+    B = 64
+    n_trials = 200
+    var_with_baseline = []
+    var_without_baseline = []
+
+    for seed in range(n_trials):
+        torch.manual_seed(seed)
+        phi = torch.zeros(1, requires_grad=True)
+        log_probs = phi.expand(B)
+        excess = torch.randn(B) + 1.0  # non-zero mean reward
+
+        # With baseline (reinforce_grad already uses batch-mean baseline)
+        pseudo = reinforce_grad(log_probs, excess)
+        pseudo.sum().backward()
+        var_with_baseline.append(phi.grad.item() ** 2)
+
+        # Without baseline (raw reward, no mean subtraction)
+        phi2 = torch.zeros(1, requires_grad=True)
+        raw_pseudo = excess.detach() * (phi2.expand(B) + 1)
+        raw_pseudo.sum().backward()
+        var_without_baseline.append(phi2.grad.item() ** 2)
+
+    # Baseline version should have lower expected squared gradient (= lower variance
+    # since both have same mean)
+    assert sum(var_with_baseline) < sum(var_without_baseline)
