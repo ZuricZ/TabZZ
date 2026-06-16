@@ -164,7 +164,7 @@ class OracleBaseline(Baseline):
             Tensor of shape (B,) filled with zeros. No gradient.
         """
         B = batch.X.shape[0]
-        return torch.zeros(B, dtype=torch.float32)
+        return torch.zeros(B, dtype=torch.float32, device=batch.X.device)
 
 
 class ProgressBaseline(Baseline):

@@ -4,7 +4,7 @@ import torch.nn as nn
 from tabzz.config.base import TiltConfig, LearnableHPConfig
 from tabzz.interfaces.loss import Loss
 from tabzz.interfaces.model import Model
-from tabzz.priors.tilt import snis_weights, solve_beta_for_ess
+from tabzz.priors.tilt import solve_beta_for_ess
 from tabzz.priors.tilted_prior import TiltedPrior
 from tabzz.training.reweight import reweight_loss
 
