@@ -202,7 +202,9 @@ class RoundBasedScheme:
         tilted_prior: TiltedPrior that samples batches (phi frozen — not updated).
         loss_fn: Loss function (ScoringRule, e.g. CRPSLoss).
         reference_loss_fn: Baseline that gives ℓ★ per dataset (e.g. RegretBaseline).
-        optimizer: Optimizer for theta parameters only.
+        optimizer: Optimizer built from model.trainable_parameters() — for LoRA
+            post-training this contains only A/B matrices; for pre-training (lora_rank=0)
+            it contains all parameters.
         round_cfg: RoundConfig controlling rounds, beta, gamma, etc.
         grad_clip: Max gradient norm. Defaults to 1.0.
     """
@@ -224,7 +226,10 @@ class RoundBasedScheme:
             tilted_prior: TiltedPrior that samples batches (phi frozen — not updated).
             loss_fn: Loss function (ScoringRule, e.g. CRPSLoss).
             reference_loss_fn: Baseline that gives ℓ★ per dataset.
-            optimizer: Optimizer for theta parameters only.
+            optimizer: Optimizer built from model.trainable_parameters(). For LoRA
+                post-training, construct as:
+                ``torch.optim.AdamW(model.trainable_parameters(), lr=cfg.lr)``
+                This ensures only LoRA A/B matrices are updated, not frozen base weights.
             round_cfg: RoundConfig controlling rounds, beta, gamma, etc.
             grad_clip: Max gradient norm. Defaults to 1.0.
         """
@@ -289,7 +294,7 @@ class RoundBasedScheme:
             if self.round_cfg.gamma > 0.0:
                 loss = loss  # placeholder; full impl in later phase
             loss.backward()
-            nn.utils.clip_grad_norm_(self.model.parameters(), self.grad_clip)
+            nn.utils.clip_grad_norm_(self.model.trainable_parameters(), self.grad_clip)
             self.optimizer.step()
             step_losses.append(loss.item())
 

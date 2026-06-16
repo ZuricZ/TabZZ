@@ -65,23 +65,31 @@ class ExperimentConfig:
     learnable_hp_cfg: LearnableHPConfig | None = None
 
 
-def _full_model() -> ModelConfig:
+def _full_model(lora_rank: int = 0) -> ModelConfig:
     """Return the default full-size model config (cloud H100 runs).
+
+    Args:
+        lora_rank: LoRA rank. 0 disables LoRA (pre-training); >0 enables it
+            (post-training via RoundBasedScheme).
 
     Returns:
         ModelConfig with default (full) dimensions.
     """
-    return ModelConfig(task="regression")
+    return ModelConfig(task="regression", lora_rank=lora_rank)
 
 
-def _tiny_model() -> ModelConfig:
+def _tiny_model(lora_rank: int = 0) -> ModelConfig:
     """Return the tiny model config for local 4 GB VRAM smoke tests.
+
+    Args:
+        lora_rank: LoRA rank. 0 disables LoRA (pre-training); >0 enables it.
 
     Returns:
         ModelConfig.tiny() with task set to regression.
     """
     cfg = ModelConfig.tiny()
     cfg.task = "regression"
+    cfg.lora_rank = lora_rank
     return cfg
 
 
@@ -201,7 +209,9 @@ def _make_headline(
     if seeds is None:
         seeds = [0] if tiny else [0, 1, 2]
 
-    model_cfg = _tiny_model() if tiny else _full_model()
+    # Round-based post-training uses LoRA; saddle-point pre-training does not.
+    lora_rank = (4 if tiny else 16) if update == "round" else 0
+    model_cfg = _tiny_model(lora_rank) if tiny else _full_model(lora_rank)
     prior_cfg = _tiny_prior() if tiny else _full_prior()
     training_cfg = _tiny_training(seeds[0]) if tiny else _full_training(seeds[0])
 
