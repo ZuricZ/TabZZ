@@ -22,7 +22,13 @@ class MonotoneQuantileHead(nn.Module):
         ValueError: If num_quantiles is even.
     """
 
-    def __init__(self, d_model: int, num_quantiles: int = 999, hidden_mult: int = 2) -> None:
+    def __init__(
+        self,
+        d_model: int,
+        num_quantiles: int = 999,
+        hidden_mult: int = 2,
+        init_increment_bias: float = -5.0,
+    ) -> None:
         super().__init__()
         if num_quantiles % 2 == 0:
             raise ValueError(f"num_quantiles must be odd, got {num_quantiles}")
@@ -34,6 +40,16 @@ class MonotoneQuantileHead(nn.Module):
         )
         # outputs: 1 median + `half` below-increments + `half` above-increments
         self.proj = nn.Linear(d_model * hidden_mult, 1 + 2 * self.half)
+        # Initialize the increment logits with a negative bias so each softplus
+        # increment is tiny at init. Otherwise softplus(0)≈0.69 accumulated over
+        # `half` (≈499) steps gives an initial predictive spread of ~700 — wildly
+        # overdispersed vs standardized (~N(0,1)) targets, making initial CRPS ~57
+        # and identical across datasets (no differential regret for the tilt to
+        # exploit). softplus(-5)≈0.0067 → one-sided spread ≈ half·0.0067 ≈ 3.3,
+        # i.e. total spread ≈ 6.6, matching N(0,1) tails.
+        with torch.no_grad():
+            self.proj.bias[0].zero_()                       # median starts at 0
+            self.proj.bias[1:].fill_(init_increment_bias)   # increments start tiny
         self.last_median: Tensor | None = None  # set in forward, for tests/inspection
 
     def forward(self, src: Tensor) -> Tensor:

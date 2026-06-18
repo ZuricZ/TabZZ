@@ -25,6 +25,13 @@ import torch
 
 from tabzz.utils.seed import set_seed
 
+_T0 = time.perf_counter()
+
+
+def log(msg: str = "") -> None:
+    """Timestamped, flushed progress line — visible even if a later step hangs."""
+    print(f"[t+{time.perf_counter() - _T0:6.1f}s] {msg}", flush=True)
+
 
 # ---------------------------------------------------------------------------
 # Build components from config name
@@ -93,8 +100,11 @@ def _train_round(cfg, model, prior, loss_fn, baseline, seed: int):
     g = torch.Generator().manual_seed(seed)
     for rnd in range(rc.rounds):
         m = scheme.run_round(g)
-        print(f"    round {rnd+1}/{rc.rounds}  loss={m['loss']:.4f}  "
-              f"excess={m['mean_excess']:.4f}  beta={m['beta']:.2f}")
+        # ess_frac near 1.0 => weights ~uniform => tilt is NOT biting (the failure
+        # mode we keep hitting); near 1/B => fully concentrated on hard datasets.
+        log(f"    round {rnd+1}/{rc.rounds}  loss={m['loss']:.4f}  "
+            f"excess={m['mean_excess']:.4f}  beta={m['beta']:.2f}  "
+            f"ess_frac={m.get('ess_frac', float('nan')):.3f}")
 
 
 # ---------------------------------------------------------------------------
@@ -108,11 +118,12 @@ def _eval_crps(model, prior, loss_fn, n_batches: int, seed: int) -> torch.Tensor
     all_losses = []
     model.eval()
     with torch.no_grad():
-        for _ in range(n_batches):
+        for b in range(n_batches):
             batch = prior.sample(batch_size, generator=g)
             logits = model.forward_train(batch)
             losses = loss_fn(logits, batch)  # (B,)
             all_losses.append(losses.cpu())
+            log(f"      crps eval batch {b + 1}/{n_batches}")
     return torch.cat(all_losses)  # (n_batches * B,)
 
 
@@ -123,12 +134,13 @@ def _eval_regret(model, prior, loss_fn, baseline, n_batches: int, seed: int) -> 
     all_regret = []
     model.eval()
     with torch.no_grad():
-        for _ in range(n_batches):
+        for b in range(n_batches):
             batch = prior.sample(batch_size, generator=g)
             logits = model.forward_train(batch)
             losses = loss_fn(logits, batch).cpu()
             ref = baseline(batch).cpu()
             all_regret.append((losses - ref).clamp(min=0.0))
+            log(f"      regret eval batch {b + 1}/{n_batches}")
     return torch.cat(all_regret)
 
 
@@ -148,6 +160,13 @@ def main():
     parser.add_argument("--max-seconds", type=float, default=600.0,
                         help="Hard wall-clock budget; abort gracefully if exceeded.")
     args = parser.parse_args()
+
+    # Line-buffer stdout so progress is visible mid-run (a buffered hang shows
+    # nothing — that is how the earlier all-night run looked silent).
+    try:
+        sys.stdout.reconfigure(line_buffering=True)
+    except Exception:
+        pass
 
     device = args.device
     seed = args.seed
@@ -175,8 +194,13 @@ def main():
                                args.eval_batches, seed=seed + 100)
     median_regret = base_regret.median().item()
     tilted_mask = base_regret > median_regret   # high-regret = tilted region
-    print(f"    median regret={median_regret:.4f}  "
-          f"tilted={tilted_mask.sum().item()}  bulk={( ~tilted_mask).sum().item()}")
+    # The spread is the diagnostic: std≈0 means uniform regret => the tilt has
+    # nothing to concentrate on and S1.A will match S1.B regardless of beta.
+    log(f"    regret dist: min={base_regret.min():.3f} med={median_regret:.3f} "
+        f"mean={base_regret.mean():.3f} max={base_regret.max():.3f} "
+        f"std={base_regret.std():.3f}")
+    log(f"    median regret={median_regret:.4f}  "
+        f"tilted={tilted_mask.sum().item()}  bulk={(~tilted_mask).sum().item()}")
 
     # Also record θ₀ CRPS as the no-regression reference
     base_crps = _eval_crps(model0, prior0, loss_fn0, args.eval_batches, seed=seed + 100)
