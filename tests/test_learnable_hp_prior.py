@@ -107,6 +107,28 @@ def test_sample_returns_synthetic_batch():
     assert batch.train_sizes.shape == (4,)
 
 
+def test_sample_classification_yields_long_y():
+    prior = _make_prior()  # default task = classification
+    g = torch.Generator().manual_seed(0)
+    batch = prior.sample(4, generator=g)
+    assert batch.y.dtype == torch.int64
+
+
+def test_sample_regression_yields_continuous_float_y():
+    prior = LearnableHPPrior(
+        cfg=LearnableHPConfig(),
+        prior_cfg=PriorConfig(
+            batch_size=4, max_features=10, max_seq_len=32, task="regression"
+        ),
+        device="cpu",
+    )
+    g = torch.Generator().manual_seed(0)
+    batch = prior.sample(4, generator=g)
+    assert batch.y.dtype == torch.float32
+    assert batch.task == "regression"
+    assert torch.isfinite(batch.y).all()
+
+
 def test_log_probs_have_grad_after_sample():
     prior = _make_prior()
     g = torch.Generator().manual_seed(0)

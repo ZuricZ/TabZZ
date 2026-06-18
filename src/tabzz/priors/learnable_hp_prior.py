@@ -110,6 +110,11 @@ class LearnableHPPrior(nn.Module, Prior):
         After calling this, the next sample() will use DifferentiableMLPSCM
         instead of MLPSCM, enabling gradient flow through W = init_std * mask * eps.
         """
+        # TODO(reparam): Phase B is not wired. sample() always calls
+        # generate_scm_dataset, which runs plain MLPSCM under torch.no_grad(), so
+        # DifferentiableMLPSCM (differentiable_scm.py) is never invoked here.
+        # Route generation to DifferentiableMLPSCM when reparam=True (drop no_grad,
+        # keep the graph alive). See plan silly-wishing-wind.md.
         self.reparam = True
 
     def _sample_hp_values(self) -> tuple[dict, Tensor]:
@@ -204,6 +209,8 @@ class LearnableHPPrior(nn.Module, Prior):
                 max_features=cfg.max_features,
                 max_classes=cfg.max_classes,
                 device="cpu",
+                task=cfg.task,
+                reparam=self.reparam,
             )
 
         n_jobs = 1 if self.reparam else self.cfg.n_jobs
@@ -231,10 +238,12 @@ class LearnableHPPrior(nn.Module, Prior):
 
         self._last_sample = HPSample(log_probs=log_probs)
 
+        y_out = y.float() if cfg.task == "regression" else y.long()
         return SyntheticBatch(
             X=X.float(),
-            y=y.long(),
+            y=y_out,
             d=d.long(),
             seq_lens=seq_lens,
             train_sizes=train_sizes,
+            task=cfg.task,
         )
