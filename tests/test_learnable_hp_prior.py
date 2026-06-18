@@ -97,6 +97,59 @@ def test_unfreeze_reparam():
     assert prior.reparam is True
 
 
+def _make_reparam_prior():
+    return LearnableHPPrior(
+        cfg=LearnableHPConfig(),
+        prior_cfg=PriorConfig(batch_size=2, max_features=8, max_seq_len=32, task="regression"),
+        device="cpu",
+        reparam=True,
+    )
+
+
+def test_sample_hp_values_reparam_returns_grad_tensors():
+    prior = _make_reparam_prior()
+    hp_dict, log_prob, reparam_tensors = prior._sample_hp_values()
+    assert set(reparam_tensors) == {"init_std", "noise_std"}
+    for t in reparam_tensors.values():
+        assert isinstance(t, torch.Tensor) and t.requires_grad
+    # hp_dict still has float fallbacks
+    assert isinstance(hp_dict["init_std"], float)
+
+
+def test_sample_hp_values_nonreparam_empty_reparam_tensors():
+    prior = _make_prior()  # reparam=False
+    hp_dict, log_prob, reparam_tensors = prior._sample_hp_values()
+    assert reparam_tensors == {}
+
+
+def test_reparam_scale_excluded_from_logprob_but_carries_path():
+    prior = _make_reparam_prior()
+    _, log_prob, reparam_tensors = prior._sample_hp_values()
+
+    # log_prob must NOT depend on the reparam'd scale HP's phi params.
+    log_prob.backward()
+    g = prior.phi["init_std_log_mean"].grad
+    assert g is None or g.abs().item() == 0.0
+
+    # but the reparam tensor DOES carry a pathwise grad to the same phi param.
+    prior.zero_grad(set_to_none=True)
+    reparam_tensors["init_std"].backward()
+    g2 = prior.phi["init_std_log_mean"].grad
+    assert g2 is not None and g2.abs().item() > 0.0
+
+
+def test_reparam_sample_batch_carries_grad_to_phi():
+    prior = _make_reparam_prior()
+    g = torch.Generator().manual_seed(0)
+    batch = prior.sample(2, generator=g)
+    assert batch.X.requires_grad
+    assert batch.y.dtype == torch.float32
+    # A scalar function of the generated data must backprop to init_std phi.
+    batch.X.sum().backward()
+    grad = prior.phi["init_std_log_mean"].grad
+    assert grad is not None and grad.abs().item() > 0.0
+
+
 def test_sample_returns_synthetic_batch():
     prior = _make_prior()
     g = torch.Generator().manual_seed(0)

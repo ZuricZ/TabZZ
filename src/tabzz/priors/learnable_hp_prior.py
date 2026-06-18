@@ -16,6 +16,12 @@ from tabzz.interfaces.dataset import SyntheticBatch
 from tabzz.adapters.scm_factory import generate_scm_dataset
 
 
+# Continuous scale HPs that DifferentiableMLPSCM consumes pathwise in Phase B.
+# In reparam mode these are drawn with rsample and EXCLUDED from log_prob: using
+# both a pathwise and a score-function term for the same variable double-counts.
+_REPARAM_HPS = ("init_std", "noise_std")
+
+
 @dataclass
 class HPSample:
     """Cached output of one LearnableHPPrior.sample() call."""
@@ -117,18 +123,24 @@ class LearnableHPPrior(nn.Module, Prior):
         # keep the graph alive). See plan silly-wishing-wind.md.
         self.reparam = True
 
-    def _sample_hp_values(self) -> tuple[dict, Tensor]:
-        """Sample one HP dict from phi and return (hp_dict, log_prob_scalar).
+    def _sample_hp_values(self) -> tuple[dict, Tensor, dict]:
+        """Sample one HP dict from phi.
 
-        Uses torch.distributions.sample() (not rsample) for clean REINFORCE:
-        the log_prob tensor carries grad through the distribution parameters
-        (score function), not through the sample values (no reparam path).
+        Phase A: every HP is drawn with sample() and contributes a score-function
+        term to log_prob (grad through phi, not through the value).
+
+        Phase B (reparam): the continuous scale HPs in _REPARAM_HPS are instead
+        drawn with rsample(), kept as grad-carrying tensors, and EXCLUDED from
+        log_prob so they contribute only a pathwise gradient (no double-counting).
 
         Returns:
             hp_dict: Python-scalar / object values ready for MLPSCM construction.
             log_prob: Scalar tensor with requires_grad=True from phi.
+            reparam_tensors: {name: scalar Tensor} for reparam'd HPs (grad to phi);
+                empty when reparam is off.
         """
         hp_dict: dict = {}
+        reparam_tensors: dict = {}
         log_prob = torch.zeros(1, device=self.device)
 
         for hp_name, hp_cfg in DEFAULT_SAMPLED_HP.items():
@@ -139,6 +151,14 @@ class LearnableHPPrior(nn.Module, Prior):
                 log_std = self.phi[f"{hp_name}_log_std"]
                 std = log_std.exp().clamp(min=1e-6)
                 dist = torch.distributions.Normal(log_mean, std)
+                if self.reparam and hp_name in _REPARAM_HPS:
+                    # Pathwise: keep grad through the value; do not touch log_prob.
+                    log_val = dist.rsample()
+                    lower = float(hp_cfg.get("lower_bound", 0.0))
+                    raw_t = log_val.exp().clamp(min=lower)
+                    reparam_tensors[hp_name] = raw_t
+                    hp_dict[hp_name] = raw_t.item()
+                    continue
                 log_val = dist.sample()                          # no grad through sample
                 log_prob = log_prob + dist.log_prob(log_val)    # grad through phi
                 raw = log_val.exp().item()
@@ -163,7 +183,7 @@ class LearnableHPPrior(nn.Module, Prior):
                 log_prob = log_prob + torch.log_softmax(logits, dim=0)[idx]
                 hp_dict[hp_name] = choice_values[idx.item()]
 
-        return hp_dict, log_prob.squeeze()
+        return hp_dict, log_prob.squeeze(), reparam_tensors
 
     def sample(self, batch_size: int, *, generator: torch.Generator) -> SyntheticBatch:
         """Sample a batch of synthetic datasets from the current phi distributions.
@@ -192,40 +212,60 @@ class LearnableHPPrior(nn.Module, Prior):
         train_size = max(2, int(seq_len * train_frac))
 
         # Phase 1: serial — HP sampling + log_prob (grad-carrying) + RNG draws
-        hp_dicts, log_probs_list, num_features_list = [], [], []
+        hp_dicts, log_probs_list, num_features_list, reparam_list = [], [], [], []
         for _ in range(batch_size):
-            hp_dict, lp = self._sample_hp_values()
+            hp_dict, lp, rt = self._sample_hp_values()
             hp_dicts.append(hp_dict)
             log_probs_list.append(lp)
+            reparam_list.append(rt)
             num_features_list.append(int(np.random.randint(cfg.min_features, cfg.max_features + 1)))
 
-        # Phase 2: dataset generation — no grad, parallelisable in Phase A
-        def _gen(hp_dict: dict, nf: int) -> tuple:
-            return generate_scm_dataset(
-                hp_dict=hp_dict,
-                seq_len=seq_len,
-                num_features=nf,
-                train_size=train_size,
-                max_features=cfg.max_features,
-                max_classes=cfg.max_classes,
-                device="cpu",
-                task=cfg.task,
-                reparam=self.reparam,
-            )
+        # Phase 2: dataset generation.
+        if self.reparam:
+            # Phase B: serial, grad-carrying via DifferentiableMLPSCM (no no_grad,
+            # no joblib — the autograd graph must stay alive and in-process).
+            from tabzz.priors.differentiable_scm import generate_reparam_dataset
 
-        n_jobs = 1 if self.reparam else self.cfg.n_jobs
-        if n_jobs != 1:
-            backend = self.cfg.joblib_backend
-            kw = {"n_jobs": n_jobs, "backend": backend}
-            if backend == "loky":
-                kw["inner_max_num_threads"] = 1
-            with joblib.parallel_config(**kw):
-                results = joblib.Parallel()(
-                    joblib.delayed(_gen)(h, nf)
-                    for h, nf in zip(hp_dicts, num_features_list)
+            results = [
+                generate_reparam_dataset(
+                    hp_dict=h,
+                    reparam_tensors=rt,
+                    seq_len=seq_len,
+                    num_features=nf,
+                    train_size=train_size,
+                    max_features=cfg.max_features,
+                    device=self.device,
                 )
+                for h, rt, nf in zip(hp_dicts, reparam_list, num_features_list)
+            ]
         else:
-            results = [_gen(h, nf) for h, nf in zip(hp_dicts, num_features_list)]
+            # Phase A: no grad, parallelisable.
+            def _gen(hp_dict: dict, nf: int) -> tuple:
+                return generate_scm_dataset(
+                    hp_dict=hp_dict,
+                    seq_len=seq_len,
+                    num_features=nf,
+                    train_size=train_size,
+                    max_features=cfg.max_features,
+                    max_classes=cfg.max_classes,
+                    device="cpu",
+                    task=cfg.task,
+                    reparam=False,
+                )
+
+            n_jobs = self.cfg.n_jobs
+            if n_jobs != 1:
+                backend = self.cfg.joblib_backend
+                kw = {"n_jobs": n_jobs, "backend": backend}
+                if backend == "loky":
+                    kw["inner_max_num_threads"] = 1
+                with joblib.parallel_config(**kw):
+                    results = joblib.Parallel()(
+                        joblib.delayed(_gen)(h, nf)
+                        for h, nf in zip(hp_dicts, num_features_list)
+                    )
+            else:
+                results = [_gen(h, nf) for h, nf in zip(hp_dicts, num_features_list)]
 
         X_list, y_list, d_list = zip(*results)
 

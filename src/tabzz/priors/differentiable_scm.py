@@ -162,3 +162,92 @@ class DifferentiableMLPSCM(MLPSCM):
             y = y.squeeze(-1)
 
         return X, y
+
+
+def _diff_standardize_pad(X: Tensor, y: Tensor, max_features: int) -> tuple[Tensor, Tensor]:
+    """Grad-preserving feature/target standardization + feature padding.
+
+    Replaces Reg2Cls's feature processing for the reparam path: Reg2Cls computes
+    std via torch_nanstd, which calls ``.cpu().numpy()`` and both severs the
+    autograd graph and errors on grad tensors. DifferentiableMLPSCM already
+    replaces NaNs, so plain torch std (no NaN handling) is sufficient here.
+
+    Args:
+        X: (seq_len, num_features) grad-carrying features.
+        y: (seq_len,) grad-carrying continuous targets.
+        max_features: Padding target for X's last dim.
+
+    Returns:
+        X: (seq_len, max_features) standardized, clipped, zero-padded features.
+        y: (seq_len,) standardized targets.
+    """
+    x_mean = X.mean(dim=0, keepdim=True)
+    x_std = X.std(dim=0, unbiased=True, keepdim=True).clamp(min=1e-6)
+    X = ((X - x_mean) / x_std).clamp(min=-100.0, max=100.0)
+    nf = X.shape[1]
+    if nf < max_features:
+        X = F.pad(X, (0, max_features - nf), mode="constant", value=0.0)
+
+    y_mean = y.mean()
+    y_std = y.std(unbiased=True).clamp(min=1e-6)
+    y = (y - y_mean) / y_std
+    return X, y
+
+
+def generate_reparam_dataset(
+    hp_dict: dict,
+    reparam_tensors: dict,
+    seq_len: int,
+    num_features: int,
+    train_size: int,
+    max_features: int,
+    device: str,
+) -> tuple[Tensor, Tensor, Tensor]:
+    """Phase B generation: one grad-carrying (X, y, d) via DifferentiableMLPSCM.
+
+    The regression analogue of scm_factory.generate_scm_dataset, but built for the
+    pathwise (reparam) route: it runs WITHOUT torch.no_grad() and uses
+    DifferentiableMLPSCM so gradients flow loss -> X -> W -> init_std/noise_std and
+    on to phi. Targets are continuous; feature/target standardization is done with
+    grad-preserving torch ops (Reg2Cls's numpy-based std would break the graph).
+    No sanity-check or retry loop (continuous targets need no class balance, and a
+    retry would discard the autograd graph).
+
+    Args:
+        hp_dict: HP scalars for SCM construction (init_std/noise_std come from
+            reparam_tensors, not here).
+        reparam_tensors: {"init_std": Tensor, "noise_std": Tensor}, grad to phi.
+        seq_len: Total sequence length (train + test rows).
+        num_features: Active features for this dataset.
+        train_size: Train/test split position (unused; kept for call symmetry).
+        max_features: Padding target for X's last dim.
+        device: Torch device string.
+
+    Returns:
+        X: (seq_len, max_features) float tensor carrying grad to phi.
+        y: (seq_len,) continuous float tensor carrying grad to phi.
+        d: scalar long tensor — number of active features.
+    """
+    scm = DifferentiableMLPSCM(
+        init_std_tensor=reparam_tensors["init_std"],
+        noise_std_tensor=reparam_tensors["noise_std"],
+        seq_len=seq_len,
+        num_features=num_features,
+        is_causal=hp_dict.get("is_causal", True),
+        num_causes=hp_dict.get("num_causes", 10),
+        y_is_effect=hp_dict.get("y_is_effect", True),
+        in_clique=hp_dict.get("in_clique", False),
+        sort_features=hp_dict.get("sort_features", True),
+        num_layers=hp_dict.get("num_layers", 6),
+        hidden_dim=hp_dict.get("hidden_dim", 20),
+        mlp_activations=hp_dict.get("mlp_activations", nn.Tanh),
+        block_wise_dropout=hp_dict.get("block_wise_dropout", True),
+        mlp_dropout_prob=float(hp_dict.get("mlp_dropout_prob", 0.1)),
+        sampling=hp_dict.get("sampling", "normal"),
+        pre_sample_cause_stats=hp_dict.get("pre_sample_cause_stats", False),
+        device=device,
+    )
+    X_raw, y_raw = scm()  # grad-carrying — no torch.no_grad()
+    X, y = _diff_standardize_pad(X_raw, y_raw, max_features)
+    d = torch.tensor(num_features, device=device, dtype=torch.long)
+    return X.float(), y.float(), d
