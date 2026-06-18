@@ -87,18 +87,27 @@ class TiltedPrior(Prior):
         """
         batch = self.base.sample(batch_size, generator=generator)
 
+        # l_theta and l_star are stop-grad by design. Under Phase B the base prior
+        # returns a grad-carrying batch (X/y attached to phi); use a detached view
+        # internally so baselines that go through numpy don't error, while the
+        # grad-carrying batch is still returned for the scheme's pathwise phi step.
+        eval_batch = batch
+        if batch.X.requires_grad or batch.y.requires_grad:
+            from dataclasses import replace
+            eval_batch = replace(batch, X=batch.X.detach(), y=batch.y.detach())
+
         # Stop-grad forward: compute l_theta without touching the training graph.
         # Save and restore the underlying nn.Module's training flag.
         was_training = self.model.module.training
         self.model.eval()
         with torch.no_grad():
-            logits = self.model.forward_train(batch)       # (B, test_size, C)
-            per_dataset_loss = self.loss_fn(logits, batch) # (B,)
+            logits = self.model.forward_train(eval_batch)       # (B, test_size, C)
+            per_dataset_loss = self.loss_fn(logits, eval_batch) # (B,)
         if was_training:
             self.model.train()
 
         # Baseline l_star — no gradient.
-        baseline_vals = self.baseline(batch).to(per_dataset_loss.device)  # (B,)
+        baseline_vals = self.baseline(eval_batch).to(per_dataset_loss.device)  # (B,)
 
         # Excess: clamp >= 0 (model cannot be better than the floor by definition).
         excess = (per_dataset_loss - baseline_vals).clamp(min=0.0)        # (B,)

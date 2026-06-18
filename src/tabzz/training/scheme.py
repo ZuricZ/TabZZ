@@ -99,11 +99,21 @@ class AlternatingScheme:
         ess = float(1.0 / (weights ** 2).sum().item())
         ess_frac = ess / batch_size
 
+        # Phase B: the batch carries grad to phi through X/y. The theta step treats
+        # data as fixed, so use a detached batch — this both avoids polluting
+        # phi.grad during the theta backward and keeps the SCM->phi graph intact for
+        # the inner pathwise phi update below.
+        is_reparam = getattr(base, "reparam", False)
+        theta_batch = batch
+        if is_reparam:
+            from dataclasses import replace
+            theta_batch = replace(batch, X=batch.X.detach(), y=batch.y.detach())
+
         # Outer step: update theta with IS-weighted loss.
         self.model.train()
         self.optimizer.zero_grad(set_to_none=True)
-        logits = self.model.forward_train(batch)          # (B, test_size, C)
-        per_loss = self.loss_fn(logits, batch)            # (B,)
+        logits = self.model.forward_train(theta_batch)    # (B, test_size, C)
+        per_loss = self.loss_fn(logits, theta_batch)      # (B,)
         loss = reweight_loss(per_loss, weights)           # scalar
         loss.backward()
         nn.utils.clip_grad_norm_(self.model.parameters(), self.grad_clip)
@@ -162,6 +172,23 @@ class AlternatingScheme:
                         mean_entropy_val = (
                             sum(entropies) / len(entropies) if entropies else 0.0
                         )
+
+                if is_reparam:
+                    # Phase B pathwise term: grad flows through the live grad-carrying
+                    # batch (X/y -> SCM weights -> init_std/noise_std -> phi). This
+                    # complements REINFORCE, which now covers only the non-reparam'd
+                    # HPs (init_std/noise_std are excluded from log_prob). Ascent on
+                    # E[excess] => add -mean to the descent objective. The baseline is
+                    # a detached control variate (theta_batch is already detached).
+                    self.model.eval()
+                    live_logits = self.model.forward_train(batch)
+                    live_loss = self.loss_fn(live_logits, batch)          # (B,), grad->phi
+                    self.model.train()
+                    live_base = self.tilted_prior.baseline(theta_batch).detach().to(
+                        live_loss.device
+                    )
+                    pathwise_excess = (live_loss - live_base).clamp(min=0.0)
+                    phi_loss = phi_loss + (-pathwise_excess.mean())
 
                 phi_loss.backward()
 

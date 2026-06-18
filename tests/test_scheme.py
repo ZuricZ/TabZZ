@@ -214,6 +214,53 @@ def test_scheme_crps_regression_smoke():
     assert metrics["loss"] >= 0
 
 
+def test_scheme_reparam_pathwise_reaches_init_std_phi():
+    """Phase B: the pathwise term delivers a gradient to init_std_log_mean.
+
+    init_std/noise_std are excluded from log_prob (REINFORCE) and guards are off,
+    so the only gradient that can reach init_std_log_mean is the pathwise one
+    through the grad-carrying batch. A hook captures that gradient during the
+    inner backward (the optimizer zeroes it before step() returns). The magnitude
+    is small — feature standardization divides out most of init_std's scale
+    effect — but a non-zero grad proves the reparam path is wired end to end.
+    """
+    from tabzz.losses.registry import make_loss
+
+    set_seed(0)
+    cfg = ModelConfig.tiny()
+    cfg.task = "regression"
+    model = TabICLModel(cfg, device="cpu")
+    prior = LearnableHPPrior(
+        cfg=LearnableHPConfig(),
+        prior_cfg=PriorConfig(batch_size=2, max_features=5, max_seq_len=16, task="regression"),
+        device="cpu",
+        reparam=True,
+    )
+    loss_fn = make_loss("crps", num_quantiles=cfg.num_quantiles)
+    tilted = TiltedPrior(prior, model, ProgressBaseline(), loss_fn, beta=1.0)
+    theta_opt = torch.optim.AdamW(model.trainable_parameters(), lr=1e-3)
+    phi_opt = torch.optim.SGD(prior.parameters(), lr=1e-2)
+    scheme = AlternatingScheme(
+        model=model,
+        tilted_prior=tilted,
+        loss_fn=loss_fn,
+        optimizer=theta_opt,
+        tilt_cfg=TiltConfig(beta=1.0, baseline="progress", phi_steps_per_theta_step=1),
+        phi_optimizer=phi_opt,
+        guard_cfg=None,  # isolate the pathwise contribution
+    )
+
+    captured = []
+    prior.phi["init_std_log_mean"].register_hook(lambda gr: captured.append(gr.detach().clone()))
+
+    g = torch.Generator().manual_seed(0)
+    metrics = scheme.step(g)
+
+    assert torch.isfinite(torch.tensor(metrics["loss"]))
+    assert captured, "no gradient reached init_std_log_mean"
+    assert captured[-1].abs().item() > 0.0, "pathwise gradient to init_std is zero"
+
+
 def test_scheme_nll_via_registry_matches_direct():
     """make_loss('nll') in AlternatingScheme reproduces the same loss as NLLLoss()."""
     from tabzz.losses.registry import make_loss
