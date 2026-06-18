@@ -1,3 +1,5 @@
+import time
+
 import torch
 import pytest
 from tabzz.adapters.tabicl_prior import TabICLPrior
@@ -30,6 +32,23 @@ def test_tabicl_prior_train_test_sizes(tiny_prior):
         n_train = int(batch.train_sizes[i].item())
         seq_len = int(batch.seq_lens[i].item())
         assert 1 <= n_train < seq_len
+
+
+def test_tabicl_prior_regression_continuous_and_bounded():
+    cfg = PriorConfig(batch_size=3, max_features=8, max_seq_len=32, task="regression")
+    prior = TabICLPrior(cfg, device="cpu")
+    g = torch.Generator()
+    g.manual_seed(0)
+    t0 = time.perf_counter()
+    batch = prior.sample(3, generator=g)
+    elapsed = time.perf_counter() - t0
+    assert batch.task == "regression"
+    assert batch.X.shape == (3, 32, 8)
+    assert batch.y.shape == (3, 32)
+    assert batch.y.dtype == torch.float32
+    assert torch.isfinite(batch.y).all()
+    assert torch.unique(batch.y).numel() > 10   # continuous, not bucketed
+    assert elapsed < 60.0                        # bounded: no classification hang
 
 
 from tabzz.adapters.tabicl_model import TabICLModel
