@@ -33,6 +33,7 @@ class TabICLModel(Model):
         """
         self.device = torch.device(device)
         is_regression = cfg.task == "regression"
+        self._is_regression = is_regression
         self.module = TabICL(
             max_classes=0 if is_regression else cfg.max_classes,
             num_quantiles=cfg.num_quantiles,
@@ -57,6 +58,7 @@ class TabICLModel(Model):
         if cfg.lora_rank > 0:
             from tabzz.adapters.lora import apply_lora
             apply_lora(self.module, cfg.lora_rank, cfg.lora_alpha, cfg.lora_stages)
+            self.module.to(self.device)  # LoRA A/B matrices are new; move them to device
 
     def forward_train(self, batch: SyntheticBatch) -> Tensor:
         """Forward pass returning test logits (B, test_size, max_classes).
@@ -83,7 +85,9 @@ class TabICLModel(Model):
             Logits of shape (B, test_size, max_classes).
         """
         X = batch.X.to(self.device)           # (B, T, H)
-        y = batch.y.to(self.device)           # (B, T)
+        y = batch.y.to(self.device)
+        if self._is_regression:
+            y = y.float()                     # y_encoder expects Float for regression
         d = batch.d.to(self.device)           # (B,)
         train_size = int(batch.train_sizes.min().item())
         y_train = y[:, :train_size]           # (B, N)
