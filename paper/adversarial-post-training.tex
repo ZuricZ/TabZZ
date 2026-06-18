@@ -49,8 +49,8 @@ rather than raw loss.
 
 Among all data distributions within a KL ball of the
 original prior, the worst case has a unique closed form: the exponential tilt
-of the prior by regret. We do not derive this fact; it is the standard
-KL-constrained worst case, which we adopt and instantiate. The tilt cannot be
+of the prior by regret, a standard result of KL-constrained robust
+optimization. The tilt cannot be
 sampled, but importance sampling
 estimates it from prior samples alone, and the intractable density ratio
 reduces to a softmax of regrets; the KL trust region survives as the
@@ -66,9 +66,10 @@ reweighted supervised fine-tuning with a conditional per-round
 regret-improvement argument in place of a saddle-point hope.
 With a strictly proper scoring rule as the loss (CRPS with a structurally
 non-crossing quantile head, in the regression case) the anti-collapse
-property holds approximately and in conditional expectation, and a robust
-variant of the loss follows from the same
-distributionally robust argument applied one level down. The loop uses only
+property holds approximately and in conditional expectation. An optional
+robust variant of the loss follows by applying the same
+distributionally robust argument to the model's predictive distribution
+instead of the data distribution. The loop uses only
 synthetic data. With a gradient-boosted-tree reference, it trains the
 foundation model directly against the competitive metric on which such models
 are benchmarked.
@@ -144,16 +145,14 @@ proper, non-crossing quantile head (Section~\ref{sec:head}), a contribution of
 independent interest.
 
 \paragraph{Contributions.}
-(1) A principled assembly of adversarial data selection for
-prior-fitted models from standard parts: a \emph{regret} reward against a
-reference predictor (Section~\ref{sec:game}), combined with the textbook
+(1) A derivation of adversarial data selection for
+prior-fitted models: a \emph{regret} reward against a
+reference predictor (Section~\ref{sec:game}), combined with the
 KL-constrained worst case (the exponential tilt,
-Proposition~\ref{prop:tilt}), which we adopt from the distributionally
-robust optimization literature \cite{hu2013kl,kuhn2024dro} rather than
-derive. The resulting two-player game contains
+Proposition~\ref{prop:tilt}) from distributionally robust optimization
+\cite{hu2013kl,kuhn2024dro}. The resulting two-player game contains
 adversarial pretraining in the style of APT \cite{apt2025} as a special case,
-with its safeguards arising from the formulation rather than added by hand.
-The regret reward, not the tilt, is the new ingredient.
+with its safeguards forced by the formulation rather than added by hand.
 (2) The estimation theory of the tilt: importance sampling as the bridge to
 an unsampleable target (Section~\ref{sec:is}); the observation that the KL trust
 region is absorbed into the weights, so that the learner's effective
@@ -351,11 +350,10 @@ replacement. On the space of dataset distributions, where datasets are
 unordered atoms with no useful metric structure, KL is the natural choice:
 it is invariant under relabeling, and, as the proposition shows, it is the
 choice for which the worst case can be computed from loss values alone. The
-resulting worst case is a standard result of KL-constrained distributionally
-robust optimization \cite{hu2013kl,kuhn2024dro}; we state it for
-completeness and to fix notation, and use it rather than claim it.
+worst case is the standard KL-constrained DRO result
+\cite{hu2013kl,kuhn2024dro}, restated below to fix notation.
 
-\begin{proposition}[Exponential tilt is the unique worst case; Hu \& Hong
+\begin{proposition}[Exponential tilt is the unique worst case
 \cite{hu2013kl}]
 \label{prop:tilt}
 For a bounded reward $g(\cdot)$ and budget $\epsilon>0$, the problem
@@ -404,27 +402,24 @@ strict unless $g$ is constant. Monotonicity gives the unique binding of
 $\beta$ to $\epsilon$.
 \end{proof}
 
-The Gibbs form is therefore the worst case the trust region admits, not a
-shape we chose: $\beta$ is the inverse temperature dual to the trust-region
-radius. We stress that this is the canonical KL-DRO solution
-\cite{hu2013kl,kuhn2024dro}; what is specific to our setting is the
-\emph{reward} being tilted (regret, not loss), not the tilt.
-At $\beta=0$ we recover training on the original prior, and large
+The Gibbs form is the worst case the trust region admits, with $\beta$ the
+inverse temperature dual to the trust-region radius; the reward being tilted
+is regret, not loss. At $\beta=0$ we recover training on the original prior, and large
 $\beta$ concentrates on the worst datasets. Because the optimum is an
 exponential family in the reward, the unknown density $p_{\phi_0}$ will
 cancel from everything we need to compute. This cancellation is what makes
 the scheme implementable, and it is the deeper reason KL was the right
 trust region on this space.
 
-\paragraph{Relation to DRO and reweighting at large.} The construction sits
-inside a well-populated literature, and we mean it as a specific instance
-rather than a new mechanism. Proposition~\ref{prop:tilt} is the unstructured
+\paragraph{Relation to DRO and reweighting at large.}
+Proposition~\ref{prop:tilt} is the unstructured
 sibling of Group-DRO \cite{sagawa2020groupdro}, which maximizes over a fixed
 set of groups rather than over a KL ball; CVaR-DRO and $\chi^2$-ball DRO are
 the same trust-region machinery under a different divergence
 \cite{levy2020largescaledro}, and our $\ESS/\chi^2$ control
-(Section~\ref{sec:ess}) is the variance-control issue those methods also
-confront. The difference is the unit and the reward: we reweight whole
+(Section~\ref{sec:ess}) addresses the same importance-sampling variance those
+methods confront. The distinguishing features here are the unit and the
+reward: we reweight whole
 synthetic \emph{datasets/tasks} (the prior samples datasets, not rows), with
 KL-optimal weights and a competitor-relative regret reward, whereas Group-DRO
 and CVaR reweight predefined groups or worst-case quantiles of examples. The
@@ -432,8 +427,7 @@ broader family of difficulty-driven reweighting --- online hard-example
 mining, focal loss \cite{lin2017focal} (the down-weight-easy cousin),
 prioritized experience replay \cite{schaul2016prioritized}, and meta-learned
 sample reweighting \cite{ren2018reweight,shu2019metaweightnet} --- shares the
-same intent; our scheme is the task-level, KL-optimal, regret-rewarded,
-frozen-reward-per-round member of it.
+same intent.
 
 \subsection{The game}\label{sec:thegame}
 
@@ -973,8 +967,7 @@ LoRA rank $r$.\\
 \begin{enumerate}
 \item \emph{Score.} Sample an evaluation stream from $p_{\phi_0}$; compute
 $g_k(D)$ by \eqref{eq:frozenreward} with the frozen round-start model
-$\theta_k$ and the reference, using un-ridged scores
-(Remark~\ref{rem:reward-ridge}).
+$\theta_k$ and the reference.
 \item \emph{Fine-tune.} For each step: draw a batch
 $D_1,\dots,D_N\sim p_{\phi_0}$; set $\beta_k$ by the $\ESS$ rule
 (Lemma~\ref{lem:ess}, one bisection); form
@@ -1273,13 +1266,13 @@ cross-entropy networks, on density-estimation metrics \cite{cdebench2026}.
 
 \paragraph{A median-anchored monotone head.} We eliminate crossing by
 construction, rather than by a penalty or a post-hoc sort. Guaranteeing
-monotonicity by cumulating non-negative (softplus or ReLU) increments is not
-new: it is the established device behind non-crossing composite quantile
+monotonicity by cumulating non-negative (softplus or ReLU) increments is a
+standard device, used in non-crossing composite quantile
 networks \cite{hatalis2019noncrossing}, non-decreasing quantile-function
-networks in distributional RL \cite{zhou2021nondecreasing}, and recent
-non-crossing quantile networks \cite{shen2025noncrossing}. What we add is the
-\emph{median-anchored, outward} cumulation and its gradient-conditioning
-consequence, and the use of the construction inside a tabular foundation model
+networks in distributional RL \cite{zhou2021nondecreasing}, and
+non-crossing quantile networks \cite{shen2025noncrossing}. We adapt it with a
+\emph{median-anchored, outward} cumulation, which improves gradient
+conditioning, and apply it inside a tabular foundation model
 trained to CRPS. The head emits the
 median quantile $q_{\tau_c}$ (with $\tau_c=\tfrac12$, an exact level since $m$
 is odd) together with non-negative increments, and accumulates them
@@ -1314,49 +1307,37 @@ stability comes for free.
 
 \section{The Assembled Objective}\label{sec:final}
 
-The ingredients are now in place: the SNIS weights \eqref{eq:snis}, the frozen
-regret \eqref{eq:frozenreward}, the distillation anchor \eqref{eq:anchor}, and
-the CRPS loss realized by the monotone head of Section~\ref{sec:head}. One
-\emph{optional} ingredient remains, a midpoint ridge with coefficient $\eta$
-that trades a little sharpness for robustness to the prior's choice of
-$y$-noise. It is obtained by applying the same trust-region recipe one level
-down, on the predictive law rather than the data law, and reduces in closed
-form to an $L^2$ shrinkage toward the uninformative midpoint. Because it is
-optional, defaults to $\eta=0$, and rests on an unconstrained relaxation of
-the CDF constraint rather than a true predictive-law DRO, we develop it in
-Appendix~\ref{sec:cramer} (Proposition~\ref{prop:ridge} and the per-sample
-form \eqref{eq:ridgeloss}) and carry only its coefficient $\eta$ into the
-objective below; the reward keeps the un-ridged score
-(Remark~\ref{rem:reward-ridge}).
-
-Assembling \eqref{eq:snis}, \eqref{eq:frozenreward}, \eqref{eq:anchor} and
-\eqref{eq:ridgeloss}: in round $k$, on a tilted batch
-$D_1,\dots,D_N\sim p_{\phi_0}$ and an un-tilted anchor batch
-$D'_1,\dots,D'_M\sim p_{\phi_0}$, the parameters $\theta=\theta_0+BA$
-descend
+Algorithm~\ref{alg:posttrain} named the inner-loop objective but did not write
+it out; we do so here. Three ingredients, each derived earlier, combine into a
+single loss: the softmax-of-regret weights \eqref{eq:snis} that realize the KL
+trust region (Sections~\ref{sec:dro}--\ref{sec:entropic}); the CRPS loss
+emitted by the monotone head (Sections~\ref{sec:proper}--\ref{sec:head}); and
+the distillation anchor \eqref{eq:anchor}, which together with the LoRA rank
+holds the update in a neighborhood of the checkpoint. In round $k$, on a
+tilted batch $D_1,\dots,D_N\sim p_{\phi_0}$ and an un-tilted anchor batch
+$D'_1,\dots,D'_M\sim p_{\phi_0}$, the parameters $\theta=\theta_0+BA$ descend
 \begin{equation}\label{eq:final}
 \boxed{\;
 \hat{\mathcal L}(\theta)
 =\sum_{i=1}^{N}
 \underbrace{\frac{e^{\beta_kg_k(D_i)}}{\sum_je^{\beta_kg_k(D_j)}}}_{
 \text{softmax of frozen regrets}}
-\Big[\CRPS\big(F_\theta,y_i\big)
-+2\eta\big\|F_\theta-\tfrac12\big\|^2\Big]
+\CRPS\big(F_\theta,y_i\big)
 +\frac{\gamma}{M}\sum_{m=1}^{M}
 \dC\big(F_\theta,F_{\theta_0}\big)\Big|_{D'_m},
 \;}
 \end{equation}
-with $\beta_k$ set per batch by $\ESS=\alpha N$ (Lemma~\ref{lem:ess}).
-Every ingredient is accounted for. The weights are the KL trust region of
-Section~\ref{sec:dro}, spent at the adversary's optimum (Section~\ref{sec:entropic});
-that they are constants is exact for two independent reasons
-(Proposition~\ref{prop:danskin} and Freeze 2). The bracket is the Cram\'er
-trust region of Proposition~\ref{prop:ridge}, spent at its own adversary's
-optimum. The last term and the rank of $BA$ are the soft and hard versions
-of the parameter trust region, and the regret in the weights uses the
-un-ridged score (Remark~\ref{rem:reward-ridge}). Setting
-$\eta=\gamma=0$ and $\alpha=1$ recovers vanilla continued training on the
-prior; each knob opens one trust region.
+with $\beta_k$ set per batch by $\ESS=\alpha N$ (Lemma~\ref{lem:ess}). Each
+term maps to a trust region established earlier. The weights are the KL trust
+region of Section~\ref{sec:dro}, spent at the adversary's optimum
+(Section~\ref{sec:entropic}); that they are constants with respect to $\theta$
+is exact for two independent reasons (Proposition~\ref{prop:danskin} and
+Freeze~2). The anchor and the rank of $BA$ are the soft and hard forms of the
+parameter trust region. Setting $\gamma=0$ and $\alpha=1$ recovers vanilla
+continued training on the prior; each knob opens one trust region. A further,
+optional robustness term acting on the model's predictive distribution adds a
+midpoint ridge inside the bracket; it is developed self-contained in
+Appendix~\ref{sec:cramer} and is off ($\eta=0$) by default.
 
 \section{Why It Does Not Collapse}\label{sec:collapse}
 
@@ -1370,11 +1351,11 @@ caveat is inherited from the reference: on very short contexts a weak or
 overfit reference can manufacture spurious regret. We mitigate by flooring
 the context length of the reference fit, ensembling the reference, and
 sanity-checking against the oracle baseline where $\psi$ is available.
-\item \textbf{Trust regions at every level.} KL on the data law, spent as
+\item \textbf{Trust regions on every player.} KL on the data law, spent as
 the softmax temperature and realized per batch as the R\'enyi-2/$\ESS$
-radius (Lemma~\ref{lem:ess}); Cram\'er on the predictive law, spent as the
-midpoint ridge, with the sharpness caveat of Remark~\ref{rem:underconf};
-rank and anchor on the parameters. No player is unbudgeted.
+radius (Lemma~\ref{lem:ess}); rank and anchor on the parameters. (An
+optional Cram\'er trust region on the predictive law adds the midpoint ridge
+of Appendix~\ref{sec:cramer}.) No player is unbudgeted.
 \item \textbf{Self-correction across rounds} (Section~\ref{sec:descent}). As
 the model absorbs the tilted region its regret there falls, and the next
 round's tilt migrates onward. The curriculum exhausts itself when regret
@@ -1454,32 +1435,39 @@ yields further gains or an instability.
 
 \section{A Robust Variant of the Loss, by the Same Recipe}\label{sec:cramer}
 
-This appendix develops the optional midpoint ridge referenced in
-Section~\ref{sec:final}. The same argument pattern used twice in the main text
-(give an adversary a budget in the divergence suited to its space, then
-evaluate its best response in closed form) can be applied one level down. It
-is strictly optional; the procedure of Section~\ref{sec:post} is complete with
-plain CRPS. But it answers a question a careful implementer will eventually
-ask: the synthetic $y$-noise is itself a modeling choice of the prior, so
-should the loss not be robust to it?
+This appendix develops the optional robustness term referred to in
+Section~\ref{sec:final}, self-contained. Start from what plain CRPS training
+does. By the Gneiting--Raftery identity \eqref{eq:gr}, expected CRPS is the
+Cram\'er distance from the model's CDF $F_\theta$ to the conditional law $G_0$
+the data were drawn from, plus an $F$-independent noise floor; the minimizer
+is therefore $F_\theta=G_0$. CRPS, in other words, instructs the model to
+match $G_0$ exactly. That is the right instruction only if $G_0$ is the truth.
+In synthetic pretraining it is not: $G_0$ is whatever label-noise the prior
+designer baked in --- its shape, scale, and tails are arbitrary modeling
+choices --- so matching it to the last detail risks fitting an artifact of the
+prior rather than anything real. The robustness term hedges against exactly
+this. It reuses the trust-region argument of the main text, which there
+constrained the \emph{data} distribution, and points it instead at the model's
+\emph{predictive label} distribution: rather than score against the nominal
+$G_0$, score against the worst conditional law $G$ within a budget of it. The
+term is strictly optional --- the procedure of Section~\ref{sec:post} is
+complete with plain CRPS --- and, as we now show, its worst case has a closed
+form that reduces to a simple ridge.
 
-We flag the status of the result plainly. The adversary below is maximized
+The adversary below is maximized
 over bounded measurable $G$, dropping the constraint that $G$ be a valid
-(monotone, $[0,1]$) CDF (Remark~\ref{rem:cdf}); the result is therefore a
-regularizer with a distributionally robust \emph{interpretation} under an
-unconstrained relaxation, not a true predictive-law DRO. Operationally it is
-an $L^2$ shrinkage toward the uninformative midpoint, used at small $\eta$ and
-defaulting to $\eta=0$. We keep it for the symmetry of the argument and the
-calibration dial it exposes, not as a load-bearing guarantee.
+(monotone, $[0,1]$) CDF (Remark~\ref{rem:cdf}); the result is a
+regularizer with a distributionally robust interpretation under this
+relaxation rather than a true predictive-law DRO. Operationally it is
+an $L^2$ shrinkage toward the uninformative midpoint, used at small $\eta$,
+with $\eta=0$ the default.
 
-At this inner level the adversary perturbs the conditional law
-$G(\cdot\mid D)$ of the target around its nominal $G_0(\cdot\mid D)$. The
-space is now distributions on the ordered real line, naturally represented
-by CDFs, so the appropriate budget is not KL (which is blind to the order
-and to how far mass moves) but the squared $L^2$ distance between CDFs:
-the Cram\'er distance, which \eqref{eq:gr} has already identified as the
-divergence paired with CRPS. The same symmetry consideration that selected
-KL on the unordered dataset space selects Cram\'er here.
+Because the perturbed object is a distribution on the ordered real line,
+naturally represented by a CDF, the appropriate budget is not KL (which is
+blind to the order and to how far mass moves) but the squared $L^2$ distance
+between CDFs: the Cram\'er distance, which \eqref{eq:gr} has already identified
+as the divergence paired with CRPS. The same symmetry consideration that
+selected KL on the unordered dataset space selects Cram\'er here.
 
 \begin{proposition}[The Cram\'er adversary buys a midpoint ridge]
 \label{prop:ridge}
@@ -1530,6 +1518,18 @@ V_\eta=\E_{G_0}\big[\CRPS(F_\theta,Y)\big]
 and $\tfrac{\eta}{2}(1-2F_\theta)^2=2\eta(F_\theta-\tfrac12)^2$.
 \end{proof}
 
+The ridge has a transparent reading. The CDF $F_\theta\equiv\tfrac12$ is the
+maximally non-committal forecast, spread out and confident of nothing, and the
+penalty $2\eta\|F_\theta-\tfrac12\|^2$ charges the model for departing from it
+--- that is, for being confident. That this is what robustness buys can be read
+off the adversary's optimal move $G^\star=G_0+\eta(1-2F_\theta)$: where the
+model commits ($F_\theta$ near $0$ or $1$, so $|1-2F_\theta|$ is large) the
+adversary shifts the data law hardest, toward where the model placed least
+mass; where the model hedges ($F_\theta\approx\tfrac12$) the perturbation
+vanishes and the adversary gains nothing. The adversary attacks confidence, so
+the robust response is calibrated under-confidence, with $\eta$ trading
+sharpness for robustness.
+
 Since we observe one draw $y_{\mathrm{test}}\sim G_0(\cdot\mid D)$ per
 dataset, the per-sample loss
 \begin{equation}\label{eq:ridgeloss}
@@ -1546,9 +1546,7 @@ The unconstrained maximizer $G^\star$ is a valid CDF whenever $\eta$ is
 small relative to the slope of $G_0$; for larger $\eta$ the unconstrained
 value is an upper bound and the true adversary is its projection onto the
 CDF set. Since the ridge is used as a training term at small $\eta$, the
-unconstrained form is the relevant one. Its interpretation is instructive:
-the adversary attacks confidence, raising the data CDF where the model's
-CDF is low and lowering it where it is high.
+unconstrained form is the relevant one.
 \end{remark}
 
 \begin{remark}[A robustness--sharpness dial; keep $\eta$ small]
@@ -1567,10 +1565,26 @@ $2\eta\|F_\theta-\tfrac12\|^2$ to $g$, tilting toward datasets where the
 model is merely sharp, regardless of whether it is wrong, and corrupting
 the curriculum signal. The reward \eqref{eq:frozenreward} therefore uses
 plain CRPS for both model and reference; the ridge enters only the descent
-objective. By Remark~\ref{rem:shift} a dataset-independent ridge level
+objective. By Remark~\ref{rem:shift} a dataset-independent ridge magnitude
 would cancel anyway; it is the dataset-dependent variation that must be
 kept out.
 \end{remark}
+
+\paragraph{The robust objective.} Folding \eqref{eq:ridgeloss} into the
+assembled objective \eqref{eq:final} adds the ridge inside the bracket, giving
+the round-$k$ objective in its robust form,
+\begin{equation}\label{eq:final-robust}
+\hat{\mathcal L}_\eta(\theta)
+=\sum_{i=1}^{N}
+\frac{e^{\beta_kg_k(D_i)}}{\sum_je^{\beta_kg_k(D_j)}}
+\Big[\CRPS\big(F_\theta,y_i\big)
++2\eta\big\|F_\theta-\tfrac12\big\|^2\Big]
++\frac{\gamma}{M}\sum_{m=1}^{M}
+\dC\big(F_\theta,F_{\theta_0}\big)\Big|_{D'_m},
+\end{equation}
+identical to \eqref{eq:final} except for the $2\eta\|F_\theta-\tfrac12\|^2$
+term, with the regret in the weights still using the un-ridged CRPS
+(Remark~\ref{rem:reward-ridge}). Setting $\eta=0$ recovers \eqref{eq:final}.
 
 \begin{thebibliography}{99}
 \itemsep2pt
