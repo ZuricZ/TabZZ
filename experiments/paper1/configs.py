@@ -97,18 +97,18 @@ def _full_prior() -> PriorConfig:
     """Return the default full-size prior config.
 
     Returns:
-        PriorConfig with default hyperparameters.
+        PriorConfig with default hyperparameters (regression task).
     """
-    return PriorConfig()
+    return PriorConfig(task="regression")
 
 
 def _tiny_prior() -> PriorConfig:
     """Return a small prior config for smoke tests.
 
     Returns:
-        PriorConfig with reduced batch and sequence sizes.
+        PriorConfig with reduced batch and sequence sizes (regression task).
     """
-    return PriorConfig(batch_size=2, max_seq_len=32)
+    return PriorConfig(task="regression", batch_size=2, max_seq_len=32)
 
 
 def _full_training(seed: int = 0) -> TrainingConfig:

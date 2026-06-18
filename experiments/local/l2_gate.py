@@ -19,6 +19,7 @@ GO criteria (print GO / NO-GO):
 import argparse
 import math
 import sys
+import time
 
 import torch
 
@@ -30,12 +31,11 @@ from tabzz.utils.seed import set_seed
 # ---------------------------------------------------------------------------
 
 class _RegressionPrior:
-    """Fast regression prior for local gates — avoids TabICLPrior's TreeSCM cost.
+    """Fast random-data prior (no SCM) — a vacuous fallback behind --mock.
 
-    TabICLPrior uses mix_scm (30% TreeSCM) which fits sklearn tree ensembles
-    per dataset. On Windows with nested joblib.Parallel(n_jobs=-1) this takes
-    30+ minutes per dataset. This mock generates random float targets and is
-    sufficient for mechanism validation (tilt vs uniform) locally.
+    Generates structureless torch.rand targets, so regret is uniform across
+    datasets and the tilt has nothing to concentrate on. Useful only for a fast
+    plumbing check; the real go/no-go uses TabICLPrior(task="regression").
     """
 
     def __init__(self, batch_size: int = 4, max_features: int = 5, seq_len: int = 32):
@@ -57,19 +57,23 @@ class _RegressionPrior:
         )
 
 
-def _build(cfg_name: str, device: str):
+def _build(cfg_name: str, device: str, use_mock: bool = False):
     from experiments.paper1.configs import CONFIGS
     from tabzz.adapters.tabicl_model import TabICLModel
+    from tabzz.adapters.tabicl_prior import TabICLPrior
     from tabzz.losses.registry import make_loss
     from tabzz.priors.baselines import make_baseline
 
     cfg = CONFIGS[cfg_name]
     model = TabICLModel(cfg.model_cfg, device=device)
-    prior = _RegressionPrior(
-        batch_size=cfg.prior_cfg.batch_size,
-        max_features=cfg.model_cfg.max_features if hasattr(cfg.model_cfg, "max_features") else 5,
-        seq_len=cfg.prior_cfg.max_seq_len,
-    )
+    if use_mock:
+        prior = _RegressionPrior(
+            batch_size=cfg.prior_cfg.batch_size,
+            seq_len=cfg.prior_cfg.max_seq_len,
+        )
+    else:
+        # Real structured regression prior (cfg.prior_cfg.task == "regression").
+        prior = TabICLPrior(cfg.prior_cfg, device=device)
     loss_fn = make_loss(cfg.loss, num_quantiles=cfg.model_cfg.num_quantiles)
     baseline = make_baseline(cfg.reward, loss_fn)
     return cfg, model, prior, loss_fn, baseline
@@ -138,19 +142,35 @@ def main():
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--eval-batches", type=int, default=8,
                         help="Holdout batches for evaluation")
+    parser.add_argument("--mock", action="store_true",
+                        help="Use the structureless random prior (fast plumbing "
+                             "check only; tilt vs uniform is vacuous).")
+    parser.add_argument("--max-seconds", type=float, default=600.0,
+                        help="Hard wall-clock budget; abort gracefully if exceeded.")
     args = parser.parse_args()
 
     device = args.device
     seed = args.seed
+    t_start = time.perf_counter()
+
+    def _check_budget(phase: str) -> None:
+        elapsed = time.perf_counter() - t_start
+        print(f"    [t+{elapsed:.0f}s]")
+        if elapsed > args.max_seconds:
+            print(f"\n  *** ABORTED — exceeded --max-seconds={args.max_seconds:.0f}s "
+                  f"at '{phase}' ({elapsed:.0f}s). Re-run with fewer --eval-batches "
+                  f"or --mock. ***")
+            sys.exit(2)
 
     print("=" * 60)
-    print("L2 gate: tilt vs uniform control (tiny model)")
+    print(f"L2 gate: tilt vs uniform control (tiny model){'  [MOCK]' if args.mock else ''}")
+    print(f"budget={args.max_seconds:.0f}s  eval_batches={args.eval_batches}  device={device}")
     print("=" * 60)
 
     # ---- Phase 0: baseline model (θ₀) ----
     print("\n[0] Computing baseline regret (θ₀) on holdout …")
     set_seed(seed)
-    cfg0, model0, prior0, loss_fn0, baseline0 = _build("headline_tiny", device)
+    cfg0, model0, prior0, loss_fn0, baseline0 = _build("headline_tiny", device, args.mock)
     base_regret = _eval_regret(model0, prior0, loss_fn0, baseline0,
                                args.eval_batches, seed=seed + 100)
     median_regret = base_regret.median().item()
@@ -160,23 +180,27 @@ def main():
 
     # Also record θ₀ CRPS as the no-regression reference
     base_crps = _eval_crps(model0, prior0, loss_fn0, args.eval_batches, seed=seed + 100)
+    _check_budget("phase 0")
 
     # ---- Phase 1: train S1.A (tilted) ----
     print("\n[S1.A] Training headline_tiny (beta=1, GBDT regret reward) …")
     set_seed(seed)
-    cfg_a, model_a, prior_a, loss_fn_a, baseline_a = _build("headline_tiny", device)
+    cfg_a, model_a, prior_a, loss_fn_a, baseline_a = _build("headline_tiny", device, args.mock)
     _train_round(cfg_a, model_a, prior_a, loss_fn_a, baseline_a, seed=seed)
+    _check_budget("S1.A train")
 
     # ---- Phase 2: train S1.B (uniform) ----
     print("\n[S1.B] Training uniform_control_tiny (beta=0, no tilt) …")
     set_seed(seed)
-    cfg_b, model_b, prior_b, loss_fn_b, baseline_b = _build("uniform_control_tiny", device)
+    cfg_b, model_b, prior_b, loss_fn_b, baseline_b = _build("uniform_control_tiny", device, args.mock)
     _train_round(cfg_b, model_b, prior_b, loss_fn_b, baseline_b, seed=seed)
+    _check_budget("S1.B train")
 
     # ---- Evaluate ----
     print("\n[eval] Evaluating on synthetic holdout …")
     crps_a = _eval_crps(model_a, prior_a, loss_fn_a, args.eval_batches, seed=seed + 200)
     crps_b = _eval_crps(model_b, prior_b, loss_fn_b, args.eval_batches, seed=seed + 200)
+    _check_budget("eval")
 
     # Align mask length to eval output (eval may differ from baseline eval size)
     n = min(len(crps_a), len(tilted_mask))
