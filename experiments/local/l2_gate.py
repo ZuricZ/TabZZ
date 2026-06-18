@@ -86,23 +86,52 @@ def _build(cfg_name: str, device: str, use_mock: bool = False):
     return cfg, model, prior, loss_fn, baseline
 
 
-def _train_round(cfg, model, prior, loss_fn, baseline, seed: int):
+def _build_warmup(device: str, use_mock: bool):
+    """Build a full-rank (lora_rank=0) tiny regression model for warmup pretraining.
+
+    The headline/uniform configs use LoRA r=4 on a *random* base, which has almost
+    no skill — so θ₀'s "hard" datasets are just high-variance noise, not
+    learnable-but-failed, and the tilt has nothing useful to target. Warming a
+    full-rank model first gives θ₀ genuine skill; its base weights are then
+    transferred into the LoRA post-training runs (mirrors pretrain -> LoRA).
+
+    Returns:
+        (model, prior, loss_fn, baseline) with all params trainable.
+    """
+    from tabzz.config.base import ModelConfig, PriorConfig
+    from tabzz.adapters.tabicl_model import TabICLModel
+    from tabzz.adapters.tabicl_prior import TabICLPrior
+    from tabzz.losses.registry import make_loss
+    from tabzz.priors.baselines import make_baseline
+
+    mcfg = ModelConfig.tiny()
+    mcfg.task = "regression"
+    mcfg.lora_rank = 0  # full-rank: the model can actually learn
+    model = TabICLModel(mcfg, device=device)
+    pcfg = PriorConfig(task="regression", batch_size=2, max_seq_len=32)
+    prior = (
+        _RegressionPrior(batch_size=pcfg.batch_size, seq_len=pcfg.max_seq_len)
+        if use_mock else TabICLPrior(pcfg, device=device)
+    )
+    loss_fn = make_loss("crps", num_quantiles=mcfg.num_quantiles)
+    baseline = make_baseline("regret", loss_fn)
+    return model, prior, loss_fn, baseline
+
+
+def _train(model, prior, loss_fn, baseline, rc, lr, grad_clip, seed, label):
+    """Run RoundBasedScheme for rc.rounds, logging per-round diagnostics."""
     from tabzz.priors.tilted_prior import TiltedPrior
     from tabzz.training.scheme import RoundBasedScheme
 
-    rc = cfg.round_cfg
     tilted = TiltedPrior(prior, model, baseline, loss_fn, beta=rc.beta)
-    optimizer = torch.optim.AdamW(model.trainable_parameters(), lr=cfg.training_cfg.lr)
-    scheme = RoundBasedScheme(
-        model, tilted, loss_fn, baseline, optimizer, rc,
-        grad_clip=cfg.training_cfg.gradient_clipping,
-    )
+    optimizer = torch.optim.AdamW(model.trainable_parameters(), lr=lr)
+    scheme = RoundBasedScheme(model, tilted, loss_fn, baseline, optimizer, rc, grad_clip=grad_clip)
     g = torch.Generator().manual_seed(seed)
     for rnd in range(rc.rounds):
         m = scheme.run_round(g)
-        # ess_frac near 1.0 => weights ~uniform => tilt is NOT biting (the failure
-        # mode we keep hitting); near 1/B => fully concentrated on hard datasets.
-        log(f"    round {rnd+1}/{rc.rounds}  loss={m['loss']:.4f}  "
+        # ess_frac near 1.0 => weights ~uniform => tilt is NOT biting; near 1/B =>
+        # fully concentrated on the high-regret datasets.
+        log(f"    {label} round {rnd+1}/{rc.rounds}  loss={m['loss']:.4f}  "
             f"excess={m['mean_excess']:.4f}  beta={m['beta']:.2f}  "
             f"ess_frac={m.get('ess_frac', float('nan')):.3f}")
 
@@ -162,6 +191,12 @@ def main():
     parser.add_argument("--ess-target", type=float, default=0.5,
                         help="Target ESS fraction for S1.A; beta auto-scales to hit "
                              "it (so the tilt concentrates regardless of excess scale).")
+    parser.add_argument("--warmup-rounds", type=int, default=8,
+                        help="Full-rank uniform pretraining rounds to give θ₀ real "
+                             "skill (so its regret reflects learnable-but-failed "
+                             "datasets, not just noise). 0 disables (untrained θ₀).")
+    parser.add_argument("--post-rounds", type=int, default=4,
+                        help="LoRA post-training rounds for S1.A / S1.B.")
     args = parser.parse_args()
 
     # Line-buffer stdout so progress is visible mid-run (a buffered hang shows
@@ -189,43 +224,64 @@ def main():
     print(f"budget={args.max_seconds:.0f}s  eval_batches={args.eval_batches}  device={device}")
     print("=" * 60)
 
-    # ---- Phase 0: baseline model (θ₀) ----
-    print("\n[0] Computing baseline regret (θ₀) on holdout …")
+    import copy
+    from tabzz.config.base import RoundConfig
+
+    # ---- Warmup: full-rank uniform pretraining → θ₀ with real skill ----
+    print(f"\n[warmup] Full-rank uniform pretraining θ₀ ({args.warmup_rounds} rounds) …")
     set_seed(seed)
-    cfg0, model0, prior0, loss_fn0, baseline0 = _build("headline_tiny", device, args.mock)
+    model0, prior0, loss_fn0, baseline0 = _build_warmup(device, args.mock)
+    if args.warmup_rounds > 0:
+        warm_rc = RoundConfig(rounds=args.warmup_rounds, steps_per_round=10, beta=0.0)
+        _train(model0, prior0, loss_fn0, baseline0, warm_rc, lr=1e-3,
+               grad_clip=1.0, seed=seed, label="warmup")
+    theta0_state = copy.deepcopy(model0.module.state_dict())  # base weights to transfer
+    _check_budget("warmup")
+
+    # ---- Phase 0: θ₀ regret + CRPS on holdout → tilted-region mask ----
+    print("\n[0] Computing θ₀ regret on holdout …")
     base_regret = _eval_regret(model0, prior0, loss_fn0, baseline0,
                                args.eval_batches, seed=seed + 100)
     median_regret = base_regret.median().item()
     tilted_mask = base_regret > median_regret   # high-regret = tilted region
-    # The spread is the diagnostic: std≈0 means uniform regret => the tilt has
-    # nothing to concentrate on and S1.A will match S1.B regardless of beta.
+    # std≈0 means uniform regret => the tilt has nothing to concentrate on.
     log(f"    regret dist: min={base_regret.min():.3f} med={median_regret:.3f} "
         f"mean={base_regret.mean():.3f} max={base_regret.max():.3f} "
         f"std={base_regret.std():.3f}")
     log(f"    median regret={median_regret:.4f}  "
         f"tilted={tilted_mask.sum().item()}  bulk={(~tilted_mask).sum().item()}")
-
-    # Also record θ₀ CRPS as the no-regression reference
     base_crps = _eval_crps(model0, prior0, loss_fn0, args.eval_batches, seed=seed + 100)
     _check_budget("phase 0")
 
-    # ---- Phase 1: train S1.A (tilted) ----
-    print("\n[S1.A] Training headline_tiny (ESS-targeted tilt, GBDT regret reward) …")
-    set_seed(seed)
-    cfg_a, model_a, prior_a, loss_fn_a, baseline_a = _build("headline_tiny", device, args.mock)
-    # ESS-targeting: at small excess, fixed beta=1 leaves weights ~uniform
-    # (ess_frac~1). Solve beta each round to hit --ess-target so the tilt actually
-    # concentrates on the high-regret datasets.
-    cfg_a.round_cfg.beta_mode = "ess"
-    cfg_a.round_cfg.ess_target_frac = args.ess_target
-    _train_round(cfg_a, model_a, prior_a, loss_fn_a, baseline_a, seed=seed)
+    def _post_train(ess_targeted: bool, label: str):
+        """Full-rank post-training from the warmed θ₀ (keys match → clean transfer).
+
+        S1.A (ess_targeted) concentrates the tilt via ESS-targeting; S1.B is the
+        uniform control (beta=0). Matched rounds/steps. Full-rank keeps the θ₀
+        transfer exact — LoRA vs full is orthogonal to the tilt mechanism this
+        gate tests.
+        """
+        set_seed(seed)
+        model, prior, loss_fn, baseline = _build_warmup(device, args.mock)
+        model.module.load_state_dict(theta0_state, strict=True)
+        rc = RoundConfig(
+            rounds=args.post_rounds, steps_per_round=10,
+            beta=(1.0 if ess_targeted else 0.0),
+            beta_mode=("ess" if ess_targeted else "fixed"),
+            ess_target_frac=args.ess_target,
+        )
+        _train(model, prior, loss_fn, baseline, rc, lr=1e-3, grad_clip=1.0,
+               seed=seed, label=label)
+        return model, prior, loss_fn
+
+    # ---- Phase 1: S1.A — ESS-targeted tilt from θ₀ ----
+    print("\n[S1.A] Post-training from θ₀ (ESS-targeted tilt, GBDT regret) …")
+    model_a, prior_a, loss_fn_a = _post_train(True, "S1.A")
     _check_budget("S1.A train")
 
-    # ---- Phase 2: train S1.B (uniform) ----
-    print("\n[S1.B] Training uniform_control_tiny (beta=0, no tilt) …")
-    set_seed(seed)
-    cfg_b, model_b, prior_b, loss_fn_b, baseline_b = _build("uniform_control_tiny", device, args.mock)
-    _train_round(cfg_b, model_b, prior_b, loss_fn_b, baseline_b, seed=seed)
+    # ---- Phase 2: S1.B — uniform control from θ₀ ----
+    print("\n[S1.B] Post-training from θ₀ (beta=0, no tilt) …")
+    model_b, prior_b, loss_fn_b = _post_train(False, "S1.B")
     _check_budget("S1.B train")
 
     # ---- Evaluate ----
