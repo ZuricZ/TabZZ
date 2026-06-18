@@ -29,16 +29,47 @@ from tabzz.utils.seed import set_seed
 # Build components from config name
 # ---------------------------------------------------------------------------
 
+class _RegressionPrior:
+    """Fast regression prior for local gates — avoids TabICLPrior's TreeSCM cost.
+
+    TabICLPrior uses mix_scm (30% TreeSCM) which fits sklearn tree ensembles
+    per dataset. On Windows with nested joblib.Parallel(n_jobs=-1) this takes
+    30+ minutes per dataset. This mock generates random float targets and is
+    sufficient for mechanism validation (tilt vs uniform) locally.
+    """
+
+    def __init__(self, batch_size: int = 4, max_features: int = 5, seq_len: int = 32):
+        self.batch_size = batch_size
+        self._H = max_features
+        self._T = seq_len
+
+    def sample(self, batch_size: int, *, generator: torch.Generator):
+        from tabzz.interfaces.dataset import SyntheticBatch
+        B, T, H = batch_size, self._T, self._H
+        N = T // 2
+        return SyntheticBatch(
+            X=torch.rand(B, T, H, generator=generator),
+            y=torch.rand(B, T, generator=generator),
+            d=torch.full((B,), H, dtype=torch.long),
+            seq_lens=torch.full((B,), T, dtype=torch.long),
+            train_sizes=torch.full((B,), N, dtype=torch.long),
+            task="regression",
+        )
+
+
 def _build(cfg_name: str, device: str):
     from experiments.paper1.configs import CONFIGS
     from tabzz.adapters.tabicl_model import TabICLModel
-    from tabzz.adapters.tabicl_prior import TabICLPrior
     from tabzz.losses.registry import make_loss
     from tabzz.priors.baselines import make_baseline
 
     cfg = CONFIGS[cfg_name]
     model = TabICLModel(cfg.model_cfg, device=device)
-    prior = TabICLPrior(cfg.prior_cfg, device=device)
+    prior = _RegressionPrior(
+        batch_size=cfg.prior_cfg.batch_size,
+        max_features=cfg.model_cfg.max_features if hasattr(cfg.model_cfg, "max_features") else 5,
+        seq_len=cfg.prior_cfg.max_seq_len,
+    )
     loss_fn = make_loss(cfg.loss, num_quantiles=cfg.model_cfg.num_quantiles)
     baseline = make_baseline(cfg.reward, loss_fn)
     return cfg, model, prior, loss_fn, baseline
@@ -68,9 +99,7 @@ def _train_round(cfg, model, prior, loss_fn, baseline, seed: int):
 
 def _eval_crps(model, prior, loss_fn, n_batches: int, seed: int) -> torch.Tensor:
     """Return per-dataset CRPS on n_batches × batch_size synthetic datasets."""
-    from tabzz.adapters.tabicl_prior import TabICLPrior
-
-    batch_size = prior._dataset.batch_size if hasattr(prior, "_dataset") else 4
+    batch_size = prior.batch_size
     g = torch.Generator().manual_seed(seed)
     all_losses = []
     model.eval()
@@ -85,7 +114,7 @@ def _eval_crps(model, prior, loss_fn, n_batches: int, seed: int) -> torch.Tensor
 
 def _eval_regret(model, prior, loss_fn, baseline, n_batches: int, seed: int) -> torch.Tensor:
     """Return per-dataset regret on n_batches × B datasets."""
-    batch_size = prior._dataset.batch_size if hasattr(prior, "_dataset") else 4
+    batch_size = prior.batch_size
     g = torch.Generator().manual_seed(seed)
     all_regret = []
     model.eval()
