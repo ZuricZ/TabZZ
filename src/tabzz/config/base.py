@@ -47,6 +47,7 @@ class ModelConfig:
 class PriorConfig:
     """Prior (dataset generator) hyperparameters."""
 
+    task: str = "classification"   # "classification" | "regression"
     prior_type: str = "mix_scm"
     batch_size: int = 16
     batch_size_per_gp: int = 4

@@ -20,3 +20,8 @@ def test_tilt_config_defaults():
     assert cfg.baseline == "surrogate"
     assert cfg.phi_steps_per_theta_step == 1
     assert cfg.kl_budget is None
+
+
+def test_prior_config_task_default_and_override():
+    assert PriorConfig().task == "classification"
+    assert PriorConfig(task="regression").task == "regression"
