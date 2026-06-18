@@ -159,6 +159,9 @@ def main():
                              "check only; tilt vs uniform is vacuous).")
     parser.add_argument("--max-seconds", type=float, default=600.0,
                         help="Hard wall-clock budget; abort gracefully if exceeded.")
+    parser.add_argument("--ess-target", type=float, default=0.5,
+                        help="Target ESS fraction for S1.A; beta auto-scales to hit "
+                             "it (so the tilt concentrates regardless of excess scale).")
     args = parser.parse_args()
 
     # Line-buffer stdout so progress is visible mid-run (a buffered hang shows
@@ -207,9 +210,14 @@ def main():
     _check_budget("phase 0")
 
     # ---- Phase 1: train S1.A (tilted) ----
-    print("\n[S1.A] Training headline_tiny (beta=1, GBDT regret reward) …")
+    print("\n[S1.A] Training headline_tiny (ESS-targeted tilt, GBDT regret reward) …")
     set_seed(seed)
     cfg_a, model_a, prior_a, loss_fn_a, baseline_a = _build("headline_tiny", device, args.mock)
+    # ESS-targeting: at small excess, fixed beta=1 leaves weights ~uniform
+    # (ess_frac~1). Solve beta each round to hit --ess-target so the tilt actually
+    # concentrates on the high-regret datasets.
+    cfg_a.round_cfg.beta_mode = "ess"
+    cfg_a.round_cfg.ess_target_frac = args.ess_target
     _train_round(cfg_a, model_a, prior_a, loss_fn_a, baseline_a, seed=seed)
     _check_budget("S1.A train")
 
@@ -221,9 +229,12 @@ def main():
     _check_budget("S1.B train")
 
     # ---- Evaluate ----
-    print("\n[eval] Evaluating on synthetic holdout …")
-    crps_a = _eval_crps(model_a, prior_a, loss_fn_a, args.eval_batches, seed=seed + 200)
-    crps_b = _eval_crps(model_b, prior_b, loss_fn_b, args.eval_batches, seed=seed + 200)
+    # Use the SAME holdout seed as the regret mask (seed+100) so the tilted-region
+    # mask refers to the same datasets being scored — otherwise crit 1 compares on
+    # a mismatched subset.
+    print("\n[eval] Evaluating on synthetic holdout (mask-aligned seed) …")
+    crps_a = _eval_crps(model_a, prior_a, loss_fn_a, args.eval_batches, seed=seed + 100)
+    crps_b = _eval_crps(model_b, prior_b, loss_fn_b, args.eval_batches, seed=seed + 100)
     _check_budget("eval")
 
     # Align mask length to eval output (eval may differ from baseline eval size)
