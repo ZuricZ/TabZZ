@@ -86,7 +86,7 @@ def _build(cfg_name: str, device: str, use_mock: bool = False):
     return cfg, model, prior, loss_fn, baseline
 
 
-def _build_warmup(device: str, use_mock: bool):
+def _build_warmup(device: str, use_mock: bool, seq_len: int = 32):
     """Build a full-rank (lora_rank=0) tiny regression model for warmup pretraining.
 
     The headline/uniform configs use LoRA r=4 on a *random* base, which has almost
@@ -94,6 +94,10 @@ def _build_warmup(device: str, use_mock: bool):
     learnable-but-failed, and the tilt has nothing useful to target. Warming a
     full-rank model first gives θ₀ genuine skill; its base weights are then
     transferred into the LoRA post-training runs (mirrors pretrain -> LoRA).
+
+    seq_len sets the synthetic dataset size. Small datasets (≤~128 rows) are the
+    regime where in-context models beat GBDTs (TabPFN thesis), so regret is ~0;
+    the graded tilted region (GBDT competitive/winning) needs seq_len ≳ 256.
 
     Returns:
         (model, prior, loss_fn, baseline) with all params trainable.
@@ -108,9 +112,9 @@ def _build_warmup(device: str, use_mock: bool):
     mcfg.task = "regression"
     mcfg.lora_rank = 0  # full-rank: the model can actually learn
     model = TabICLModel(mcfg, device=device)
-    pcfg = PriorConfig(task="regression", batch_size=2, max_seq_len=32)
+    pcfg = PriorConfig(task="regression", batch_size=2, max_seq_len=seq_len)
     prior = (
-        _RegressionPrior(batch_size=pcfg.batch_size, seq_len=pcfg.max_seq_len)
+        _RegressionPrior(batch_size=pcfg.batch_size, seq_len=seq_len)
         if use_mock else TabICLPrior(pcfg, device=device)
     )
     loss_fn = make_loss("crps", num_quantiles=mcfg.num_quantiles)
@@ -197,6 +201,10 @@ def main():
                              "datasets, not just noise). 0 disables (untrained θ₀).")
     parser.add_argument("--post-rounds", type=int, default=4,
                         help="LoRA post-training rounds for S1.A / S1.B.")
+    parser.add_argument("--seq-len", type=int, default=256,
+                        help="Synthetic dataset size. Regret is graded (GBDT "
+                             "competitive) only at larger sizes; ≤128 is the "
+                             "regime where in-context models beat GBDTs (~0 regret).")
     args = parser.parse_args()
 
     # Line-buffer stdout so progress is visible mid-run (a buffered hang shows
@@ -228,9 +236,10 @@ def main():
     from tabzz.config.base import RoundConfig
 
     # ---- Warmup: full-rank uniform pretraining → θ₀ with real skill ----
-    print(f"\n[warmup] Full-rank uniform pretraining θ₀ ({args.warmup_rounds} rounds) …")
+    print(f"\n[warmup] Full-rank uniform pretraining θ₀ "
+          f"({args.warmup_rounds} rounds, seq_len={args.seq_len}) …")
     set_seed(seed)
-    model0, prior0, loss_fn0, baseline0 = _build_warmup(device, args.mock)
+    model0, prior0, loss_fn0, baseline0 = _build_warmup(device, args.mock, args.seq_len)
     if args.warmup_rounds > 0:
         warm_rc = RoundConfig(rounds=args.warmup_rounds, steps_per_round=10, beta=0.0)
         _train(model0, prior0, loss_fn0, baseline0, warm_rc, lr=1e-3,
@@ -262,7 +271,7 @@ def main():
         gate tests.
         """
         set_seed(seed)
-        model, prior, loss_fn, baseline = _build_warmup(device, args.mock)
+        model, prior, loss_fn, baseline = _build_warmup(device, args.mock, args.seq_len)
         model.module.load_state_dict(theta0_state, strict=True)
         rc = RoundConfig(
             rounds=args.post_rounds, steps_per_round=10,
