@@ -53,7 +53,7 @@ class TabICLModel(Model):
             ff_factor=cfg.ff_factor,
             norm_first=cfg.norm_first,
         ).to(self.device)
-        if is_regression:
+        if is_regression and getattr(cfg, "monotone_head", True):
             install_monotone_head(self.module)
         if cfg.lora_rank > 0:
             from tabzz.adapters.lora import apply_lora
