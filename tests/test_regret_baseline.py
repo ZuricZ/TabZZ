@@ -57,12 +57,16 @@ def test_regret_baseline_lower_than_random_model():
     assert ref_score < rand_score
 
 
-def test_regret_baseline_min_train_fallback():
-    """Datasets with fewer than min_train_rows get oracle floor (0.0)."""
+def test_regret_baseline_min_train_uses_trivial_floor():
+    """Too-few-train datasets fall back to a feature-agnostic Gaussian floor
+    (positive, finite) — NOT 0.0, which would claim a perfect reference and bias
+    the tilt toward under-identified datasets."""
     rb = RegretBaseline(CRPSLoss(num_quantiles=99), num_quantiles=99, min_train_rows=100)
-    batch = _reg_batch(train_n=10)  # 10 < 100
+    batch = _reg_batch(train_n=10)  # 10 < 100 -> trivial floor
     out = rb(batch)
-    assert (out == 0.0).all()
+    assert out.shape == (3,)
+    assert torch.isfinite(out).all()
+    assert (out > 0).all()
 
 
 def test_regret_baseline_default_backend_is_catboost_when_available():

@@ -282,6 +282,19 @@ class RegretBaseline(Baseline):
         sigma = max(float((y_tr - gbdt.predict(X_tr)).std()), 1e-6)
         return mu[:, None] + sigma * scipy_norm.ppf(self._tau)[None, :]
 
+    def _trivial_quantiles(self, y_tr, n_test):
+        """Feature-agnostic Gaussian reference N(mean(y_tr), std(y_tr)).
+
+        Used when the train split is too small to fit the GBDT — a legitimate
+        weak floor. (Returning 0.0 instead would claim a perfect reference, so
+        every under-determined dataset would look maximally hard and the tilt
+        would collapse onto noise — the failure mode in paper Remark 2.)
+        """
+        mu = float(np.mean(y_tr)) if len(y_tr) else 0.0
+        sd = max(float(np.std(y_tr)) if len(y_tr) > 1 else 1.0, 1e-6)
+        q_row = mu + sd * scipy_norm.ppf(self._tau)        # (m,)
+        return np.tile(q_row, (n_test, 1))                 # (n_test, m)
+
     def __call__(self, batch: SyntheticBatch) -> Tensor:
         """Fit a GBDT per dataset, predict quantiles, score with CRPS.
 
@@ -301,17 +314,18 @@ class RegretBaseline(Baseline):
         scores = []
 
         for i in range(B):
-            if train_size < self.min_train_rows:
-                scores.append(0.0)
-                continue
-
             X_np = batch.X[i].detach().cpu().numpy()
             y_np = batch.y[i].detach().cpu().numpy()
-
-            q = self._predict_quantiles(
-                X_np[:train_size], y_np[:train_size], X_np[train_size:]
-            )                                                              # (test_size, m)
             y_te = y_np[train_size:]
+
+            if train_size < self.min_train_rows:
+                # Too few train rows to fit the GBDT — use the feature-agnostic
+                # Gaussian floor as the reference (never 0.0).
+                q = self._trivial_quantiles(y_np[:train_size], len(y_te))
+            else:
+                q = self._predict_quantiles(
+                    X_np[:train_size], y_np[:train_size], X_np[train_size:]
+                )                                                          # (test_size, m)
             crps_per_row = crps_scorer(q, y_te, self._tau)                 # (test_size,)
             scores.append(float(crps_per_row.mean()))
 
