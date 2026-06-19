@@ -308,14 +308,18 @@ class RoundBasedScheme:
         ess = float(1.0 / (weights ** 2).sum().item())
         ess_frac = ess / batch_size
 
-        # Step 2: steps_per_round IS-weighted theta updates.
+        # Step 2: steps_per_round IS-weighted theta updates on the SAME cached
+        # batch. The weights index this batch's datasets; resampling fresh batches
+        # here would apply each frozen weight to an unrelated dataset (the slots
+        # don't correspond), which is incoherent. Frozen regret = compute the
+        # weights once, then take steps_per_round steps on that batch. Data
+        # diversity comes across rounds (a fresh batch each round).
         self.model.train()
         step_losses = []
         for _ in range(self.round_cfg.steps_per_round):
-            step_batch = base.sample(batch_size, generator=generator)
             self.optimizer.zero_grad(set_to_none=True)
-            step_logits = self.model.forward_train(step_batch)
-            step_per_loss = self.loss_fn(step_logits, step_batch)
+            step_logits = self.model.forward_train(raw_batch)
+            step_per_loss = self.loss_fn(step_logits, raw_batch)
             loss = reweight_loss(step_per_loss, weights)
             # Distillation anchor (stub — gamma=0 disables).
             if self.round_cfg.gamma > 0.0:

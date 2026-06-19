@@ -60,6 +60,28 @@ def test_round_scheme_ess_mode():
     assert metrics["ess_frac"] > 0 and metrics["ess_frac"] <= 1.0
 
 
+def test_round_scheme_samples_once_per_round():
+    """Frozen regret: the batch is sampled once and reused across the round's
+    steps. Resampling each step would apply the frozen per-dataset weights to
+    unrelated fresh datasets (slots don't correspond)."""
+    scheme = _make_round_scheme(
+        RoundConfig(rounds=1, steps_per_round=5, beta=0.0, gamma=0.0)
+    )
+    base = scheme.tilted_prior.base
+    calls = {"n": 0}
+    orig = base.sample
+
+    def counting_sample(*a, **k):
+        calls["n"] += 1
+        return orig(*a, **k)
+
+    base.sample = counting_sample
+    g = torch.Generator()
+    g.manual_seed(0)
+    scheme.run_round(g)
+    assert calls["n"] == 1, f"expected 1 sample/round (frozen batch), got {calls['n']}"
+
+
 def test_round_scheme_beta_zero_uniform_weights():
     """beta=0 gives uniform SNIS weights => ess_frac == 1.0."""
     set_seed(0)
