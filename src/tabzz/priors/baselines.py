@@ -195,23 +195,30 @@ class RegretBaseline(Baseline):
     requires_proper_loss = True: ℓ_θ − ℓ★ is only a valid regret when ℓ is
     the same proper scoring rule used to score the GBDT reference.
 
-    Fits a GBDT per dataset, builds a Gaussian predictive distribution, scores it
-    with the provided ScoringRule (typically CRPSLoss), and returns ℓ★ — the
-    reference loss for regret g = ℓ_θ − ℓ★. A weak reference understates regret,
-    so the default backend is CatBoost (strong out-of-the-box, no hyperopt) with
-    ``RMSEWithUncertainty``, which yields a per-point (heteroscedastic) σ. The
-    fallback is HistGradientBoostingRegressor with a global train-residual σ.
+    Fits a GBDT per dataset, builds a predictive distribution, scores it with the
+    provided ScoringRule (typically CRPSLoss), and returns ℓ★ — the reference
+    loss for regret g = ℓ_θ − ℓ★. A weak reference understates regret, so the
+    default backend is CatBoost (strong out-of-the-box, no hyperopt) trained with
+    a ``MultiQuantile`` loss: it predicts the quantiles directly (no Gaussian
+    assumption — apples-to-apples with the model's non-crossing quantile head).
+    The HistGBR fallback is a point predictor, so it keeps a Gaussian calibrated
+    from a global train-residual σ.
 
     Args:
         scoring_rule: A ScoringRule instance. Must support numpy scoring via
             crps_scorer for CPU-only evaluation.
-        num_quantiles: Number of quantile levels at which to evaluate. Should
-            match the head's num_quantiles.
+        num_quantiles: Number of quantile levels at which to score (matches the
+            head's num_quantiles); the reference quantiles are interpolated onto
+            this grid.
         min_train_rows: Minimum training rows required; datasets with fewer are
             given a fallback score of 0.0 (oracle floor).
         backend: "auto" (CatBoost if installed, else HistGBR), "catboost", or
             "histgbr".
         iterations: Boosting iterations for the CatBoost backend.
+        num_ref_quantiles: Number of MultiQuantile anchor levels the CatBoost
+            reference fits (interpolated up to num_quantiles for scoring). Coarse
+            is fine — CRPS is smooth in τ — and avoids fitting 999 quantile heads
+            per tiny dataset.
 
     Raises:
         ValueError: If backend="catboost" but CatBoost is not installed.
@@ -226,53 +233,61 @@ class RegretBaseline(Baseline):
         min_train_rows: int = 8,
         backend: str = "auto",
         iterations: int = 200,
+        num_ref_quantiles: int = 49,
     ) -> None:
         self.scoring_rule = scoring_rule
         self.num_quantiles = num_quantiles
         self.min_train_rows = min_train_rows
         self.iterations = iterations
+        self.num_ref_quantiles = num_ref_quantiles
         if backend == "auto":
             backend = "catboost" if _HAS_CATBOOST else "histgbr"
         if backend == "catboost" and not _HAS_CATBOOST:
             raise ValueError("backend='catboost' but catboost is not installed")
         self.backend = backend
         self._tau = np.linspace(0.0, 1.0, num_quantiles + 2)[1:-1]  # (m,)
+        # MultiQuantile anchor levels (interior; tails are interpolation-clamped).
+        self._ref_alphas = np.linspace(0.0, 1.0, num_ref_quantiles + 2)[1:-1]
 
-    def _fit_predict(self, X_tr, y_tr, X_te):
-        """Fit the GBDT and return (mu, sigma) on the test split.
+    def _predict_quantiles(self, X_tr, y_tr, X_te):
+        """Fit the GBDT and return predicted test quantiles at self._tau.
 
         Returns:
-            mu: (test_size,) predicted mean.
-            sigma: (test_size,) predictive std — per-point for CatBoost
-                (RMSEWithUncertainty), a broadcast global scalar for HistGBR.
+            q: (test_size, num_quantiles) non-decreasing quantile predictions.
         """
         if self.backend == "catboost":
+            alpha_str = ",".join(f"{a:.5f}" for a in self._ref_alphas)
             model = CatBoostRegressor(
                 iterations=self.iterations,
-                loss_function="RMSEWithUncertainty",
+                loss_function=f"MultiQuantile:alpha={alpha_str}",
                 random_seed=0,
                 verbose=False,
                 allow_writing_files=False,
                 thread_count=1,
             )
             model.fit(X_tr, y_tr)
-            pred = np.asarray(model.predict(X_te))     # (test_size, 2): [mean, var]
-            mu = pred[:, 0]
-            sigma = np.sqrt(np.clip(pred[:, 1], 1e-12, None))
-            return mu, np.maximum(sigma, 1e-6)
+            qa = np.atleast_2d(np.asarray(model.predict(X_te)))   # (test_size, K)
+            qa = np.sort(qa, axis=1)                              # enforce non-crossing
+            # Interpolate each row from K anchors up to the full τ grid. np.interp
+            # clamps the extreme <α_min / >α_max tails flat — deliberate: extreme
+            # quantiles are unidentifiable on tiny data, and this is assumption-free.
+            q = np.stack([np.interp(self._tau, self._ref_alphas, qa[r])
+                          for r in range(qa.shape[0])], axis=0)
+            return q
 
+        # HistGBR fallback: point predictor -> Gaussian from global residual σ.
         gbdt = HistGradientBoostingRegressor(loss="squared_error")
         gbdt.fit(X_tr, y_tr)
         mu = gbdt.predict(X_te)
         sigma = max(float((y_tr - gbdt.predict(X_tr)).std()), 1e-6)
-        return mu, np.full_like(mu, sigma)
+        return mu[:, None] + sigma * scipy_norm.ppf(self._tau)[None, :]
 
     def __call__(self, batch: SyntheticBatch) -> Tensor:
-        """Fit a GBDT per dataset, calibrate Gaussian quantiles, score with CRPS.
+        """Fit a GBDT per dataset, predict quantiles, score with CRPS.
 
-        For each dataset: fits the GBDT on the train split, predicts (μ, σ) on the
-        test split, constructs Gaussian quantiles q_i = μ̂ + σ · Φ⁻¹(τ_i), and
-        scores them with crps_scorer. Uses train_sizes.min() to split
+        For each dataset: fits the GBDT on the train split, predicts test-split
+        quantiles (MultiQuantile for CatBoost; Gaussian for the HistGBR fallback),
+        and scores them with crps_scorer. Uses train_sizes.min() to split
         (CLAUDE.md invariant).
 
         Args:
@@ -293,13 +308,10 @@ class RegretBaseline(Baseline):
             X_np = batch.X[i].detach().cpu().numpy()
             y_np = batch.y[i].detach().cpu().numpy()
 
-            mu, sigma = self._fit_predict(
+            q = self._predict_quantiles(
                 X_np[:train_size], y_np[:train_size], X_np[train_size:]
-            )
+            )                                                              # (test_size, m)
             y_te = y_np[train_size:]
-
-            # Gaussian quantiles: q_i = μ̂ + σ_i · Φ⁻¹(τ_i)
-            q = mu[:, None] + sigma[:, None] * scipy_norm.ppf(self._tau)[None, :]
             crps_per_row = crps_scorer(q, y_te, self._tau)                 # (test_size,)
             scores.append(float(crps_per_row.mean()))
 
