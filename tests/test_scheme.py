@@ -261,6 +261,40 @@ def test_scheme_reparam_pathwise_reaches_init_std_phi():
     assert captured[-1].abs().item() > 0.0, "pathwise gradient to init_std is zero"
 
 
+def test_scheme_reference_refresh_amortizes_sampling():
+    """reference_refresh_every=N recomputes the (expensive) reference once per N
+    steps; theta still updates every step."""
+    model = TabICLModel(ModelConfig.tiny(), device="cpu")
+    prior = LearnableHPPrior(
+        cfg=LearnableHPConfig(),
+        prior_cfg=PriorConfig(batch_size=2, max_features=5, max_seq_len=16),
+        device="cpu",
+    )
+    tilted = TiltedPrior(prior, model, ProgressBaseline(), NLLLoss(), beta=1.0)
+    scheme = AlternatingScheme(
+        model=model,
+        tilted_prior=tilted,
+        loss_fn=NLLLoss(),
+        optimizer=torch.optim.SGD(model.trainable_parameters(), lr=1e-4),
+        tilt_cfg=TiltConfig(phi_steps_per_theta_step=1, reference_refresh_every=3),
+        phi_optimizer=torch.optim.SGD(prior.parameters(), lr=1e-3),
+    )
+    base = scheme.tilted_prior.base
+    calls = {"n": 0}
+    orig = base.sample
+
+    def counting(*a, **k):
+        calls["n"] += 1
+        return orig(*a, **k)
+
+    base.sample = counting
+    g = torch.Generator().manual_seed(0)
+    for _ in range(3):
+        m = scheme.step(g)
+        assert torch.isfinite(torch.tensor(m["loss"]))  # theta steps every step
+    assert calls["n"] == 1, f"expected 1 sample over 3 steps, got {calls['n']}"
+
+
 def test_scheme_nll_via_registry_matches_direct():
     """make_loss('nll') in AlternatingScheme reproduces the same loss as NLLLoss()."""
     from tabzz.losses.registry import make_loss

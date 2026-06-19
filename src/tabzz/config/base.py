@@ -85,6 +85,10 @@ class TiltConfig:
     beta_mode: str = "fixed"        # "fixed" | "ess" — how beta is determined each step
     ess_target_frac: float = 0.5    # target ESS / B when beta_mode == "ess"
     stop_grad: bool = True          # if False, phi sees fresh theta gradient during phi step
+    reference_refresh_every: int = 1  # resample batch + recompute the (expensive)
+    # reference/weights every N steps; reuse the cached weighted batch in between.
+    # 1 = recompute every step. Ignored (forced to 1) when the prior is in reparam
+    # mode, since the pathwise graph cannot be reused across steps.
 
 
 @dataclass

@@ -53,6 +53,7 @@ class AlternatingScheme:
         self.phi_optimizer = phi_optimizer
         self.guard_cfg = guard_cfg
         self._step_count = 0
+        self._cached_weighted = None  # reused across reference_refresh_every steps
 
     def step(self, generator: torch.Generator) -> dict:
         """One alternating step: sample -> IS-weighted theta update -> optional phi update.
@@ -81,7 +82,16 @@ class AlternatingScheme:
 
         effective_beta = self.tilted_prior.beta
 
-        weighted = self.tilted_prior.sample(batch_size, generator=generator)
+        # Amortize the (expensive) reference: recompute the weighted batch every
+        # reference_refresh_every steps and reuse the cached one in between.
+        # Forced to refresh every step under reparam — the pathwise graph through
+        # batch.X is consumed by the first backward and cannot be reused.
+        is_reparam = getattr(base, "reparam", False)
+        refresh = 1 if is_reparam else max(1, self.tilt_cfg.reference_refresh_every)
+        refreshed = self._cached_weighted is None or self._step_count % refresh == 0
+        if refreshed:
+            self._cached_weighted = self.tilted_prior.sample(batch_size, generator=generator)
+        weighted = self._cached_weighted
         batch = weighted.batch
         weights = weighted.weights   # (B,), no grad
         excess = weighted.excess     # (B,), no grad
@@ -123,6 +133,12 @@ class AlternatingScheme:
         kl_phi_val = 0.0
         mean_entropy_val = 0.0
         for _ in range(self.tilt_cfg.phi_steps_per_theta_step):
+            # phi updates only on refresh steps: between refreshes the cached
+            # log_probs are stale (phi has moved) and their graph is already
+            # consumed, so a backward would fail. With reference_refresh_every>1,
+            # phi therefore runs on a slower timescale than theta.
+            if not refreshed:
+                break
             try:
                 from tabzz.priors.shaping import reinforce_grad
 
