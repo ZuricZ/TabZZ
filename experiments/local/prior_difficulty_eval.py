@@ -23,13 +23,15 @@ from tabzz.losses.crps import CRPSLoss
 from tabzz.priors.baselines import RegretBaseline
 from tabzz.utils.seed import set_seed
 
-# (label, prior_type, seq_len, num_features)
+# (label, prior_type, seq_len, num_features). Tree + increasing size is the
+# GBDT-favourable progression; f30 high-dim is far slower (CatBoost MultiQuantile
+# on wide data) so it is left out of the default proper run.
 CONFIGS = [
-    ("mlp   256  f8",  "mlp_scm",  256, 8),
-    ("tree  256  f8",  "tree_scm", 256, 8),
-    ("tree 1024  f8",  "tree_scm", 1024, 8),
-    ("tree 1024 f30",  "tree_scm", 1024, 30),
-    ("mix  1024 f30",  "mix_scm",  1024, 30),
+    ("mlp   256 f8",  "mlp_scm",  256, 8),
+    ("tree  256 f8",  "tree_scm", 256, 8),
+    ("tree  512 f8",  "tree_scm", 512, 8),
+    ("tree 1024 f8",  "tree_scm", 1024, 8),
+    ("tree 2048 f8",  "tree_scm", 2048, 8),
 ]
 _MIX = {"mlp_scm": (1.0, 0.0), "tree_scm": (0.0, 1.0), "mix_scm": (0.7, 0.3)}
 
