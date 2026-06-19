@@ -13,6 +13,12 @@ from tabzz.interfaces.dataset import SyntheticBatch
 from tabzz.interfaces.scoring import ScoringRule
 from tabzz.losses.crps import crps_scorer
 
+try:
+    from catboost import CatBoostRegressor
+    _HAS_CATBOOST = True
+except ImportError:  # pragma: no cover - exercised only where catboost is absent
+    _HAS_CATBOOST = False
+
 
 class Baseline(ABC):
     """Estimates the attainable loss floor ℓ★(D) per dataset.
@@ -189,10 +195,12 @@ class RegretBaseline(Baseline):
     requires_proper_loss = True: ℓ_θ − ℓ★ is only a valid regret when ℓ is
     the same proper scoring rule used to score the GBDT reference.
 
-    Fits HistGradientBoostingRegressor per dataset in the batch, calibrates a
-    Gaussian predictive distribution from train residuals, and scores it with
-    the provided ScoringRule (typically CRPSLoss). The result is the reference
-    loss ℓ★ used to compute regret g = ℓ_θ − ℓ★.
+    Fits a GBDT per dataset, builds a Gaussian predictive distribution, scores it
+    with the provided ScoringRule (typically CRPSLoss), and returns ℓ★ — the
+    reference loss for regret g = ℓ_θ − ℓ★. A weak reference understates regret,
+    so the default backend is CatBoost (strong out-of-the-box, no hyperopt) with
+    ``RMSEWithUncertainty``, which yields a per-point (heteroscedastic) σ. The
+    fallback is HistGradientBoostingRegressor with a global train-residual σ.
 
     Args:
         scoring_rule: A ScoringRule instance. Must support numpy scoring via
@@ -201,6 +209,12 @@ class RegretBaseline(Baseline):
             match the head's num_quantiles.
         min_train_rows: Minimum training rows required; datasets with fewer are
             given a fallback score of 0.0 (oracle floor).
+        backend: "auto" (CatBoost if installed, else HistGBR), "catboost", or
+            "histgbr".
+        iterations: Boosting iterations for the CatBoost backend.
+
+    Raises:
+        ValueError: If backend="catboost" but CatBoost is not installed.
     """
 
     requires_proper_loss: bool = True
@@ -210,19 +224,56 @@ class RegretBaseline(Baseline):
         scoring_rule: ScoringRule,
         num_quantiles: int = 999,
         min_train_rows: int = 8,
+        backend: str = "auto",
+        iterations: int = 200,
     ) -> None:
         self.scoring_rule = scoring_rule
         self.num_quantiles = num_quantiles
         self.min_train_rows = min_train_rows
+        self.iterations = iterations
+        if backend == "auto":
+            backend = "catboost" if _HAS_CATBOOST else "histgbr"
+        if backend == "catboost" and not _HAS_CATBOOST:
+            raise ValueError("backend='catboost' but catboost is not installed")
+        self.backend = backend
         self._tau = np.linspace(0.0, 1.0, num_quantiles + 2)[1:-1]  # (m,)
+
+    def _fit_predict(self, X_tr, y_tr, X_te):
+        """Fit the GBDT and return (mu, sigma) on the test split.
+
+        Returns:
+            mu: (test_size,) predicted mean.
+            sigma: (test_size,) predictive std — per-point for CatBoost
+                (RMSEWithUncertainty), a broadcast global scalar for HistGBR.
+        """
+        if self.backend == "catboost":
+            model = CatBoostRegressor(
+                iterations=self.iterations,
+                loss_function="RMSEWithUncertainty",
+                random_seed=0,
+                verbose=False,
+                allow_writing_files=False,
+                thread_count=1,
+            )
+            model.fit(X_tr, y_tr)
+            pred = np.asarray(model.predict(X_te))     # (test_size, 2): [mean, var]
+            mu = pred[:, 0]
+            sigma = np.sqrt(np.clip(pred[:, 1], 1e-12, None))
+            return mu, np.maximum(sigma, 1e-6)
+
+        gbdt = HistGradientBoostingRegressor(loss="squared_error")
+        gbdt.fit(X_tr, y_tr)
+        mu = gbdt.predict(X_te)
+        sigma = max(float((y_tr - gbdt.predict(X_tr)).std()), 1e-6)
+        return mu, np.full_like(mu, sigma)
 
     def __call__(self, batch: SyntheticBatch) -> Tensor:
         """Fit a GBDT per dataset, calibrate Gaussian quantiles, score with CRPS.
 
-        For each dataset: fits HistGradientBoostingRegressor on the train split,
-        predicts the mean on the test split, computes train-residual std σ, then
-        constructs Gaussian quantiles q_i = μ̂ + σ · Φ⁻¹(τ_i) and scores them
-        with crps_scorer. Uses train_sizes.min() to split (CLAUDE.md invariant).
+        For each dataset: fits the GBDT on the train split, predicts (μ, σ) on the
+        test split, constructs Gaussian quantiles q_i = μ̂ + σ · Φ⁻¹(τ_i), and
+        scores them with crps_scorer. Uses train_sizes.min() to split
+        (CLAUDE.md invariant).
 
         Args:
             batch: SyntheticBatch with X (B, T, H), y (B, T), train_sizes (B,).
@@ -239,24 +290,16 @@ class RegretBaseline(Baseline):
                 scores.append(0.0)
                 continue
 
-            X_np = batch.X[i].cpu().numpy()
-            y_np = batch.y[i].cpu().numpy()
+            X_np = batch.X[i].detach().cpu().numpy()
+            y_np = batch.y[i].detach().cpu().numpy()
 
-            X_tr = X_np[:train_size]
-            y_tr = y_np[:train_size]
-            X_te = X_np[train_size:]
+            mu, sigma = self._fit_predict(
+                X_np[:train_size], y_np[:train_size], X_np[train_size:]
+            )
             y_te = y_np[train_size:]
 
-            gbdt = HistGradientBoostingRegressor(loss="squared_error")
-            gbdt.fit(X_tr, y_tr)
-
-            mu = gbdt.predict(X_te)                     # (test_size,)
-            residuals = y_tr - gbdt.predict(X_tr)
-            sigma = float(residuals.std())
-            sigma = max(sigma, 1e-6)
-
-            # Gaussian quantiles: q_i = μ̂ + σ · Φ⁻¹(τ_i)
-            q = mu[:, None] + sigma * scipy_norm.ppf(self._tau)[None, :]  # (test_size, m)
+            # Gaussian quantiles: q_i = μ̂ + σ_i · Φ⁻¹(τ_i)
+            q = mu[:, None] + sigma[:, None] * scipy_norm.ppf(self._tau)[None, :]
             crps_per_row = crps_scorer(q, y_te, self._tau)                 # (test_size,)
             scores.append(float(crps_per_row.mean()))
 

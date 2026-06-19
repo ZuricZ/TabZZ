@@ -63,3 +63,17 @@ def test_regret_baseline_min_train_fallback():
     batch = _reg_batch(train_n=10)  # 10 < 100
     out = rb(batch)
     assert (out == 0.0).all()
+
+
+def test_regret_baseline_default_backend_is_catboost_when_available():
+    from tabzz.priors.baselines import _HAS_CATBOOST
+    rb = RegretBaseline(CRPSLoss(num_quantiles=99), num_quantiles=99)
+    assert rb.backend == ("catboost" if _HAS_CATBOOST else "histgbr")
+
+
+def test_regret_baseline_histgbr_backend_explicit():
+    """The HistGBR fallback still produces valid finite, non-negative scores."""
+    rb = RegretBaseline(CRPSLoss(num_quantiles=99), num_quantiles=99, backend="histgbr")
+    out = rb(_reg_batch())
+    assert out.shape == (3,)
+    assert torch.isfinite(out).all() and (out >= 0).all()
