@@ -1305,6 +1305,41 @@ None of this changes the objective: \eqref{eq:head} is a reparametrization of
 the same quantile vector, so the CRPS being minimized is unchanged and the
 stability comes for free.
 
+\paragraph{Initialization: the increments need a negative bias.} The
+cumulation \eqref{eq:head} is degenerate at initialization unless the softplus
+pre-activations are biased, for a reason specific to the dense grid. Adjacent
+predicted quantiles are separated by $\delta_l=\mathrm{softplus}(z_l)$ for a
+pre-activation $z_l$, so the implied predictive density at that level is
+$f\approx\Delta\tau/\delta_l$ with $\Delta\tau=1/(m-1)$: the increment scale
+\emph{is} the inverse density. Two limits are degenerate: $\delta_l\to0$ sends
+$f\to\infty$ (a point mass at the median), and $\delta_l\to\infty$ sends
+$f\to0$ (mass leaves the window, $F_\theta\equiv\tfrac12$). A zero-initialized
+output layer gives $z_l\approx0$, hence $\delta_l=\mathrm{softplus}(0)=\ln2
+\approx0.69$ uniformly; summed over the $(m-1)/2\approx499$ steps to each tail
+(at $m=999$) this places the extreme quantiles at $\pm499\ln2\approx\pm346$, a
+predictive of spread $\approx700$ against standardized, unit-scale targets.
+Inside the target window the CDF barely departs from $\tfrac12$, so the CRPS is
+both enormous (in our runs $\approx58$ in standardized target units) and,
+because the predictive is essentially fixed and target-independent, nearly
+identical on every dataset. The second effect is the damaging one here: a
+constant per-dataset loss makes the regret constant, the tilt uniform, and the
+curriculum vacuous --- there is nothing to concentrate on. The head defect thus
+does not merely inflate the loss scale, it silently disables the entire scheme.
+
+We therefore initialize each increment logit with a negative bias, so the
+initial increments reproduce a sensible reference scale. Solving
+$\mathrm{softplus}(b)=\delta_{\mathrm{ref}}$ gives
+$b=\log\!\big(e^{\delta_{\mathrm{ref}}}-1\big)$; a uniform bias $b\approx-5$
+gives $\delta=\mathrm{softplus}(-5)\approx0.0067$, half-width
+$\approx499\times0.0067\approx3.4$, and spread $\approx6.8$, restoring
+unit-scale predictives and dropping the CRPS to $\approx0.7$, now varying
+across datasets so the tilt regains signal. The per-level refinement
+$b_l=\log\!\big(e^{\,\Phi^{-1}(\tau_l)-\Phi^{-1}(\tau_{l-1})}-1\big)$ reproduces
+a standard-normal predictive exactly. The bias also keeps $z_l$ clear of the
+collapse region: since $\mathrm{softplus}'(z)=\sigma(z)$, the point-mass limit
+$\delta_l\to0$ ($z_l\to-\infty$) has vanishing gradient $\sigma(z_l)\to0$ and
+is a trap, whereas a finite negative bias leaves the increments adaptable.
+
 \section{The Assembled Objective}\label{sec:final}
 
 Algorithm~\ref{alg:posttrain} named the inner-loop objective but did not write
