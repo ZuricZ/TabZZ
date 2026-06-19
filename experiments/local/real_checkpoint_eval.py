@@ -33,13 +33,20 @@ def main():
     args = p.parse_args()
     sys.stdout.reconfigure(line_buffering=True)
 
+    t_start = time.perf_counter()
+
+    def log(msg):
+        print(f"[t+{time.perf_counter() - t_start:6.1f}s] {msg}", flush=True)
+
     seq_lens = [int(s) for s in args.seq_lens.split(",")]
     loss_fn = CRPSLoss(num_quantiles=999)
     catboost = RegretBaseline(loss_fn, num_quantiles=999)
-    print("Loading real tabicl-regressor-v2 (downloads on first run) …", flush=True)
+    log("Loading real tabicl-regressor-v2 (downloads on first run) …")
     real = RealTabICLRegressor(device=args.device, n_estimators=args.n_estimators)
+    log("Model ready.")
 
-    print(f"\n{'seq_len':>8} {'real_v2':>9} {'catboost':>9} {'regret':>9} {'tilted%':>8} {'sec':>6}")
+    print(f"\n{'seq_len':>8} {'real_v2':>9} {'catboost':>9} {'regret':>9} "
+          f"{'reg_std':>8} {'reg_max':>8} {'tilted%':>8} {'sec':>6}")
     for sl in seq_lens:
         t0 = time.perf_counter()
         set_seed(0)
@@ -48,17 +55,21 @@ def main():
             device=args.device,
         )
         g = torch.Generator().manual_seed(123)
+        n_batches = args.n_datasets // 2
         r_all, c_all = [], []
-        for _ in range(args.n_datasets // 2):
+        for b in range(n_batches):
             batch = prior.sample(2, generator=g)
             r_all.append(real.crps(batch))
             c_all.append(catboost(batch))
+            log(f"  seq_len={sl} dataset batch {b + 1}/{n_batches}")
         r = torch.cat(r_all)
         c = torch.cat(c_all)
         regret = (r - c)
         tilted_frac = float((regret > 0.01).float().mean()) * 100
+        # positive regret = real model loses to GBDT (the tilted region).
         print(f"{sl:>8} {r.mean():>9.3f} {c.mean():>9.3f} {regret.mean():>+9.3f} "
-              f"{tilted_frac:>7.0f}% {time.perf_counter()-t0:>6.0f}", flush=True)
+              f"{regret.std():>8.3f} {regret.max():>+8.3f} {tilted_frac:>7.0f}% "
+              f"{time.perf_counter()-t0:>6.0f}", flush=True)
 
 
 if __name__ == "__main__":
