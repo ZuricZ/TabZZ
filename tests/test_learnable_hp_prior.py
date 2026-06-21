@@ -299,3 +299,28 @@ def test_non_privileged_batch_has_no_f_signal():
     g = torch.Generator().manual_seed(0)
     batch = prior.sample(2, generator=g)
     assert batch.f_signal is None
+
+
+def test_privileged_classification_raises():
+    prior = LearnableHPPrior(
+        cfg=LearnableHPConfig(),
+        prior_cfg=PriorConfig(task="classification", batch_size=1, max_seq_len=32, privileged=True),
+        device="cpu",
+    )
+    g = torch.Generator().manual_seed(0)
+    with pytest.raises(ValueError, match="privileged=True requires task='regression'"):
+        prior.sample(1, generator=g)
+
+
+def test_privileged_with_reparam_does_not_emit_f_signal():
+    # Phase B (reparam) does not produce privileged labels yet; f_signal stays None
+    # rather than silently emitting wrong labels.
+    prior = LearnableHPPrior(
+        cfg=LearnableHPConfig(),
+        prior_cfg=PriorConfig(task="regression", batch_size=1, max_seq_len=32, privileged=True),
+        device="cpu",
+        reparam=True,
+    )
+    g = torch.Generator().manual_seed(0)
+    batch = prior.sample(1, generator=g)
+    assert batch.f_signal is None
