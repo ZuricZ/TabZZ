@@ -25,3 +25,15 @@ def test_tilt_config_defaults():
 def test_prior_config_task_default_and_override():
     assert PriorConfig().task == "classification"
     assert PriorConfig(task="regression").task == "regression"
+
+
+def test_prior_config_privileged_defaults():
+    cfg = PriorConfig()
+    assert cfg.privileged is False
+    assert cfg.privileged_mc_samples == 32
+
+
+def test_prior_config_privileged_override():
+    cfg = PriorConfig(privileged=True, privileged_mc_samples=8)
+    assert cfg.privileged is True
+    assert cfg.privileged_mc_samples == 8

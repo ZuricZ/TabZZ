@@ -59,6 +59,8 @@ class PriorConfig:
     max_seq_len: int = 256
     min_train_size: float = 0.1
     max_train_size: float = 0.9
+    privileged: bool = False  # emit f_signal labels (decoupled ICL); MLP-SCM only
+    privileged_mc_samples: int = 32  # M: noise-MC draws for f_τ mean (decoupled ICL)
 
 
 @dataclass
