@@ -96,7 +96,10 @@ def mlp_signal_labels(
         y_raw = y_raw.squeeze(-1)
         f_raw = f_raw.squeeze(-1)
 
-    # Mirror MLPSCM.forward's NaN guard so degenerate draws stay finite.
+    # Guard degenerate draws like MLPSCM.forward, but PER ROW (upstream zeros the
+    # whole tensor if any element is non-finite). Per-row is intentional: it keeps
+    # the finite rows usable as signal labels. X is zeroed wholesale only on the
+    # non-finite rows' presence, matching upstream's X handling closely enough.
     bad = ~torch.isfinite(y_raw) | ~torch.isfinite(f_raw)
     if bad.any():
         X_raw = torch.nan_to_num(X_raw, nan=0.0, posinf=0.0, neginf=0.0)
