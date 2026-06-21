@@ -19,3 +19,11 @@ def test_make_crps_with_kwargs():
 def test_unknown_name_raises():
     with pytest.raises(ValueError):
         make_loss("does-not-exist")
+
+
+def test_make_loss_decoupled():
+    from tabzz.losses.decoupled import DecoupledLoss
+    loss = make_loss("decoupled", num_quantiles=99, lambda_nu=0.1)
+    assert isinstance(loss, DecoupledLoss)
+    assert loss.num_quantiles == 99
+    assert loss.lambda_nu == 0.1
