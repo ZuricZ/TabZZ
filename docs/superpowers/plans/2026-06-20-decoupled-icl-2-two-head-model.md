@@ -478,20 +478,30 @@ def test_decoupled_loss_returns_unreduced_B():
     assert torch.isfinite(out).all()
 
 
-def test_signal_term_zero_when_signal_matches_f():
+def test_decoupled_loss_exact_components():
     # Signal head = point mass at f (constant f), noise = point mass 0.
-    # Then CRPS(Q^f, f) = 0 and the convolution y^s = f, so obs CRPS = |f - y|.
+    # Two EXACT properties (avoid the quantile-integral tail truncation that makes
+    # the noise term only approximately |eps|):
+    #   (1) obs-only loss (lambda_f=lambda_nu=0): convolution is the point mass at
+    #       f, so its energy CRPS is exactly |f - y| = 3.
+    #   (2) the signal term is exactly 0 (point mass at f scored against f), so
+    #       cranking lambda_f does not change the loss.
     B, T, train, m = 2, 8, 4, 51
     f_val, y_val = 2.0, 5.0
     y = torch.full((B, T), y_val)
     f = torch.full((B, T), f_val)
     batch = _batch_with_signal(B, T, train, y, f)
     pred = _const_pred(B, T - train, m, signal_c=f_val, noise_c=0.0)
-    loss = DecoupledLoss(num_quantiles=m, lambda_f=1.0, lambda_nu=1.0, num_conv_samples=8)
-    out = loss(pred, batch)
-    # signal term 0; noise term CRPS(point 0, eps=y-f=3) = |3| = 3; obs |f - y| = 3.
-    # total = obs(3) + 1*signal(0) + 1*noise(3) = 6.
-    assert torch.allclose(out, torch.full((B,), 6.0), atol=1e-4)
+
+    loss_obs = DecoupledLoss(num_quantiles=m, lambda_f=0.0, lambda_nu=0.0, num_conv_samples=8)
+    torch.manual_seed(0)
+    out_obs = loss_obs(pred, batch)
+    assert torch.allclose(out_obs, torch.full((B,), 3.0), atol=1e-5)
+
+    loss_sig = DecoupledLoss(num_quantiles=m, lambda_f=1000.0, lambda_nu=0.0, num_conv_samples=8)
+    torch.manual_seed(0)
+    out_sig = loss_sig(pred, batch)
+    assert torch.allclose(out_sig, out_obs, atol=1e-5)  # signal term contributes exactly 0
 
 
 def test_requires_f_signal():
@@ -621,7 +631,7 @@ class DecoupledLoss(Loss):
 - [ ] **Step 4: Run to verify it passes**
 
 Run: `conda run -n tabzz python -m pytest tests/test_decoupled_loss.py -v`
-Expected: PASS (4 tests). Note `test_signal_term_zero_when_signal_matches_f` checks the exact total `6.0` (obs `|f−y|=3` + λ_f·0 + λ_ν·`|ε|=3` with both λ=1) — the convolution of two point masses is the point mass `f`, so its energy CRPS is `|f − y|`.
+Expected: PASS (4 tests). Note `test_decoupled_loss_exact_components` asserts two tail-free exact properties: obs-only loss = `|f−y|=3` (the convolution of two point masses is the point mass `f`, whose energy CRPS is exact), and the signal term contributes exactly 0 (point mass at `f` scored against `f`). It deliberately avoids asserting the noise term's value, because `crps_from_quantiles` integrates over `tau ∈ (0,1)` and slightly under-counts a point-mass CRPS via tail truncation.
 
 - [ ] **Step 5: Commit**
 
