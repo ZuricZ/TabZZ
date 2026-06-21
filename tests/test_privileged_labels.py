@@ -1,19 +1,22 @@
 import torch
-from tabicl.prior._mlp_scm import MLPSCM
 
 from tabzz.adapters.privileged_labels import mlp_signal_labels, standardize_like_y
+from tabzz.adapters.scm_factory import _build_scm
 
 
-def _tiny_scm(is_causal: bool, noise_std: float = 0.3, seed: int = 0) -> MLPSCM:
+def _tiny_scm(is_causal: bool, noise_std: float = 0.3, seed: int = 0):
     torch.manual_seed(seed)
-    return MLPSCM(
+    return _build_scm(
+        "mlp_scm",
+        {
+            "is_causal": is_causal,
+            "num_causes": 4,
+            "num_layers": 3,
+            "hidden_dim": 16,
+            "noise_std": noise_std,
+        },
         seq_len=64,
         num_features=4,
-        is_causal=is_causal,
-        num_causes=4,
-        num_layers=3,
-        hidden_dim=16,
-        noise_std=noise_std,
         device="cpu",
     )
 
