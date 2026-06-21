@@ -99,3 +99,36 @@ def test_reparam_regression_runs_mlp_only():
     )
     assert y.dtype == torch.float32
     assert torch.isfinite(y).all()
+
+
+def test_privileged_returns_four_tuple_aligned():
+    import torch
+    from tabzz.adapters.scm_factory import generate_scm_dataset
+    out = generate_scm_dataset(
+        hp_dict={},
+        seq_len=64,
+        num_features=4,
+        train_size=32,
+        max_features=8,
+        max_classes=10,
+        device="cpu",
+        task="regression",
+        privileged=True,
+        mc_samples=8,
+    )
+    assert len(out) == 4
+    X, y, d, f_signal = out
+    assert X.shape == (64, 8)            # padded to max_features
+    assert y.shape == (64,)
+    assert f_signal.shape == (64,)       # aligned with y
+    assert torch.isfinite(f_signal).all()
+    assert y.dtype == torch.float32 and f_signal.dtype == torch.float32
+
+
+def test_non_privileged_still_three_tuple():
+    from tabzz.adapters.scm_factory import generate_scm_dataset
+    out = generate_scm_dataset(
+        hp_dict={}, seq_len=32, num_features=4, train_size=16,
+        max_features=8, max_classes=10, device="cpu", task="regression",
+    )
+    assert len(out) == 3

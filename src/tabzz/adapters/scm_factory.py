@@ -10,6 +10,8 @@ from tabicl.prior._reg2cls import Reg2Cls
 from tabicl.prior._tree_scm import TreeSCM
 from torch import Tensor
 
+from tabzz.adapters.privileged_labels import mlp_signal_labels, standardize_like_y
+
 
 def _sample_prior_type(allow_tree: bool, reparam: bool, mix_probas: tuple[float, float]) -> str:
     """Choose an SCM type for one dataset.
@@ -105,7 +107,9 @@ def generate_scm_dataset(
     allow_tree: bool = True,
     reparam: bool = False,
     mix_probas: tuple[float, float] = (0.7, 0.3),
-) -> tuple[Tensor, Tensor, Tensor]:
+    privileged: bool = False,
+    mc_samples: int = 32,
+) -> tuple[Tensor, Tensor, Tensor] | tuple[Tensor, Tensor, Tensor, Tensor]:
     """Generate one (X, y, d) dataset triple via an MLP/Tree SCM + Reg2Cls.
 
     Args:
@@ -124,11 +128,20 @@ def generate_scm_dataset(
         reparam: If True, force MLPSCM (TreeSCM is non-differentiable). Phase B
             pathwise gradients require the MLP route.
         mix_probas: (p_mlp, p_tree) probabilities when tree is allowed.
+        privileged: If True, also return f_signal, the standardized noiseless
+            signal aligned with y. Forces MLP-SCM (Tree-SCM extraction is not
+            implemented). Requires task="regression".
+        mc_samples: Number of Monte-Carlo draws used to estimate f_signal when
+            privileged=True.
 
     Returns:
         X: (seq_len, max_features) float tensor, zero-padded to max_features.
         y: (seq_len,) float tensor for regression, long tensor for classification.
         d: scalar long tensor — number of active (non-constant) features.
+
+        When privileged=True, returns a 4-tuple (X, y, d, f_signal) where
+        f_signal: (seq_len,) is the standardized noiseless signal aligned with y.
+        Privileged mode forces MLP-SCM (Tree-SCM extraction is not implemented).
     """
     num_classes = 0 if task == "regression" else np.random.randint(2, max_classes + 1)
     params = {
@@ -148,6 +161,36 @@ def generate_scm_dataset(
         "permute_features": True,
         "permute_labels": True,
     }
+
+    if privileged:
+        if task != "regression":
+            raise ValueError("privileged=True requires task='regression'")
+        for _ in range(10):
+            with torch.no_grad(), joblib.parallel_config(backend="threading"):
+                scm = _build_scm("mlp_scm", hp_dict, seq_len, num_features, device)
+                X_raw, y_raw, f_raw = mlp_signal_labels(scm, M=mc_samples)
+            # Standardize f with y's affine BEFORE Reg2Cls mutates y.
+            f_std = standardize_like_y(f_raw, y_raw)
+            X_out, y_out = Reg2Cls(params)(X_raw, y_raw)  # y_out standardized identically
+
+            X_b = X_out.unsqueeze(0)
+            y_b = y_out.unsqueeze(0)
+            d_b = torch.tensor([num_features], device=device, dtype=torch.long)
+            X_b, d_b = Prior.delete_unique_features(X_b, d_b)
+            if (d_b > 0).all():
+                return (
+                    X_b.squeeze(0).float(),
+                    y_b.squeeze(0).float(),
+                    d_b.squeeze(0),
+                    f_std.float(),
+                )
+        # Fallback: degenerate zero dataset with zero signal.
+        return (
+            torch.zeros(seq_len, max_features, device=device),
+            torch.zeros(seq_len, dtype=torch.float32, device=device),
+            torch.tensor(1, dtype=torch.long, device=device),
+            torch.zeros(seq_len, dtype=torch.float32, device=device),
+        )
 
     for _ in range(10):  # retry loop for sanity check
         prior_type = _sample_prior_type(allow_tree, reparam, mix_probas)
