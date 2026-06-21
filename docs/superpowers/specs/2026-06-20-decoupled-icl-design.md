@@ -44,6 +44,19 @@ Two results make this more than a heuristic and pin down what must be implemente
 | Causal mode (`ℓ★`) | **Both modes, `ℓ★ = 0`, accept causal bias** | Generate causal + non-causal; score `CRPS(q^f, f_ψ)` with `ℓ★ = 0` everywhere. Exact for non-causal (Tree-SCM + non-causal MLP); positively biased on causal MLP by the cause-identification entropy. The note treats causal spread as desirable epistemic structure; the `I(D)` diagnostic is the tripwire if the tilt parks on low-signal-R² (unobserved-cause) datasets. Rao-Blackwell floor deferred. |
 | Noise head | **Per-dataset monotone quantile head `Q^ν` (CRPS-scored)** | A *second* `MonotoneQuantileHead`, not a scalar `log σ̂²`. Supervised by `CRPS(ν_θ, ε*)` against the realized noise — **no log-variance regression**; everything is one proper rule (CRPS) across all three channels. Default conditioning is **per-dataset** `Q^ν(u\|D)` (matches the SCM's one-noise-scale-per-dataset draw); per-query `Q^ν(u\|x,D)` is the more expressive option, scalar-Gaussian `N(0,σ̂²)` the cheap ablation. The CRPS noise term drives `ν_θ → ν_ψ`, which is what makes the filter bridge's "calibrated noise" hold (§1a Remark). |
 
+### 3a. Default hyperparameters (from arXiv:2605.06413, Appendix B.3)
+
+| Param | Value | Notes |
+|---|---|---|
+| `λ_y` (observation) | `1.0` | |
+| `λ_f` (signal) | `1.0` | |
+| `λ_ν` (noise) | `0.1` | Paper's `λ_σ=0.1` weighted a **log-variance MSE**; ours weights a **CRPS** noise term (different units), so `0.1` is an inherited *starting point* to tune, not a like-for-like transfer. |
+| MC samples `M` (privileged `f_τ`) | `32` | Our knob (not a paper value). |
+| CRPS sample count for convolution | `M_y ~ 64` | Energy-estimator samples for `q^y`; tune for variance/cost. |
+| Head LR / backbone LR | `3e-4` / `1e-5` | **Reference only** — paper *fine-tunes a pretrained checkpoint*. Our from-scratch tiny runs likely need a single higher LR (current L3 uses `1e-3`); treat the split as guidance for the eventual full-scale fine-tune, not binding for local. |
+| Weight decay / grad-clip / batch | `1e-5` / `5.0` / `32` | Same regime caveat as LRs. |
+| Scheduler | warmup + cosine | |
+
 ## 4. Components
 
 | Component | File | Role |
@@ -54,7 +67,7 @@ Two results make this more than a heuristic and pin down what must be implemente
 | Two heads | `src/tabzz/adapters/tabicl_head.py`, `tabicl_model.py` | **signal head** `Q^f` and **noise head** `Q^ν` — *two* `MonotoneQuantileHead`s off the `icl_predictor` representation (extends `install_monotone_head` to install both). `Q^f` is a law over the noiseless signal; `Q^ν` is a law over the additive noise (per-dataset conditioning by default). No scalar/log-variance head. |
 | Convolution / observation predictive | `losses/decoupled.py` or `tabicl_model.py` | Sample-space: `y⁽ᵐ⁾ = Q^f(U⁽ᵐ⁾) + Q^ν(V⁽ᵐ⁾)`, `U,V ~ Unif(0,1)` iid. Both quantile maps are differentiable in θ → pathwise low-variance gradients, no Φ-matrix, no grid. Existing single observation head recovered as `ν_θ → δ`. |
 | Decoupled loss | `src/tabzz/losses/decoupled.py` *(new)* | `L = CRPS(q^y, y) + λ_f·CRPS(Q^f, f_τ) + λ_ν·CRPS(Q^ν, ε*)`, all three via the **same** sample/energy CRPS estimator against point labels, returned **(B,) unreduced**. Caller reduces (mean in `train_step`, SNIS sum in `reweight`). |
-| Signal-regret reward | `src/tabzz/priors/tilted_prior.py` + `OracleBaseline` | "Signal mode": `ℓ_θ = mean_test CRPS(q^f, f_τ)`, `ℓ★ = 0` (signal floor is structurally zero) → `excess = signal CRPS`. `OracleBaseline → 0` is now *correct*. |
+| Signal-regret reward | `src/tabzz/priors/baselines.py` (`SignalRegretBaseline`, new) + `losses/signal_crps.py` (new) | **`TiltedPrior` is untouched** — signal mode is pure configuration. Construct `TiltedPrior(loss_fn=SignalCRPS, baseline=SignalRegretBaseline)`: `SignalCRPS` scores the model's **signal head** `Q^f` against `batch.f_signal` (so `TiltedPrior`'s internal `ℓ_θ = mean_test CRPS(Q^f, f_τ)`); `SignalRegretBaseline` returns the signal floor (`= 0` under the accepted-bias decision, `requires_proper_loss=True`) → `excess = signal regret`. `AlternatingScheme.loss_fn` stays the separate 3-term decoupled loss (θ-step). |
 | Informativeness diagnostic | `src/tabzz/priors/tilt.py` (logging) | `I(D) = Var_x(E[f|x]) / Var_x(f)` via a cheap RF R² on the privileged `f_τ` channel. **Logged, not gated.** |
 
 ## 5. Two-head wiring (against TabICL internals)
@@ -65,12 +78,15 @@ Decoupled extension (all in `adapters/`): install **two** `MonotoneQuantileHead`
 - **Signal head** `Q^f` = `MonotoneQuantileHead` over the per-query `icl_predictor` representation → law over the *noiseless* signal.
 - **Noise head** `Q^ν` = a second `MonotoneQuantileHead` → law over the additive noise. Default conditioning is **per-dataset** (read a pooled/aggregate representation, not per-query), matching the SCM's one-noise-scale-per-dataset draw; per-query is the more expressive variant. No scalar/log-variance head.
 - **Observation predictive** = sample-space convolution `y⁽ᵐ⁾ = Q^f(U) + Q^ν(V)` (no module change to `third_party/`).
+- **`forward_train` returns a structured output** carrying both `Q^f` and `Q^ν` (e.g. a small dataclass / namedtuple), so the same forward feeds both the 3-term decoupled loss (θ-step) and `SignalCRPS` (tilt). Back-compat: classification / single-head callers still get the plain tensor.
 
 ## 6. Data flow (one AlternatingScheme step)
 
 1. `LearnableHPPrior.sample` → `generate_scm_dataset(privileged=True)` → batch carries `(X, y, d, f_signal)`; derive `ε* = y − f_signal`.
 2. **θ-step:** `forward_train` → `(Q^f, Q^ν)`; sample `f⁽ᵐ⁾, ε⁽ᵐ⁾`, form `y⁽ᵐ⁾ = f⁽ᵐ⁾ + ε⁽ᵐ⁾`; 3-term decoupled loss `CRPS(q^y,y) + λ_f CRPS(Q^f,f_τ) + λ_ν CRPS(Q^ν,ε*)`; backward; AdamW on `model.trainable_parameters()`.
-3. **φ-step** (every `refresh_n`): signal regret `g(D) = mean_test CRPS(Q^f, f_τ)` per dataset; `weights = softmax(β·g)` (ESS-targeted β); REINFORCE on φ (pathwise under reparam). Log `I(D)`, `excess`, `ess_frac`.
+3. **φ-step** (every `refresh_n`): signal regret `g(D) = mean_test CRPS(Q^f, f_τ)` per dataset; `weights = softmax(β·g)` (ESS-targeted β); REINFORCE on φ. Log `I(D)`, `excess`, `ess_frac`.
+
+**φ-consistency constraint (v1).** The φ-step reuses `TiltedPrior`'s cached signal-regret `excess` **only when `stop_grad=True`** (the default). `AlternatingScheme`'s `stop_grad=False` two-timescale branch and the reparam pathwise branch (`scheme.py:155, 201`) recompute excess via `AlternatingScheme.loss_fn` — which is the 3-term decoupled loss, **not** `SignalCRPS` — and would mis-score the regret. So **v1 requires `stop_grad=True` + REINFORCE**. Signal-regret under reparam/two-timescale needs a separate `tilt_loss_fn` on `AlternatingScheme`; deferred (consistent with reparam Phase B already being out of scope, §10). This keeps `TiltedPrior` *and* `AlternatingScheme` untouched for v1.
 
 ## 7. Why no gate (decision record)
 
