@@ -21,6 +21,7 @@ class SyntheticBatch:
     seq_lens: Tensor  # (B,)
     train_sizes: Tensor  # (B,)
     task: str = "classification"
+    f_signal: Tensor | None = None  # (B, T) noiseless signal f_τ aligned with y; None unless privileged
 
     def split(self, i: int) -> tuple[Tensor, Tensor, Tensor, Tensor]:
         """Return (X_train, y_train, X_test, y_test) for dataset i.
