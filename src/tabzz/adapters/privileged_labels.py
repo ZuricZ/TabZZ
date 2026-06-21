@@ -30,7 +30,9 @@ def _run_layers(scm: MLPSCM, causes: Tensor) -> list[Tensor]:
     return outs[2:]
 
 
-def mlp_signal_labels(scm: MLPSCM, M: int) -> tuple[Tensor, Tensor, Tensor]:
+def mlp_signal_labels(
+    scm: MLPSCM, M: int, causes: Tensor | None = None
+) -> tuple[Tensor, Tensor, Tensor]:
     """Extract (X_raw, y_raw, f_raw) from one MLPSCM with fixed causes/indices.
 
     Replicates MLPSCM.handle_outputs' index selection ONCE, takes the actual
@@ -41,13 +43,19 @@ def mlp_signal_labels(scm: MLPSCM, M: int) -> tuple[Tensor, Tensor, Tensor]:
     Args:
         scm: An un-run MLPSCM (built but `forward()` not yet called).
         M: Number of noise-MC draws for the f_τ mean (>= 1).
+        causes: Optional pre-sampled causes of shape (seq_len, num_causes). When
+            provided, the mechanism's root causes are held fixed and only the
+            per-layer noise varies across the M draws — required for reproducible
+            labels and to isolate noise in tests. When None, causes are sampled
+            from `scm.xsampler`.
 
     Returns:
         X_raw: (seq_len, num_features) features of the actual (first) draw.
         y_raw: (seq_len,) target of the actual draw (one noise realization).
         f_raw: (seq_len,) MC-mean noiseless signal at the fixed causes.
     """
-    causes = scm.xsampler.sample()  # (T, num_causes) — fixed for all M draws
+    if causes is None:
+        causes = scm.xsampler.sample()  # (T, num_causes) — fixed for all M draws
 
     if scm.is_causal:
         outs0 = _run_layers(scm, causes)
