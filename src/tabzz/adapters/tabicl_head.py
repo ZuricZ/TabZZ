@@ -1,4 +1,5 @@
 from tabzz.losses.monotone_head import MonotoneQuantileHead
+from tabzz.losses.decoupled_head import DecoupledHead
 
 # vendored TabICL is reached only here, never edited (Adapter seam).
 
@@ -24,3 +25,25 @@ def install_monotone_head(module) -> None:
     num_quantiles = decoder[-1].out_features
     device = next(module.parameters()).device
     module.icl_predictor.decoder = MonotoneQuantileHead(d_model, num_quantiles).to(device)
+
+
+def install_decoupled_head(module) -> None:
+    """Replace TabICL's quantile decoder with a DecoupledHead (signal + noise).
+
+    Mirrors `install_monotone_head` but installs two monotone quantile heads
+    whose outputs are concatenated to (B, T, 2*num_quantiles). The decoupled
+    model is training-only — the InferenceManager path is not supported.
+
+    Args:
+        module: A TabICL `nn.Module` built with `max_classes=0` (regression).
+
+    Raises:
+        ValueError: If the module is not in regression mode (no quantile decoder).
+    """
+    if getattr(module, "max_classes", None) != 0:
+        raise ValueError("install_decoupled_head requires a regression TabICL (max_classes=0)")
+    decoder = module.icl_predictor.decoder
+    d_model = decoder[0].in_features
+    num_quantiles = decoder[-1].out_features
+    device = next(module.parameters()).device
+    module.icl_predictor.decoder = DecoupledHead(d_model, num_quantiles).to(device)

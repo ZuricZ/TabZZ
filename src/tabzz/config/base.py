@@ -10,6 +10,8 @@ class ModelConfig:
     num_quantiles: int = 999  # used only when task == "regression"
     monotone_head: bool = True  # D2: non-crossing head (False = TabICL's
     # independent-quantile decoder, crossing possible) — for head ablations.
+    decoupled_head: bool = False  # decoupled ICL: install signal+noise heads
+    # (overrides monotone_head when True; regression only, training-only).
     lora_rank: int = 0  # 0 = disabled; {4, 16, 64} for LoRA
     lora_alpha: float = 16.0  # LoRA scaling (effective scale = alpha/rank)
     lora_stages: list[str] = field(default_factory=lambda: ["icl", "head"])
