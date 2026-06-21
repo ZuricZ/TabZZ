@@ -272,3 +272,30 @@ def test_reparam_grad_flows_through_crps_loss():
 
     assert init_std.grad is not None, "grad must flow from CRPS through SCM weights to init_std"
     assert init_std.grad.abs().item() > 0
+
+
+def test_privileged_batch_carries_f_signal():
+    prior = LearnableHPPrior(
+        cfg=LearnableHPConfig(),
+        prior_cfg=PriorConfig(
+            task="regression", batch_size=2, max_seq_len=64,
+            min_features=4, max_features=6, privileged=True, privileged_mc_samples=8,
+        ),
+        device="cpu",
+    )
+    g = torch.Generator().manual_seed(0)
+    batch = prior.sample(2, generator=g)
+    assert batch.f_signal is not None
+    assert batch.f_signal.shape == batch.y.shape == (2, 64)
+    assert torch.isfinite(batch.f_signal).all()
+
+
+def test_non_privileged_batch_has_no_f_signal():
+    prior = LearnableHPPrior(
+        cfg=LearnableHPConfig(),
+        prior_cfg=PriorConfig(task="regression", batch_size=2, max_seq_len=32, privileged=False),
+        device="cpu",
+    )
+    g = torch.Generator().manual_seed(0)
+    batch = prior.sample(2, generator=g)
+    assert batch.f_signal is None

@@ -243,6 +243,8 @@ class LearnableHPPrior(nn.Module, Prior):
                     device="cpu",
                     task=cfg.task,
                     reparam=False,
+                    privileged=cfg.privileged,
+                    mc_samples=cfg.privileged_mc_samples,
                 )
 
             n_jobs = self.cfg.n_jobs
@@ -259,7 +261,12 @@ class LearnableHPPrior(nn.Module, Prior):
             else:
                 results = [_gen(h, nf) for h, nf in zip(hp_dicts, num_features_list, strict=True)]
 
-        X_list, y_list, d_list = zip(*results, strict=True)
+        if cfg.privileged and not self.reparam:
+            X_list, y_list, d_list, f_list = zip(*results, strict=True)
+            f_signal = torch.stack(list(f_list)).to(self.device).float()  # (B, T)
+        else:
+            X_list, y_list, d_list = zip(*results, strict=True)
+            f_signal = None
 
         X = torch.stack(list(X_list)).to(self.device)  # (B, T, H)
         y = torch.stack(list(y_list)).to(self.device)  # (B, T)
@@ -278,4 +285,5 @@ class LearnableHPPrior(nn.Module, Prior):
             seq_lens=seq_lens,
             train_sizes=train_sizes,
             task=cfg.task,
+            f_signal=f_signal,
         )
