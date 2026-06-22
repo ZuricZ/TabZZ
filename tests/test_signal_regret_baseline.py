@@ -4,7 +4,6 @@ import torch
 from tabzz.interfaces.dataset import SyntheticBatch
 from tabzz.losses.signal_crps import SignalCRPS
 from tabzz.priors.baselines import SignalRegretBaseline, make_baseline
-from tabzz.losses.nll import NLLLoss
 
 
 def _batch(B=3, T=8):
@@ -15,6 +14,15 @@ def _batch(B=3, T=8):
         train_sizes=torch.full((B,), 4, dtype=torch.long),
         task="regression",
     )
+
+
+class _ImproperLoss:
+    """A ScoringRule-shaped loss that is NOT strictly proper (for the guard test)."""
+
+    is_strictly_proper = False
+
+    def __call__(self, prediction, batch):
+        return prediction.new_zeros(prediction.shape[0])
 
 
 def test_signal_regret_baseline_returns_zeros():
@@ -32,4 +40,4 @@ def test_make_baseline_signal_regret():
 
 def test_make_baseline_signal_regret_rejects_improper_loss():
     with pytest.raises(ValueError, match="strictly proper"):
-        make_baseline("signal_regret", NLLLoss())
+        make_baseline("signal_regret", _ImproperLoss())
