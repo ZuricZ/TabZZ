@@ -79,6 +79,42 @@ class OracleBaseline(Baseline):
         return torch.zeros(B, dtype=torch.float32, device=batch.X.device)
 
 
+class SignalRegretBaseline(Baseline):
+    """Signal-channel floor for decoupled signal regret.
+
+    Under the accepted-bias decision (score the model's signal head against the
+    realized noiseless label f_τ without subtracting the cause-identification
+    floor), the signal floor is 0, so `TiltedPrior`'s excess `ℓ_θ − ℓ★` equals
+    the signal regret CRPS(Q^f, f_τ) directly. Distinct from `OracleBaseline`
+    (an observation-channel oracle) so the intent is explicit and a non-zero
+    Rao-Blackwell floor can replace it later.
+
+    requires_proper_loss = True: regret is only distance-from-optimal when the
+    loss is a strictly proper scoring rule (SignalCRPS qualifies).
+
+    Args:
+        scoring_rule: The SignalCRPS used as the tilt loss (stored for the
+            composition guard / future non-zero floors).
+    """
+
+    requires_proper_loss: bool = True
+
+    def __init__(self, scoring_rule: ScoringRule) -> None:
+        self.scoring_rule = scoring_rule
+
+    def __call__(self, batch: SyntheticBatch) -> Tensor:
+        """Return the zero signal floor for every dataset.
+
+        Args:
+            batch: SyntheticBatch (used only for batch size / device).
+
+        Returns:
+            Tensor of shape (B,) of zeros. No gradient.
+        """
+        B = batch.X.shape[0]
+        return torch.zeros(B, dtype=torch.float32, device=batch.X.device)
+
+
 class ProgressBaseline(Baseline):
     """Reward-free baseline: R = -Delta_t ℓ_θ(D) (negative loss drop, EMA-smoothed).
 

@@ -2,7 +2,7 @@
 
 from tabzz.interfaces.scoring import ScoringRule
 
-from .base import Baseline, OracleBaseline, ProgressBaseline
+from .base import Baseline, OracleBaseline, ProgressBaseline, SignalRegretBaseline
 from .regret import RegretBaseline
 from .sklearn_baseline import SurrogateBaseline
 
@@ -16,9 +16,9 @@ def make_baseline(name: str, loss_fn=None) -> Baseline:
     scored on the same scale.
 
     Args:
-        name: One of "progress", "surrogate", "regret", "oracle".
-        loss_fn: The training loss (required for "regret" and "oracle").
-            Must be a ScoringRule with is_strictly_proper=True.
+        name: One of "progress", "surrogate", "regret", "oracle", "signal_regret".
+        loss_fn: The training loss (required for "regret", "oracle",
+            "signal_regret"). Must be a ScoringRule with is_strictly_proper=True.
 
     Returns:
         The constructed Baseline.
@@ -31,7 +31,7 @@ def make_baseline(name: str, loss_fn=None) -> Baseline:
         return ProgressBaseline()
     if name == "surrogate":
         return SurrogateBaseline()
-    if name in ("regret", "oracle"):
+    if name in ("regret", "oracle", "signal_regret"):
         if loss_fn is None:
             raise ValueError(
                 f"Baseline '{name}' requires loss_fn (a ScoringRule). "
@@ -45,7 +45,10 @@ def make_baseline(name: str, loss_fn=None) -> Baseline:
             )
         if name == "oracle":
             return OracleBaseline(loss_fn)
+        if name == "signal_regret":
+            return SignalRegretBaseline(loss_fn)
         return RegretBaseline(loss_fn)
     raise ValueError(
-        f"Unknown baseline '{name}'. Choose from: 'progress', 'surrogate', 'regret', 'oracle'."
+        f"Unknown baseline '{name}'. Choose from: 'progress', 'surrogate', "
+        "'regret', 'oracle', 'signal_regret'."
     )
