@@ -1,0 +1,99 @@
+"""Signal-regret gate — does decoupled signal regret give a non-degenerate tilt?
+
+From-scratch decoupled model + privileged prior + signal-regret tilt. Unlike the
+GBDT-regret gate (degenerate on the synthetic prior: excess≈0, ESS≈1), signal
+regret scores the model's signal head against the true f_τ, so it stays graded
+and positive. Reports per-step excess / ESS / mean informativeness I(D).
+
+Run:
+    conda run -n tabzz python -m experiments.local.signal_regret_gate --device cuda --steps 30
+"""
+import argparse
+import sys
+import time
+
+import torch
+
+from tabzz.config.base import ModelConfig, PriorConfig, LearnableHPConfig, TiltConfig
+from tabzz.adapters.tabicl_model import TabICLModel
+from tabzz.priors.learnable_hp_prior import LearnableHPPrior
+from tabzz.priors.tilted_prior import TiltedPrior
+from tabzz.losses.signal_crps import SignalCRPS
+from tabzz.losses.decoupled import DecoupledLoss
+from tabzz.priors.baselines import SignalRegretBaseline
+from tabzz.eval.informativeness import signal_informativeness
+from tabzz.training.scheme import AlternatingScheme
+from tabzz.utils.seed import set_seed
+
+_T0 = time.perf_counter()
+
+
+def log(msg=""):
+    print(f"[t+{time.perf_counter() - _T0:6.1f}s] {msg}", flush=True)
+
+
+def main():
+    p = argparse.ArgumentParser(description="Decoupled signal-regret gate")
+    p.add_argument("--device", default="cuda")
+    p.add_argument("--seed", type=int, default=42)
+    p.add_argument("--seq-len", type=int, default=128)
+    p.add_argument("--steps", type=int, default=30)
+    p.add_argument("--num-quantiles", type=int, default=99)
+    p.add_argument("--mc-samples", type=int, default=16)
+    p.add_argument("--max-seconds", type=float, default=900.0)
+    args = p.parse_args()
+    try:
+        sys.stdout.reconfigure(line_buffering=True)
+    except Exception:
+        pass
+    set_seed(args.seed)
+
+    mcfg = ModelConfig.tiny()
+    mcfg.task = "regression"
+    mcfg.num_quantiles = args.num_quantiles
+    mcfg.decoupled_head = True
+    model = TabICLModel(mcfg, device=args.device)
+
+    prior = LearnableHPPrior(
+        cfg=LearnableHPConfig(),
+        prior_cfg=PriorConfig(
+            task="regression", batch_size=8, max_seq_len=args.seq_len,
+            privileged=True, privileged_mc_samples=args.mc_samples,
+        ),
+        device=args.device,
+    )
+    sig_loss = SignalCRPS(num_quantiles=args.num_quantiles)
+    baseline = SignalRegretBaseline(sig_loss)
+    tilted = TiltedPrior(prior, model, baseline, sig_loss, beta=1.0)
+    train_loss = DecoupledLoss(num_quantiles=args.num_quantiles)
+
+    theta_opt = torch.optim.AdamW(model.trainable_parameters(), lr=1e-3)
+    phi_opt = torch.optim.SGD(prior.parameters(), lr=1e-2)
+    tilt_cfg = TiltConfig(
+        beta=1.0, beta_mode="ess", ess_target_frac=0.5,
+        stop_grad=True, reference_refresh_every=1,
+    )
+    scheme = AlternatingScheme(
+        model, tilted, train_loss, theta_opt, tilt_cfg,
+        grad_clip=1.0, phi_optimizer=phi_opt, guard_cfg=LearnableHPConfig(),
+    )
+
+    print("=" * 64)
+    print("Decoupled signal-regret gate (from scratch)")
+    print(f"seq_len={args.seq_len} steps={args.steps} m={args.num_quantiles} device={args.device}")
+    print("=" * 64)
+
+    g = torch.Generator().manual_seed(args.seed)
+    for s in range(args.steps):
+        m = scheme.step(g)
+        if s % 5 == 0 or s == args.steps - 1:
+            iod = signal_informativeness(prior.sample(prior.batch_size, generator=g))
+            iod_mean = float(iod[~torch.isnan(iod)].mean()) if (~torch.isnan(iod)).any() else float("nan")
+            log(f"step {s+1}/{args.steps}  loss={m['loss']:.4f}  excess={m['mean_excess']:.4f}  "
+                f"beta={m['beta']:.2f}  ess={m['ess_frac']:.3f}  I(D)~{iod_mean:.3f}")
+        if time.perf_counter() - _T0 > args.max_seconds:
+            log("*** ABORTED — over budget ***"); sys.exit(2)
+
+
+if __name__ == "__main__":
+    main()
