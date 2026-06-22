@@ -37,6 +37,11 @@ def energy_crps(samples: Tensor, target: Tensor) -> Tensor:
     2007). Strictly proper. Used to score the convolution predictive
     q^y = Q^f ∗ Q^ν, whose samples are drawn in sample space.
 
+    The second term averages over all S² pairs including the s==s' diagonal — the
+    standard biased-but-consistent V-statistic (bias O(1/S), vanishing as S→∞, and
+    exact at the point-mass limit). Use S(S−1) excluding the diagonal for the
+    unbiased U-statistic if needed.
+
     Args:
         samples: Predictive samples of shape (*batch, S).
         target: Observations of shape (*batch).

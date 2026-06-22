@@ -85,3 +85,31 @@ def test_requires_f_signal():
     import pytest
     with pytest.raises(ValueError, match="requires batch.f_signal"):
         loss(pred, batch)
+
+
+def test_noise_head_enters_the_convolution():
+    # Both heads must combine in q^y = Q^f ∗ Q^ν. With y == f (signal exact), a
+    # point-mass noise head gives obs CRPS 0, but a DISPERSED noise head must give
+    # strictly positive obs CRPS. This catches a bug that drops Q^ν from the
+    # convolution (e.g. y_s = f_s instead of f_s + eps_s) — which every other test
+    # would miss because they use a point-mass (zero) noise head.
+    B, T, train, m = 2, 8, 4, 51
+    val = 1.0
+    y = torch.full((B, T), val)
+    f = torch.full((B, T), val)
+    batch = _batch_with_signal(B, T, train, y, f)
+    # obs-only loss (lambda_f = lambda_nu = 0) so we isolate the convolution term.
+    loss = DecoupledLoss(num_quantiles=m, lambda_f=0.0, lambda_nu=0.0, num_conv_samples=64)
+
+    pred_point = _const_pred(B, T - train, m, signal_c=val, noise_c=0.0)
+    signal_q = torch.full((B, T - train, m), val)
+    spread = torch.linspace(-1.0, 1.0, m).reshape(1, 1, m).expand(B, T - train, m).contiguous()
+    pred_spread = torch.cat([signal_q, spread], dim=-1)
+
+    torch.manual_seed(0)
+    obs_point = loss(pred_point, batch)
+    torch.manual_seed(0)
+    obs_spread = loss(pred_spread, batch)
+
+    assert torch.allclose(obs_point, torch.zeros(B), atol=1e-6)
+    assert (obs_spread > 0.05).all()
