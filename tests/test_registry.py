@@ -27,3 +27,11 @@ def test_make_loss_decoupled():
     assert isinstance(loss, DecoupledLoss)
     assert loss.num_quantiles == 99
     assert loss.lambda_nu == 0.1
+
+
+def test_make_loss_signal_crps():
+    from tabzz.losses.signal_crps import SignalCRPS
+    loss = make_loss("signal_crps", num_quantiles=99)
+    assert isinstance(loss, SignalCRPS)
+    assert loss.num_quantiles == 99
+    assert loss.is_strictly_proper is True
