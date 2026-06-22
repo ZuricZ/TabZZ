@@ -48,3 +48,32 @@ def test_signal_regret_is_graded_and_positive():
     assert wb.excess.max() > 0.0            # signal regret has signal
     assert wb.excess.std() > 1e-4           # graded across datasets (not degenerate)
     assert torch.allclose(wb.weights.sum(), torch.tensor(1.0), atol=1e-5)
+
+
+def test_alternating_scheme_signal_regret_step_runs():
+    from tabzz.config.base import TiltConfig
+    from tabzz.losses.decoupled import DecoupledLoss
+    from tabzz.training.scheme import AlternatingScheme
+
+    model, prior, sig_loss, baseline = _build(seq_len=48, m=99)
+    tilted = TiltedPrior(prior, model, baseline, sig_loss, beta=1.0)
+    theta_opt = torch.optim.AdamW(model.trainable_parameters(), lr=1e-3)
+    phi_opt = torch.optim.SGD(prior.parameters(), lr=1e-2)
+    tilt_cfg = TiltConfig(
+        beta=1.0, beta_mode="ess", ess_target_frac=0.5,
+        stop_grad=True, reference_refresh_every=1, phi_steps_per_theta_step=1,
+    )
+    # theta-step trains the FULL decoupled loss; the tilt (inside `tilted`) uses signal regret.
+    train_loss = DecoupledLoss(num_quantiles=99, num_conv_samples=8)
+    scheme = AlternatingScheme(
+        model, tilted, train_loss, theta_opt, tilt_cfg,
+        grad_clip=1.0, phi_optimizer=phi_opt, guard_cfg=LearnableHPConfig(),
+    )
+    g = torch.Generator().manual_seed(0)
+    metrics = None
+    for _ in range(2):
+        metrics = scheme.step(g)
+    assert torch.isfinite(torch.tensor(metrics["loss"]))
+    assert metrics["mean_excess"] > 0.0          # signal regret is live
+    assert 0.0 < metrics["ess_frac"] <= 1.0
+    assert metrics["beta"] >= 0.0
