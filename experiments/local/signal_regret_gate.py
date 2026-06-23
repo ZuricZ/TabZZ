@@ -87,10 +87,18 @@ def main():
     for s in range(args.steps):
         m = scheme.step(g)
         if s % 5 == 0 or s == args.steps - 1:
-            iod = signal_informativeness(prior.sample(prior.batch_size, generator=g))
+            # Per-channel CRPS + I(D) on a fresh held-out batch (the spec's success
+            # criterion is the three channels decreasing, not the combined loss).
+            model.eval()
+            with torch.no_grad():
+                ev = prior.sample(prior.batch_size, generator=g)
+                ch = train_loss.components(model.forward_train(ev), ev)
+            model.train()
+            obs, sig, noi = (float(ch[k].mean()) for k in ("obs", "signal", "noise"))
+            iod = signal_informativeness(ev)
             iod_mean = float(iod[~torch.isnan(iod)].mean()) if (~torch.isnan(iod)).any() else float("nan")
-            log(f"step {s+1}/{args.steps}  loss={m['loss']:.4f}  excess={m['mean_excess']:.4f}  "
-                f"beta={m['beta']:.2f}  ess={m['ess_frac']:.3f}  I(D)~{iod_mean:.3f}")
+            log(f"step {s+1}/{args.steps}  excess={m['mean_excess']:.4f}  beta={m['beta']:.2f}  "
+                f"ess={m['ess_frac']:.3f}  obs={obs:.3f}  sig={sig:.3f}  noi={noi:.3f}  I(D)~{iod_mean:.3f}")
         if time.perf_counter() - _T0 > args.max_seconds:
             log("*** ABORTED — over budget ***"); sys.exit(2)
 

@@ -54,15 +54,17 @@ class DecoupledLoss(Loss):
         self.num_conv_samples = num_conv_samples
         self.tau = torch.linspace(0.0, 1.0, num_quantiles + 2)[1:-1]  # (m,)
 
-    def __call__(self, prediction: Tensor, batch: SyntheticBatch) -> Tensor:
-        """Compute the 3-term decoupled CRPS per dataset.
+    def components(self, prediction: Tensor, batch: SyntheticBatch) -> dict[str, Tensor]:
+        """Return the three per-dataset CRPS channels, each (B,), unweighted.
 
         Args:
             prediction: DecoupledHead output (B, test_size, 2*num_quantiles).
             batch: SyntheticBatch with continuous `y` and privileged `f_signal`.
 
         Returns:
-            Per-dataset loss of shape (B,). No reduction across datasets.
+            Dict with keys "obs", "signal", "noise", each a (B,) tensor — the
+            observation-fit, signal-supervision, and noise-supervision CRPS
+            terms before the λ weights. Useful for per-channel diagnostics.
 
         Raises:
             ValueError: If batch.f_signal is None.
@@ -93,4 +95,20 @@ class DecoupledLoss(Loss):
         y_s = f_s + eps_s                                  # (B, test, S)
         obs_crps = energy_crps(y_s, y_test).mean(dim=1)    # (B,)
 
-        return obs_crps + self.lambda_f * signal_crps + self.lambda_nu * noise_crps
+        return {"obs": obs_crps, "signal": signal_crps, "noise": noise_crps}
+
+    def __call__(self, prediction: Tensor, batch: SyntheticBatch) -> Tensor:
+        """Compute the 3-term decoupled CRPS per dataset.
+
+        Args:
+            prediction: DecoupledHead output (B, test_size, 2*num_quantiles).
+            batch: SyntheticBatch with continuous `y` and privileged `f_signal`.
+
+        Returns:
+            Per-dataset loss of shape (B,). No reduction across datasets.
+
+        Raises:
+            ValueError: If batch.f_signal is None.
+        """
+        c = self.components(prediction, batch)
+        return c["obs"] + self.lambda_f * c["signal"] + self.lambda_nu * c["noise"]

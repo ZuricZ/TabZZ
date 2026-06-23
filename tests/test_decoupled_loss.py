@@ -87,6 +87,23 @@ def test_requires_f_signal():
         loss(pred, batch)
 
 
+def test_components_match_weighted_call():
+    B, T, train, m = 3, 12, 6, 99
+    y = torch.randn(B, T)
+    f = torch.randn(B, T)
+    batch = _batch_with_signal(B, T, train, y, f)
+    pred = torch.randn(B, T - train, 2 * m)
+    loss = DecoupledLoss(num_quantiles=m, lambda_f=1.0, lambda_nu=0.1, num_conv_samples=16)
+    torch.manual_seed(0)
+    c = loss.components(pred, batch)
+    assert set(c) == {"obs", "signal", "noise"}
+    assert all(c[k].shape == (B,) for k in c)
+    torch.manual_seed(0)
+    total = loss(pred, batch)
+    expected = c["obs"] + 1.0 * c["signal"] + 0.1 * c["noise"]
+    assert torch.allclose(total, expected, atol=1e-6)
+
+
 def test_noise_head_enters_the_convolution():
     # Both heads must combine in q^y = Q^f ∗ Q^ν. With y == f (signal exact), a
     # point-mass noise head gives obs CRPS 0, but a DISPERSED noise head must give
