@@ -324,3 +324,21 @@ def test_privileged_with_reparam_does_not_emit_f_signal():
     g = torch.Generator().manual_seed(0)
     batch = prior.sample(1, generator=g)
     assert batch.f_signal is None
+
+
+def test_sampled_hps_stay_within_documented_band():
+    # Regression guard for the un-truncated log-normal tail bug: sampled HPs must
+    # respect tabicl's DEFAULT_SAMPLED_HP [lower, max_mean] bands (num_causes<=12,
+    # num_layers<=6, hidden_dim<=130, init_std<=10, noise_std<=0.3).
+    prior = LearnableHPPrior(
+        cfg=LearnableHPConfig(),
+        prior_cfg=PriorConfig(task="regression", batch_size=1, max_seq_len=32),
+        device="cpu",
+    )
+    caps = {"num_causes": 12, "num_layers": 6, "hidden_dim": 130, "init_std": 10.0, "noise_std": 0.3}
+    torch.manual_seed(0)
+    for _ in range(300):
+        hp, _, _ = prior._sample_hp_values()
+        for k, hi in caps.items():
+            if k in hp:
+                assert hp[k] <= hi + 1e-9, f"{k}={hp[k]} exceeds documented max {hi}"

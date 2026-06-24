@@ -143,10 +143,20 @@ class LearnableHPPrior(nn.Module, Prior):
                 log_std = self.phi[f"{hp_name}_log_std"]
                 std = log_std.exp().clamp(min=1e-6)
                 dist = torch.distributions.Normal(log_mean, std)
+                # Truncate to the documented [lower_bound, max_mean] band. The HP is
+                # named *trunc*_norm but drawn as a plain log-normal, whose heavy
+                # upper tail otherwise emits values far outside tabicl's valid ranges
+                # (observed: noise_std=47 vs max 0.3, num_causes=46 vs max 12), which
+                # both degrade the prior to noise and cause ~90s pathological draws.
+                lower = float(hp_cfg.get("lower_bound", 0.0))
+                upper = float(hp_cfg["max_mean"])
                 if self.reparam and hp_name in _REPARAM_HPS:
                     # Pathwise: keep grad through the value; do not touch log_prob.
+                    # No upper clamp here — a hard clamp would zero the pathwise
+                    # gradient at the boundary. Phase B (deferred) needs a proper
+                    # differentiable truncation; the noise/tail bug is in the
+                    # non-reparam REINFORCE path below, which is what we truncate.
                     log_val = dist.rsample()
-                    lower = float(hp_cfg.get("lower_bound", 0.0))
                     raw_t = log_val.exp().clamp(min=lower)
                     reparam_tensors[hp_name] = raw_t
                     hp_dict[hp_name] = raw_t.item()
@@ -154,7 +164,7 @@ class LearnableHPPrior(nn.Module, Prior):
                 log_val = dist.sample()  # no grad through sample
                 log_prob = log_prob + dist.log_prob(log_val)  # grad through phi
                 raw = log_val.exp().item()
-                raw = max(raw, float(hp_cfg.get("lower_bound", 0.0)))
+                raw = min(max(raw, lower), upper)
                 if hp_cfg.get("round", False):
                     hp_dict[hp_name] = max(int(round(raw)), int(hp_cfg.get("lower_bound", 1)))
                 else:
