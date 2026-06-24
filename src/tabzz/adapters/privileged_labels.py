@@ -8,26 +8,32 @@ from tabicl.prior._mlp_scm import MLPSCM
 from tabicl.prior._reg2cls import torch_nanstd
 
 
-def _run_layers(scm: MLPSCM, causes: Tensor) -> list[Tensor]:
-    """Run MLPSCM's layer stack on fixed causes, returning forward()'s `outputs[2:]`.
+def _batched_outputs(scm: MLPSCM, causes: Tensor, M: int) -> list[Tensor]:
+    """Run MLPSCM's layer stack once over M noise realizations at fixed causes.
 
-    Mirrors MLPSCM.forward: the first two entries (causes and the first bare
-    Linear output) are dropped. GaussianNoise inside each layer draws fresh noise
-    on every call, so repeated calls with the same `causes` vary only the noise.
+    Returns the per-layer outputs matching MLPSCM.forward()'s `outputs[2:]`, each
+    shaped (M, T, dim). The M independent GaussianNoise draws are vectorized into
+    a single forward — one big matmul per layer instead of M tiny ones — so the
+    Monte-Carlo estimate of f_τ = E_ε[G(causes, ε)] costs ONE forward, not M.
+
+    The first (bare Linear) layer is deterministic in the noise, so it is computed
+    once on the (T, C) causes and then broadcast to the M-batched noisy stack.
 
     Args:
         scm: The MLPSCM instance (its `.layers` are read, never mutated).
-        causes: Fixed causes tensor of shape (seq_len, num_causes).
+        causes: Fixed causes of shape (seq_len, num_causes).
+        M: Number of noise realizations to batch.
 
     Returns:
-        List of per-layer output tensors, matching `forward()`'s `outputs[2:]`.
+        List of per-layer outputs, each (M, seq_len, dim), == forward()'s outputs[2:].
     """
-    outs = [causes]
-    h = causes
-    for layer in scm.layers:
-        h = layer(h)
+    h = scm.layers[0](causes)                              # (T, hidden) — noise-free
+    h = h.unsqueeze(0).expand(M, *h.shape).contiguous()    # (M, T, hidden)
+    outs = []
+    for layer in scm.layers[1:]:
+        h = layer(h)                                       # GaussianNoise draws M·T·dim noises
         outs.append(h)
-    return outs[2:]
+    return outs
 
 
 def mlp_signal_labels(
@@ -38,7 +44,8 @@ def mlp_signal_labels(
     Replicates MLPSCM.handle_outputs' index selection ONCE, takes the actual
     dataset from the first noise draw, and Monte-Carlo-averages the y-node over
     `M` fresh noise draws (at the fixed causes and indices) to estimate
-    f_τ = E_ε[G(causes, ε)] per row. Everything is RAW (pre-Reg2Cls) space.
+    f_τ = E_ε[G(causes, ε)] per row. The M draws are vectorized into a single
+    batched forward (see `_batched_outputs`). Everything is RAW (pre-Reg2Cls) space.
 
     Args:
         scm: An un-run MLPSCM (built but `forward()` not yet called).
@@ -57,10 +64,11 @@ def mlp_signal_labels(
     if causes is None:
         causes = scm.xsampler.sample()  # (T, num_causes) — fixed for all M draws
 
+    outs = _batched_outputs(scm, causes, M)  # each (M, T, dim)
+
     if scm.is_causal:
-        outs0 = _run_layers(scm, causes)
-        flat0 = torch.cat(outs0, dim=-1)
-        width = flat0.shape[-1]
+        flat = torch.cat(outs, dim=-1)                          # (M, T, W)
+        width = flat.shape[-1]
         # Index selection — mirrors MLPSCM.handle_outputs, computed ONCE.
         if scm.in_clique:
             start = random.randint(0, width - scm.num_outputs - scm.num_features)
@@ -77,21 +85,15 @@ def mlp_signal_labels(
         if scm.sort_features:
             indices_X, _ = torch.sort(indices_X)
 
-        X_raw = flat0[:, indices_X]
-        y_samples = [flat0[:, indices_y]]
-        for _ in range(max(0, M - 1)):
-            flat = torch.cat(_run_layers(scm, causes), dim=-1)
-            y_samples.append(flat[:, indices_y])
+        X_raw = flat[0][:, indices_X]            # (T, num_features) — actual draw 0
+        y_all = flat[:, :, indices_y]            # (M, T, num_outputs)
     else:
         # Non-causal: X = causes, y = final output layer.
-        outs0 = _run_layers(scm, causes)
         X_raw = causes
-        y_samples = [outs0[-1]]
-        for _ in range(max(0, M - 1)):
-            y_samples.append(_run_layers(scm, causes)[-1])
+        y_all = outs[-1]                         # (M, T, num_outputs)
 
-    y_raw = y_samples[0]
-    f_raw = torch.stack(y_samples, dim=0).mean(dim=0)
+    y_raw = y_all[0]
+    f_raw = y_all.mean(dim=0)
     if scm.num_outputs == 1:
         y_raw = y_raw.squeeze(-1)
         f_raw = f_raw.squeeze(-1)
