@@ -39,6 +39,7 @@ def main():
     p.add_argument("--seq-len", type=int, default=128)
     p.add_argument("--steps", type=int, default=30)
     p.add_argument("--num-quantiles", type=int, default=99)
+    p.add_argument("--batch-size", type=int, default=8)
     p.add_argument("--mc-samples", type=int, default=16)
     p.add_argument("--max-seconds", type=float, default=900.0)
     args = p.parse_args()
@@ -57,7 +58,7 @@ def main():
     prior = LearnableHPPrior(
         cfg=LearnableHPConfig(),
         prior_cfg=PriorConfig(
-            task="regression", batch_size=8, max_seq_len=args.seq_len,
+            task="regression", batch_size=args.batch_size, max_seq_len=args.seq_len,
             privileged=True, privileged_mc_samples=args.mc_samples,
         ),
         device=args.device,
