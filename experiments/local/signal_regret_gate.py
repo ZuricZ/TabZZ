@@ -101,7 +101,7 @@ def main():
             finite = ~torch.isnan(iod)
             if bool(finite.any()):
                 iu = float(iod[finite].mean())
-                w = wb.weights[finite].clamp(min=0.0)
+                w = wb.weights[finite].clamp(min=0.0).cpu()
                 w = w / w.sum() if float(w.sum()) > 0 else torch.full_like(w, 1.0 / len(w))
                 iw = float((w * iod[finite]).sum())
             else:
