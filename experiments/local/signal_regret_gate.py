@@ -87,18 +87,28 @@ def main():
     for s in range(args.steps):
         m = scheme.step(g)
         if s % 5 == 0 or s == args.steps - 1:
-            # Per-channel CRPS + I(D) on a fresh held-out batch (the spec's success
-            # criterion is the three channels decreasing, not the combined loss).
-            model.eval()
+            # Per-channel CRPS on a fresh tilted batch, plus the decisive diagnostic:
+            # tilt-WEIGHTED I(D) vs unweighted. If weighted > unweighted, signal
+            # regret is concentrating on learnable-signal datasets (epistemic
+            # selection) rather than parking on noise.
             with torch.no_grad():
-                ev = prior.sample(prior.batch_size, generator=g)
-                ch = train_loss.components(model.forward_train(ev), ev)
-            model.train()
+                wb = tilted.sample(prior.batch_size, generator=g)
+                model.eval()
+                ch = train_loss.components(model.forward_train(wb.batch), wb.batch)
+                model.train()
             obs, sig, noi = (float(ch[k].mean()) for k in ("obs", "signal", "noise"))
-            iod = signal_informativeness(ev)
-            iod_mean = float(iod[~torch.isnan(iod)].mean()) if (~torch.isnan(iod)).any() else float("nan")
+            iod = signal_informativeness(wb.batch)
+            finite = ~torch.isnan(iod)
+            if bool(finite.any()):
+                iu = float(iod[finite].mean())
+                w = wb.weights[finite].clamp(min=0.0)
+                w = w / w.sum() if float(w.sum()) > 0 else torch.full_like(w, 1.0 / len(w))
+                iw = float((w * iod[finite]).sum())
+            else:
+                iu = iw = float("nan")
             log(f"step {s+1}/{args.steps}  excess={m['mean_excess']:.4f}  beta={m['beta']:.2f}  "
-                f"ess={m['ess_frac']:.3f}  obs={obs:.3f}  sig={sig:.3f}  noi={noi:.3f}  I(D)~{iod_mean:.3f}")
+                f"ess={m['ess_frac']:.3f}  obs={obs:.3f}  sig={sig:.3f}  noi={noi:.3f}  "
+                f"I(D)u={iu:+.3f}  I(D)w={iw:+.3f}")
         if time.perf_counter() - _T0 > args.max_seconds:
             log("*** ABORTED — over budget ***"); sys.exit(2)
 
