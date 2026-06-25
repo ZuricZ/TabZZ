@@ -161,6 +161,15 @@ def main() -> None:
         default="cuda",
         help="Torch device string",
     )
+    parser.add_argument(
+        "--refresh-every",
+        type=int,
+        default=None,
+        help="Override TiltConfig.reference_refresh_every for saddle configs: "
+             "recompute the (expensive CatBoost) regret reference every N theta "
+             "steps and reuse it in between, instead of every step. No effect on "
+             "round configs (frozen-regret scheme already amortizes per round).",
+    )
     args = parser.parse_args()
 
     from experiments.paper1.configs import CONFIGS
@@ -176,9 +185,21 @@ def main() -> None:
     seed = args.seed if args.seed is not None else cfg.seeds[0]
     device = args.device
 
+    if args.refresh_every is not None:
+        if cfg.tilt_cfg is not None:
+            cfg.tilt_cfg.reference_refresh_every = args.refresh_every
+        else:
+            print(
+                "  note: --refresh-every ignored (round config already amortizes "
+                "the regret reference once per round).",
+                file=sys.stderr,
+            )
+
     print(f"Running experiment: {cfg.name}")
     print(f"  prior={cfg.prior}, reward={cfg.reward}, loss={cfg.loss}")
     print(f"  update={cfg.update}, anchor={cfg.anchor}, seed={seed}, device={device}")
+    if cfg.tilt_cfg is not None:
+        print(f"  reference_refresh_every={cfg.tilt_cfg.reference_refresh_every}")
 
     from tabzz.adapters.tabicl_model import TabICLModel
     from tabzz.losses.registry import make_loss
