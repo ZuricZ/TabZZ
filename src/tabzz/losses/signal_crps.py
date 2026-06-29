@@ -48,6 +48,6 @@ class SignalCRPS(Loss):
         _, test_size, _ = signal_q.shape
         train_size = int(batch.train_sizes.min().item())
         sl = slice(train_size, train_size + test_size)
-        f_test = batch.f_signal[:, sl].to(prediction.device)          # (B, test)
+        f_test = batch.f_signal[:, sl].to(prediction.device)  # (B, test)
         tau = self.tau.to(prediction.device)
         return crps_from_quantiles(signal_q, f_test, tau).mean(dim=1)  # (B,)

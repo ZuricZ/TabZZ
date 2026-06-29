@@ -4,7 +4,7 @@ from torch import Tensor
 from tabzz.interfaces.dataset import SyntheticBatch
 from tabzz.interfaces.loss import Loss
 from tabzz.losses.crps import crps_from_quantiles
-from tabzz.losses.quantile_ops import sample_from_quantiles, energy_crps
+from tabzz.losses.quantile_ops import energy_crps, sample_from_quantiles
 
 
 def split_decoupled(prediction: Tensor, num_quantiles: int) -> tuple[Tensor, Tensor]:
@@ -79,21 +79,21 @@ class DecoupledLoss(Loss):
         B, test_size, _ = signal_q.shape
         train_size = int(batch.train_sizes.min().item())
         sl = slice(train_size, train_size + test_size)
-        y_test = batch.y[:, sl].to(device)                 # (B, test)
-        f_test = batch.f_signal[:, sl].to(device)          # (B, test)
-        eps_test = y_test - f_test                         # (B, test)
+        y_test = batch.y[:, sl].to(device)  # (B, test)
+        f_test = batch.f_signal[:, sl].to(device)  # (B, test)
+        eps_test = y_test - f_test  # (B, test)
         tau = self.tau.to(device)
 
-        signal_crps = crps_from_quantiles(signal_q, f_test, tau).mean(dim=1)   # (B,)
-        noise_crps = crps_from_quantiles(noise_q, eps_test, tau).mean(dim=1)   # (B,)
+        signal_crps = crps_from_quantiles(signal_q, f_test, tau).mean(dim=1)  # (B,)
+        noise_crps = crps_from_quantiles(noise_q, eps_test, tau).mean(dim=1)  # (B,)
 
         S = self.num_conv_samples
         u = torch.rand(B, test_size, S, device=device)
         v = torch.rand(B, test_size, S, device=device)
-        f_s = sample_from_quantiles(signal_q, tau, u)      # (B, test, S)
-        eps_s = sample_from_quantiles(noise_q, tau, v)     # (B, test, S)
-        y_s = f_s + eps_s                                  # (B, test, S)
-        obs_crps = energy_crps(y_s, y_test).mean(dim=1)    # (B,)
+        f_s = sample_from_quantiles(signal_q, tau, u)  # (B, test, S)
+        eps_s = sample_from_quantiles(noise_q, tau, v)  # (B, test, S)
+        y_s = f_s + eps_s  # (B, test, S)
+        obs_crps = energy_crps(y_s, y_test).mean(dim=1)  # (B,)
 
         return {"obs": obs_crps, "signal": signal_crps, "noise": noise_crps}
 

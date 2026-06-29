@@ -1,11 +1,11 @@
 import random
 
 import torch
-from torch import Tensor
 
 # vendored TabICL types reached only here (Adapter seam).
 from tabicl.prior._mlp_scm import MLPSCM
 from tabicl.prior._reg2cls import torch_nanstd
+from torch import Tensor
 
 
 def _batched_outputs(scm: MLPSCM, causes: Tensor, M: int) -> list[Tensor]:
@@ -27,11 +27,11 @@ def _batched_outputs(scm: MLPSCM, causes: Tensor, M: int) -> list[Tensor]:
     Returns:
         List of per-layer outputs, each (M, seq_len, dim), == forward()'s outputs[2:].
     """
-    h = scm.layers[0](causes)                              # (T, hidden) — noise-free
-    h = h.unsqueeze(0).expand(M, *h.shape).contiguous()    # (M, T, hidden)
+    h = scm.layers[0](causes)  # (T, hidden) — noise-free
+    h = h.unsqueeze(0).expand(M, *h.shape).contiguous()  # (M, T, hidden)
     outs = []
     for layer in scm.layers[1:]:
-        h = layer(h)                                       # GaussianNoise draws M·T·dim noises
+        h = layer(h)  # GaussianNoise draws M·T·dim noises
         outs.append(h)
     return outs
 
@@ -67,7 +67,7 @@ def mlp_signal_labels(
     outs = _batched_outputs(scm, causes, M)  # each (M, T, dim)
 
     if scm.is_causal:
-        flat = torch.cat(outs, dim=-1)                          # (M, T, W)
+        flat = torch.cat(outs, dim=-1)  # (M, T, W)
         width = flat.shape[-1]
         # Index selection — mirrors MLPSCM.handle_outputs, computed ONCE.
         if scm.in_clique:
@@ -85,12 +85,12 @@ def mlp_signal_labels(
         if scm.sort_features:
             indices_X, _ = torch.sort(indices_X)
 
-        X_raw = flat[0][:, indices_X]            # (T, num_features) — actual draw 0
-        y_all = flat[:, :, indices_y]            # (M, T, num_outputs)
+        X_raw = flat[0][:, indices_X]  # (T, num_features) — actual draw 0
+        y_all = flat[:, :, indices_y]  # (M, T, num_outputs)
     else:
         # Non-causal: X = causes, y = final output layer.
         X_raw = causes
-        y_all = outs[-1]                         # (M, T, num_outputs)
+        y_all = outs[-1]  # (M, T, num_outputs)
 
     y_raw = y_all[0]
     f_raw = y_all.mean(dim=0)

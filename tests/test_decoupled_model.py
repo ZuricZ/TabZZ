@@ -1,7 +1,7 @@
 import torch
 
-from tabzz.config.base import ModelConfig
 from tabzz.adapters.tabicl_model import TabICLModel
+from tabzz.config.base import ModelConfig
 from tabzz.interfaces.dataset import SyntheticBatch
 
 
@@ -34,11 +34,12 @@ def test_non_decoupled_model_unchanged():
     cfg.decoupled_head = False
     model = TabICLModel(cfg, device="cpu")
     out = model.forward_train(_batch())
-    assert out.shape == (2, 8, 99)        # single monotone head
+    assert out.shape == (2, 8, 99)  # single monotone head
 
 
 def test_decoupled_model_loss_backward_step():
     import torch
+
     from tabzz.losses.decoupled import DecoupledLoss
 
     cfg = ModelConfig.tiny()
@@ -60,8 +61,8 @@ def test_decoupled_model_loss_backward_step():
     loss_fn = DecoupledLoss(num_quantiles=99, num_conv_samples=16)
     opt = torch.optim.AdamW(model.trainable_parameters(), lr=1e-3)
 
-    pred = model.forward_train(batch)            # (B, test, 2*99)
-    per = loss_fn(pred, batch)                   # (B,)
+    pred = model.forward_train(batch)  # (B, test, 2*99)
+    per = loss_fn(pred, batch)  # (B,)
     assert per.shape == (B,)
     loss = per.mean()
     opt.zero_grad(set_to_none=True)

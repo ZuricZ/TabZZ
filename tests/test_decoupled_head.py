@@ -5,7 +5,7 @@ from tabzz.losses.decoupled_head import DecoupledHead
 
 def test_output_shape_is_2m():
     head = DecoupledHead(d_model=16, num_quantiles=99)
-    src = torch.randn(3, 20, 16)          # (B, T, d_model)
+    src = torch.randn(3, 20, 16)  # (B, T, d_model)
     out = head(src)
     assert out.shape == (3, 20, 2 * 99)
 
@@ -26,5 +26,5 @@ def test_noise_head_is_per_dataset_identical_across_rows():
     head = DecoupledHead(d_model=16, num_quantiles=51)
     src = torch.randn(2, 12, 16)
     out = head(src)
-    noise_q = out[..., 51:]               # (B, T, m)
+    noise_q = out[..., 51:]  # (B, T, m)
     assert torch.allclose(noise_q[:, 0, :], noise_q[:, 7, :], atol=1e-6)

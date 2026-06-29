@@ -8,11 +8,13 @@ from tabzz.losses.signal_crps import SignalCRPS
 
 def _batch(B, T, train, y, f):
     return SyntheticBatch(
-        X=torch.zeros(B, T, 3), y=y,
+        X=torch.zeros(B, T, 3),
+        y=y,
         d=torch.full((B,), 3, dtype=torch.long),
         seq_lens=torch.full((B,), T, dtype=torch.long),
         train_sizes=torch.full((B,), train, dtype=torch.long),
-        task="regression", f_signal=f,
+        task="regression",
+        f_signal=f,
     )
 
 
@@ -50,7 +52,8 @@ def test_signal_crps_zero_when_signal_is_point_mass_at_f():
 def test_signal_crps_requires_f_signal():
     B, T, train, m = 2, 8, 4, 51
     batch = SyntheticBatch(
-        X=torch.zeros(B, T, 3), y=torch.randn(B, T),
+        X=torch.zeros(B, T, 3),
+        y=torch.randn(B, T),
         d=torch.full((B,), 3, dtype=torch.long),
         seq_lens=torch.full((B,), T, dtype=torch.long),
         train_sizes=torch.full((B,), train, dtype=torch.long),

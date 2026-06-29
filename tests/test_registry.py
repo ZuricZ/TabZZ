@@ -23,6 +23,7 @@ def test_unknown_name_raises():
 
 def test_make_loss_decoupled():
     from tabzz.losses.decoupled import DecoupledLoss
+
     loss = make_loss("decoupled", num_quantiles=99, lambda_nu=0.1)
     assert isinstance(loss, DecoupledLoss)
     assert loss.num_quantiles == 99
@@ -31,6 +32,7 @@ def test_make_loss_decoupled():
 
 def test_make_loss_signal_crps():
     from tabzz.losses.signal_crps import SignalCRPS
+
     loss = make_loss("signal_crps", num_quantiles=99)
     assert isinstance(loss, SignalCRPS)
     assert loss.num_quantiles == 99

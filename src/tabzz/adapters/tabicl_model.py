@@ -56,6 +56,7 @@ class TabICLModel(Model):
         if is_regression:
             if getattr(cfg, "decoupled_head", False):
                 from tabzz.adapters.tabicl_head import install_decoupled_head
+
                 install_decoupled_head(self.module)
             elif getattr(cfg, "monotone_head", True):
                 install_monotone_head(self.module)

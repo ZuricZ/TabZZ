@@ -1,6 +1,6 @@
 import torch
 
-from tabzz.losses.quantile_ops import sample_from_quantiles, energy_crps
+from tabzz.losses.quantile_ops import energy_crps, sample_from_quantiles
 
 
 def _tau(m: int) -> torch.Tensor:
@@ -12,7 +12,7 @@ def test_sample_from_uniform_quantiles_recovers_u():
     # Uniform(0,1) and inverse-CDF sampling at u returns ~u.
     m = 99
     tau = _tau(m)
-    q = tau.clone().expand(4, m)          # (B=4, m)
+    q = tau.clone().expand(4, m)  # (B=4, m)
     u = torch.rand(4, 50)
     s = sample_from_quantiles(q, tau, u)
     assert s.shape == (4, 50)

@@ -1,5 +1,5 @@
-from tabzz.losses.monotone_head import MonotoneQuantileHead
 from tabzz.losses.decoupled_head import DecoupledHead
+from tabzz.losses.monotone_head import MonotoneQuantileHead
 
 # vendored TabICL is reached only here, never edited (Adapter seam).
 

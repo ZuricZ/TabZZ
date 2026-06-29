@@ -74,7 +74,8 @@ def test_decoupled_loss_exact_components():
 def test_requires_f_signal():
     B, T, train, m = 2, 8, 4, 51
     batch = SyntheticBatch(
-        X=torch.zeros(B, T, 3), y=torch.randn(B, T),
+        X=torch.zeros(B, T, 3),
+        y=torch.randn(B, T),
         d=torch.full((B,), 3, dtype=torch.long),
         seq_lens=torch.full((B,), T, dtype=torch.long),
         train_sizes=torch.full((B,), train, dtype=torch.long),
@@ -83,6 +84,7 @@ def test_requires_f_signal():
     pred = torch.randn(B, T - train, 2 * m)
     loss = DecoupledLoss(num_quantiles=m)
     import pytest
+
     with pytest.raises(ValueError, match="requires batch.f_signal"):
         loss(pred, batch)
 

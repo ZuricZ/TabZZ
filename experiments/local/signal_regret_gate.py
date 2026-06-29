@@ -8,20 +8,21 @@ and positive. Reports per-step excess / ESS / mean informativeness I(D).
 Run:
     conda run -n tabzz python -m experiments.local.signal_regret_gate --device cuda --steps 30
 """
+
 import argparse
 import sys
 import time
 
 import torch
 
-from tabzz.config.base import ModelConfig, PriorConfig, LearnableHPConfig, TiltConfig
 from tabzz.adapters.tabicl_model import TabICLModel
+from tabzz.config.base import LearnableHPConfig, ModelConfig, PriorConfig, TiltConfig
+from tabzz.eval.informativeness import signal_informativeness
+from tabzz.losses.decoupled import DecoupledLoss
+from tabzz.losses.signal_crps import SignalCRPS
+from tabzz.priors.baselines import SignalRegretBaseline
 from tabzz.priors.learnable_hp_prior import LearnableHPPrior
 from tabzz.priors.tilted_prior import TiltedPrior
-from tabzz.losses.signal_crps import SignalCRPS
-from tabzz.losses.decoupled import DecoupledLoss
-from tabzz.priors.baselines import SignalRegretBaseline
-from tabzz.eval.informativeness import signal_informativeness
 from tabzz.training.scheme import AlternatingScheme
 from tabzz.utils.seed import set_seed
 
@@ -58,8 +59,11 @@ def main():
     prior = LearnableHPPrior(
         cfg=LearnableHPConfig(),
         prior_cfg=PriorConfig(
-            task="regression", batch_size=args.batch_size, max_seq_len=args.seq_len,
-            privileged=True, privileged_mc_samples=args.mc_samples,
+            task="regression",
+            batch_size=args.batch_size,
+            max_seq_len=args.seq_len,
+            privileged=True,
+            privileged_mc_samples=args.mc_samples,
         ),
         device=args.device,
     )
@@ -71,12 +75,21 @@ def main():
     theta_opt = torch.optim.AdamW(model.trainable_parameters(), lr=1e-3)
     phi_opt = torch.optim.SGD(prior.parameters(), lr=1e-2)
     tilt_cfg = TiltConfig(
-        beta=1.0, beta_mode="ess", ess_target_frac=0.5,
-        stop_grad=True, reference_refresh_every=1,
+        beta=1.0,
+        beta_mode="ess",
+        ess_target_frac=0.5,
+        stop_grad=True,
+        reference_refresh_every=1,
     )
     scheme = AlternatingScheme(
-        model, tilted, train_loss, theta_opt, tilt_cfg,
-        grad_clip=1.0, phi_optimizer=phi_opt, guard_cfg=LearnableHPConfig(),
+        model,
+        tilted,
+        train_loss,
+        theta_opt,
+        tilt_cfg,
+        grad_clip=1.0,
+        phi_optimizer=phi_opt,
+        guard_cfg=LearnableHPConfig(),
     )
 
     print("=" * 64)
@@ -107,11 +120,14 @@ def main():
                 iw = float((w * iod[finite]).sum())
             else:
                 iu = iw = float("nan")
-            log(f"step {s+1}/{args.steps}  excess={m['mean_excess']:.4f}  beta={m['beta']:.2f}  "
+            log(
+                f"step {s + 1}/{args.steps}  excess={m['mean_excess']:.4f}  beta={m['beta']:.2f}  "
                 f"ess={m['ess_frac']:.3f}  obs={obs:.3f}  sig={sig:.3f}  noi={noi:.3f}  "
-                f"I(D)u={iu:+.3f}  I(D)w={iw:+.3f}")
+                f"I(D)u={iu:+.3f}  I(D)w={iw:+.3f}"
+            )
         if time.perf_counter() - _T0 > args.max_seconds:
-            log("*** ABORTED — over budget ***"); sys.exit(2)
+            log("*** ABORTED — over budget ***")
+            sys.exit(2)
 
 
 if __name__ == "__main__":

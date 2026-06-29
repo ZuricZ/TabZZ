@@ -39,12 +39,12 @@ class DecoupledHead(nn.Module):
             Tensor of shape (B, T, 2·num_quantiles): signal quantiles followed by
             the per-dataset noise quantiles broadcast across the T rows.
         """
-        signal_q = self.signal_head(src)                       # (B, T, m)
+        signal_q = self.signal_head(src)  # (B, T, m)
         # Pool over all rows (train+test) for the per-dataset noise law. This is
         # leakage-free: it pools the representation, not labels, and the test
         # inputs x are not privileged. Training-only head, so test-row presence
         # at inference is moot. Do not "fix" this to train-rows-only.
-        pooled = src.mean(dim=1, keepdim=True)                 # (B, 1, d_model)
-        noise_q = self.noise_head(pooled)                      # (B, 1, m)
-        noise_q = noise_q.expand(-1, src.shape[1], -1)         # (B, T, m)
-        return torch.cat([signal_q, noise_q], dim=-1)          # (B, T, 2m)
+        pooled = src.mean(dim=1, keepdim=True)  # (B, 1, d_model)
+        noise_q = self.noise_head(pooled)  # (B, 1, m)
+        noise_q = noise_q.expand(-1, src.shape[1], -1)  # (B, T, m)
+        return torch.cat([signal_q, noise_q], dim=-1)  # (B, T, 2m)

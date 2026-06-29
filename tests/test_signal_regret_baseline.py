@@ -8,7 +8,8 @@ from tabzz.priors.baselines import SignalRegretBaseline, make_baseline
 
 def _batch(B=3, T=8):
     return SyntheticBatch(
-        X=torch.zeros(B, T, 3), y=torch.randn(B, T),
+        X=torch.zeros(B, T, 3),
+        y=torch.randn(B, T),
         d=torch.full((B,), 3, dtype=torch.long),
         seq_lens=torch.full((B,), T, dtype=torch.long),
         train_sizes=torch.full((B,), 4, dtype=torch.long),

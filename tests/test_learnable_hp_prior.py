@@ -278,8 +278,13 @@ def test_privileged_batch_carries_f_signal():
     prior = LearnableHPPrior(
         cfg=LearnableHPConfig(),
         prior_cfg=PriorConfig(
-            task="regression", batch_size=2, max_seq_len=64,
-            min_features=4, max_features=6, privileged=True, privileged_mc_samples=8,
+            task="regression",
+            batch_size=2,
+            max_seq_len=64,
+            min_features=4,
+            max_features=6,
+            privileged=True,
+            privileged_mc_samples=8,
         ),
         device="cpu",
     )
@@ -335,7 +340,13 @@ def test_sampled_hps_stay_within_documented_band():
         prior_cfg=PriorConfig(task="regression", batch_size=1, max_seq_len=32),
         device="cpu",
     )
-    caps = {"num_causes": 12, "num_layers": 6, "hidden_dim": 130, "init_std": 10.0, "noise_std": 0.3}
+    caps = {
+        "num_causes": 12,
+        "num_layers": 6,
+        "hidden_dim": 130,
+        "init_std": 10.0,
+        "noise_std": 0.3,
+    }
     torch.manual_seed(0)
     for _ in range(300):
         hp, _, _ = prior._sample_hp_values()

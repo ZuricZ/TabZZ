@@ -6,9 +6,7 @@ from torch import Tensor
 from tabzz.interfaces.dataset import SyntheticBatch
 
 
-def signal_informativeness(
-    batch: SyntheticBatch, n_estimators: int = 50, seed: int = 0
-) -> Tensor:
+def signal_informativeness(batch: SyntheticBatch, n_estimators: int = 50, seed: int = 0) -> Tensor:
     """Per-dataset signal R²: how learnable the privileged f_τ is from X.
 
     A logged diagnostic (NOT a gate). Estimates I(D) = Var_x(E[f|x]) / Var_x(f)
