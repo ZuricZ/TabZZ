@@ -12,6 +12,19 @@ dependencies = [
     "scikit-learn>=1.8",
 ]
 
+[project.optional-dependencies]
+# Strong GBDT reference for the regret baseline. Optional: RegretBaseline falls
+# back to sklearn HistGradientBoosting when CatBoost is absent.
+regret = ["catboost>=1.2"]
+# Everything needed to run the full test suite and the linter.
+dev = [
+    "pytest>=8",
+    "ruff>=0.6",
+    "catboost>=1.2",
+    "pandas>=2.0",
+    "xgboost>=2.0",
+]
+
 [project.scripts]
 tabzz-train = "train:main"
 
@@ -21,3 +34,15 @@ where = ["src"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-v"
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+extend-exclude = ["third_party"]
+
+[tool.ruff.lint]
+# E/F: pyflakes + pycodestyle, I: import sorting, UP: pyupgrade, B: bugbear.
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"

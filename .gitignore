@@ -14,10 +14,21 @@ build/
 venv/
 env/
 
-# PyTest
+# PyTest / Ruff
 .pytest_cache/
 .coverage
 htmlcov/
+.ruff_cache/
+
+# LaTeX build artifacts
+*.synctex.gz
+*.aux
+*.log
+*.out
+
+# Local scratch / experiment outputs
+bench_sample.py
+runs/
 
 # IDE
 .idea/
