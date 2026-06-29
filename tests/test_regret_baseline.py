@@ -70,7 +70,7 @@ def test_regret_baseline_min_train_uses_trivial_floor():
 
 
 def test_regret_baseline_default_backend_is_catboost_when_available():
-    from tabzz.priors.baselines import _HAS_CATBOOST
+    from tabzz.priors.baselines.regret import _HAS_CATBOOST
     rb = RegretBaseline(CRPSLoss(num_quantiles=99), num_quantiles=99)
     assert rb.backend == ("catboost" if _HAS_CATBOOST else "histgbr")
 

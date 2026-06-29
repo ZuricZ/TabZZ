@@ -1,11 +1,18 @@
+"""Alternating saddle-point scheme (D1 adversarial prior refinement).
+
+`AlternatingScheme` interleaves an IS-weighted θ (model) update with an optional
+REINFORCE φ (prior) update on the same tilted batch — the general two-player
+game of paper Eq. 16. Depends on the TiltedPrior decorator for sampling, the
+tilt utilities for β/ESS, and `reweight_loss` for IS aggregation.
+"""
+
 import torch
 import torch.nn as nn
 
-from tabzz.config.base import TiltConfig, LearnableHPConfig, RoundConfig
+from tabzz.config.base import LearnableHPConfig, TiltConfig
 from tabzz.interfaces.loss import Loss
 from tabzz.interfaces.model import Model
-from tabzz.priors.baselines import Baseline
-from tabzz.priors.tilt import snis_weights, solve_beta_for_ess
+from tabzz.priors.tilt import solve_beta_for_ess
 from tabzz.priors.tilted_prior import TiltedPrior
 from tabzz.training.reweight import reweight_loss
 
@@ -166,9 +173,7 @@ class AlternatingScheme:
                 phi_loss = -pseudo_loss.sum()
 
                 if self.guard_cfg is not None and self.phi_optimizer is not None:
-                    from tabzz.priors.hp_guards import (
-                        kl_from_init, entropy_floor, clamp_phi,
-                    )
+                    from tabzz.priors.hp_guards import entropy_floor, kl_from_init
                     if hasattr(base, "phi") and hasattr(base, "phi_0"):
                         kl = kl_from_init(base.phi, base.phi_0)
                         ent = entropy_floor(base.phi, self.guard_cfg.min_entropy)
@@ -224,130 +229,6 @@ class AlternatingScheme:
             "mean_excess": float(excess.mean().item()),
             "kl_phi": kl_phi_val,
             "mean_phi_entropy": mean_entropy_val,
-            "beta": float(effective_beta),
-            "ess_frac": float(ess_frac),
-        }
-
-
-class RoundBasedScheme:
-    """Frozen-regret round-based post-training scheme (paper §6).
-
-    Each round:
-      1. Cache regret g_k = ℓ_θ(D) − ℓ★(D) for a full batch under no_grad.
-      2. Compute SNIS weights w from g_k and beta (fixed for the round).
-      3. Run steps_per_round IS-weighted θ-updates (no φ update — φ frozen).
-      4. Optionally update beta via ESS targeting (from previous round's g).
-
-    The distillation anchor d_C²(Q_θ, Q_{θ0}) is a stub (gamma=0 disables it).
-
-    Args:
-        model: TabICLModel (theta parameters).
-        tilted_prior: TiltedPrior that samples batches (phi frozen — not updated).
-        loss_fn: Loss function (ScoringRule, e.g. CRPSLoss).
-        reference_loss_fn: Baseline that gives ℓ★ per dataset (e.g. RegretBaseline).
-        optimizer: Optimizer built from model.trainable_parameters() — for LoRA
-            post-training this contains only A/B matrices; for pre-training (lora_rank=0)
-            it contains all parameters.
-        round_cfg: RoundConfig controlling rounds, beta, gamma, etc.
-        grad_clip: Max gradient norm. Defaults to 1.0.
-    """
-
-    def __init__(
-        self,
-        model: Model,
-        tilted_prior: TiltedPrior,
-        loss_fn: Loss,
-        reference_loss_fn: Baseline,
-        optimizer: torch.optim.Optimizer,
-        round_cfg: RoundConfig,
-        grad_clip: float = 1.0,
-    ) -> None:
-        """Initializes RoundBasedScheme.
-
-        Args:
-            model: TabICLModel (theta parameters).
-            tilted_prior: TiltedPrior that samples batches (phi frozen — not updated).
-            loss_fn: Loss function (ScoringRule, e.g. CRPSLoss).
-            reference_loss_fn: Baseline that gives ℓ★ per dataset.
-            optimizer: Optimizer built from model.trainable_parameters(). For LoRA
-                post-training, construct as:
-                ``torch.optim.AdamW(model.trainable_parameters(), lr=cfg.lr)``
-                This ensures only LoRA A/B matrices are updated, not frozen base weights.
-            round_cfg: RoundConfig controlling rounds, beta, gamma, etc.
-            grad_clip: Max gradient norm. Defaults to 1.0.
-        """
-        self.model = model
-        self.tilted_prior = tilted_prior
-        self.loss_fn = loss_fn
-        self.reference_loss_fn = reference_loss_fn
-        self.optimizer = optimizer
-        self.round_cfg = round_cfg
-        self.grad_clip = grad_clip
-        self.tilted_prior.beta = round_cfg.beta
-
-    def run_round(self, generator: torch.Generator) -> dict:
-        """Run one full round: cache regret → steps_per_round theta updates.
-
-        Args:
-            generator: PyTorch RNG for reproducible sampling.
-
-        Returns:
-            dict with keys:
-                "loss" (float): Mean IS-weighted loss over steps in the round.
-                "mean_excess" (float): Mean g_k across the cached batch.
-                "beta" (float): Effective inverse temperature used this round.
-                "ess_frac" (float): Effective sample size fraction ESS / B.
-        """
-        base = self.tilted_prior.base
-        if hasattr(base, "batch_size"):
-            batch_size = base.batch_size
-        else:
-            batch_size = base._dataset.batch_size
-
-        # Step 1: cache g_k under no_grad.
-        self.model.eval()
-        with torch.no_grad():
-            raw_batch = base.sample(batch_size, generator=generator)
-            logits = self.model.forward_train(raw_batch)
-            per_loss = self.loss_fn(logits, raw_batch)
-            ref_score = self.reference_loss_fn(raw_batch).to(per_loss.device)
-            g_k = (per_loss - ref_score).clamp(min=0.0)
-
-        # Solve beta if ESS mode; otherwise use the stored beta.
-        if self.round_cfg.beta_mode == "ess":
-            self.tilted_prior.beta = solve_beta_for_ess(g_k, self.round_cfg.ess_target_frac)
-        effective_beta = self.tilted_prior.beta
-
-        # Compute SNIS weights from cached g_k (constant for the round).
-        weights = snis_weights(g_k, effective_beta)  # (B,), no grad
-
-        ess = float(1.0 / (weights ** 2).sum().item())
-        ess_frac = ess / batch_size
-
-        # Step 2: steps_per_round IS-weighted theta updates on the SAME cached
-        # batch. The weights index this batch's datasets; resampling fresh batches
-        # here would apply each frozen weight to an unrelated dataset (the slots
-        # don't correspond), which is incoherent. Frozen regret = compute the
-        # weights once, then take steps_per_round steps on that batch. Data
-        # diversity comes across rounds (a fresh batch each round).
-        self.model.train()
-        step_losses = []
-        for _ in range(self.round_cfg.steps_per_round):
-            self.optimizer.zero_grad(set_to_none=True)
-            step_logits = self.model.forward_train(raw_batch)
-            step_per_loss = self.loss_fn(step_logits, raw_batch)
-            loss = reweight_loss(step_per_loss, weights)
-            # Distillation anchor (stub — gamma=0 disables).
-            if self.round_cfg.gamma > 0.0:
-                loss = loss  # placeholder; full impl in later phase
-            loss.backward()
-            nn.utils.clip_grad_norm_(self.model.parameters(), self.grad_clip)
-            self.optimizer.step()
-            step_losses.append(loss.item())
-
-        return {
-            "loss": float(sum(step_losses) / len(step_losses)),
-            "mean_excess": float(g_k.mean().item()),
             "beta": float(effective_beta),
             "ess_frac": float(ess_frac),
         }
