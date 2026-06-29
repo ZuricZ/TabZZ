@@ -2,6 +2,16 @@
 
 Research repository for regression upgrades over [TabICL v2](https://github.com/soda-inria/tabicl) (ICML 2026 SOTA tabular foundation model).
 
+## Motivation — we own the prior
+
+The defining advantage of Prior-Data Fitted Networks (PFNs — the family TabICL and TabPFN belong to) over traditional LLMs is that **we own the data-generating process.** The model is trained entirely on synthetic datasets drawn from a prior we control, so the prior is a *design surface* — the most direct lever there is on what the model learns.
+
+Today that prior is hand-built by trial and error. As models scale, that won't hold: prior design will have to be **automated, and the natural way to automate it is adversarial** — let the data distribution chase the model's weaknesses. This matters first and foremost at **pre-training**, where the prior *is* the training data; post-training a released checkpoint is the same game run on a frozen model. The catch, familiar from GANs, is that adversarial training is fragile and finely balanced. This repository is a first step toward making adversarial prior generation **robust at both stages** — shaping the prior *during* pre-training, and as a stable post-training reduction.
+
+The key to that robustness is the **aleatoric (noise) floor.** A naive adversary maximizes raw loss; with no noise floor the "hardest" datasets are simply the noisiest, so an MLP-SCM prior collapses into pure noise — APT-style adversarial pre-training hits exactly this and has to *reinitialize the prior* whenever it degenerates. We instead reward **regret against a strong reference**: a proper scoring rule scored against a GBDT, or — during pre-training — against the prior's own noiseless signal (the `decoupled-icl` branch). The irreducible noise cancels in the subtraction, so the adversary targets *learnable* difficulty and collapse is ruled out by construction.
+
+---
+
 Two contributions, designed to compose:
 
 1. **Direction 1 — Adversarial prior refinement:** reshape the data the model trains on to concentrate on datasets where it underperforms its attainable optimum. Importance-tilted priors (DRO → IS → REINFORCE) at two levels: dataset-level SNIS reweighting and HP-level learnable prior parameters, with a gradient-boosted-tree **regret** reward.
