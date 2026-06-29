@@ -950,6 +950,36 @@ protocol includes a no-regression panel (performance on a uniform
 $p_{\phi_0}$ holdout and on the datasets where the checkpoint already beats
 the reference) to verify the guard empirically.
 
+\paragraph{Low-rank or full? Evidence from per-dataset finetuning.}
+The choice of a low-rank update deserves comment against the one systematic
+study of finetuning TabPFNv2 to date. Rubachev et al.\
+\cite{ftTFM2025} compare full finetuning against parameter-efficient
+alternatives (LoRA, last-layer, layer-norm/head/embedding) across diverse
+downstream datasets and reach the opposite default to ours: \emph{full}
+finetuning is both the most effective and, surprisingly, the most
+time-efficient adaptation, while the overfitting that earlier
+finetuning work on the first-generation TabPFN invoked to motivate partial
+updates did not materialize at TabPFNv2's $7$M-parameter scale. Two things reconcile this
+with our Freeze~3. First, the regimes differ: their finetuning adapts the
+released checkpoint to a \emph{single} real downstream dataset, where the
+only risk is overfitting that one task; ours post-trains on a tilted
+\emph{synthetic} distribution, where the risk is the checkpoint drifting off
+the prior's bulk while chasing the high-regret tail. Our rank constraint is
+therefore not an overfitting prophylactic but the hard form of the
+trust region \eqref{eq:anchor}, and the soft anchor $\gamma\Lambda$ is the
+form that survives if their finding argues for a higher rank: nothing in the
+scheme requires $r\ll\dim\theta$ once the no-regression panel certifies the
+checkpoint is preserved, and full-rank updates under the anchor are the
+$r=\dim\theta$ end of the same family. Second, their mechanistic analysis is
+direct support for where we place the adapters. They find that finetuning
+helps chiefly by sharpening inter-sample attention, so that the query--key
+dot products between a test object and the in-context training rows come to
+reflect target similarity more faithfully---a retrieval view of TabPFNv2's
+prediction. The datasets our regret reward selects are exactly those where
+this attention is presently mis-sharpened relative to the reference, and our
+update is applied to the in-context-learning attention blocks \eqref{eq:lora}
+precisely so that the post-training signal can act on that mechanism.
+
 \subsection{The algorithm}\label{sec:algorithm}
 
 The three freezes leave the procedure of Algorithm~\ref{alg:posttrain}.
@@ -1305,40 +1335,35 @@ None of this changes the objective: \eqref{eq:head} is a reparametrization of
 the same quantile vector, so the CRPS being minimized is unchanged and the
 stability comes for free.
 
-\paragraph{Initialization: the increments need a negative bias.} The
-cumulation \eqref{eq:head} is degenerate at initialization unless the softplus
-pre-activations are biased, for a reason specific to the dense grid. Adjacent
-predicted quantiles are separated by $\delta_l=\mathrm{softplus}(z_l)$ for a
-pre-activation $z_l$, so the implied predictive density at that level is
-$f\approx\Delta\tau/\delta_l$ with $\Delta\tau=1/(m-1)$: the increment scale
-\emph{is} the inverse density. Two limits are degenerate: $\delta_l\to0$ sends
-$f\to\infty$ (a point mass at the median), and $\delta_l\to\infty$ sends
-$f\to0$ (mass leaves the window, $F_\theta\equiv\tfrac12$). A zero-initialized
-output layer gives $z_l\approx0$, hence $\delta_l=\mathrm{softplus}(0)=\ln2
-\approx0.69$ uniformly; summed over the $(m-1)/2\approx499$ steps to each tail
-(at $m=999$) this places the extreme quantiles at $\pm499\ln2\approx\pm346$, a
-predictive of spread $\approx700$ against standardized, unit-scale targets.
-Inside the target window the CDF barely departs from $\tfrac12$, so the CRPS is
-both enormous (in our runs $\approx58$ in standardized target units) and,
-because the predictive is essentially fixed and target-independent, nearly
-identical on every dataset. The second effect is the damaging one here: a
-constant per-dataset loss makes the regret constant, the tilt uniform, and the
-curriculum vacuous --- there is nothing to concentrate on. The head defect thus
-does not merely inflate the loss scale, it silently disables the entire scheme.
-
-We therefore initialize each increment logit with a negative bias, so the
-initial increments reproduce a sensible reference scale. Solving
-$\mathrm{softplus}(b)=\delta_{\mathrm{ref}}$ gives
-$b=\log\!\big(e^{\delta_{\mathrm{ref}}}-1\big)$; a uniform bias $b\approx-5$
-gives $\delta=\mathrm{softplus}(-5)\approx0.0067$, half-width
-$\approx499\times0.0067\approx3.4$, and spread $\approx6.8$, restoring
-unit-scale predictives and dropping the CRPS to $\approx0.7$, now varying
-across datasets so the tilt regains signal. The per-level refinement
-$b_l=\log\!\big(e^{\,\Phi^{-1}(\tau_l)-\Phi^{-1}(\tau_{l-1})}-1\big)$ reproduces
-a standard-normal predictive exactly. The bias also keeps $z_l$ clear of the
-collapse region: since $\mathrm{softplus}'(z)=\sigma(z)$, the point-mass limit
-$\delta_l\to0$ ($z_l\to-\infty$) has vanishing gradient $\sigma(z_l)\to0$ and
-is a trap, whereas a finite negative bias leaves the increments adaptable.
+\paragraph{Initialization: the increments need a negative bias.} The head
+builds its predictive by cumulating softplus increments outward from the
+median, so the half-width of the distribution is the sum
+$S=\sum_{l=1}^{n}\mathrm{softplus}(a_l)$ over the $n=\tfrac{m-1}{2}$ increments
+per side. At initialization the output weights are small, so every
+pre-activation sits near its bias $\beta$ and the increments are all roughly
+equal, giving $S\approx n\,\mathrm{softplus}(\beta)$; with the default
+$\beta=0$ this is $n\ln2\approx346$ at $m=999$, enormous against unit-scale
+targets. Such a predictive is essentially flat over the data range ---
+$F_\theta(y)=\tfrac12+\tfrac{y}{2S}\approx\tfrac12$ for $|y|\ll S$ --- so it
+carries almost no information about $y$. This is the degeneracy, and it is
+quietly fatal to the curriculum: against $G_0=N(0,1)$ one finds
+$\E[\CRPS]=\tfrac{S}{6}+\tfrac{1}{\sqrt\pi}+O(1)$, with all of the
+$y$-dependence confined to the $O(1)$ term, so the loss is $O(S)$ but varies
+only $O(1)$ from one dataset to the next. The regret
+$g_\theta=\ltheta-\lref$ is therefore constant to leading order, the tilt
+weights $\hat w_i\propto e^{\beta g_i}$ are uniform up to $O(1/S)$, and there is
+nothing for the curriculum to concentrate on --- the mis-scaled head removes
+the very regret variance the method exploits. The cure is to set the increment
+scale at initialization by biasing the logits so the $m-1$ initial increments
+sum to a target support width $W_{\mathrm{ref}}$ (the scale of the standardized
+targets, a few units): $\mathrm{softplus}(\beta)=W_{\mathrm{ref}}/(m-1)$, i.e.
+$\beta=\log\!\big(e^{W_{\mathrm{ref}}/(m-1)}-1\big)\approx-5$ for unit-scale
+targets (e.g.\ $W_{\mathrm{ref}}\approx7$ at $m=999$; or, exactly,
+$b_l=\log(e^{\delta_l}-1)$ with
+$\delta_l=\Phi^{-1}(\tau_{c+l})-\Phi^{-1}(\tau_{c+l-1})$ to reproduce
+$N(0,1)$); this also keeps the increments clear of the opposite collapse
+$\delta_l\to0$, where $\partial\delta_l/\partial a_l=\sigma(a_l)\to0$ leaves no
+gradient to re-inflate them.
 
 \section{The Assembled Objective}\label{sec:final}
 
