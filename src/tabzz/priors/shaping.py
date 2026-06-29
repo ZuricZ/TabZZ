@@ -1,4 +1,3 @@
-import torch
 from torch import Tensor
 
 
@@ -29,7 +28,7 @@ def reinforce_grad(
         (B,) pseudo-loss. Call .sum().backward() on result.
     """
     g = excess_losses.detach()
-    advantage = (g - g.mean()).detach()   # (B,) variance-reduced reward; stop-grad
+    advantage = (g - g.mean()).detach()  # (B,) variance-reduced reward; stop-grad
     # Pseudo-loss: gradient w.r.t. log_probs equals advantage (REINFORCE).
     # The constant term (advantage) does not affect the gradient but ensures
     # the returned tensor faithfully reflects the reward signal at log_probs=0.

@@ -14,19 +14,21 @@ Checks implemented:
     L1.6  (light) gamma>0 does not crash; loss stays finite
 """
 
-import sys
 import math
+import sys
+
 import torch
 
 from tabzz.utils.seed import set_seed
-
 
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
 
+
 def _make_reg_batch(B: int = 4, T: int = 32, H: int = 5):
     from tabzz.interfaces.dataset import SyntheticBatch
+
     return SyntheticBatch(
         X=torch.randn(B, T, H),
         y=torch.rand(B, T),
@@ -40,6 +42,7 @@ def _make_reg_batch(B: int = 4, T: int = 32, H: int = 5):
 def _make_reg_model(lora_rank: int = 0):
     from tabzz.adapters.tabicl_model import TabICLModel
     from tabzz.config.base import ModelConfig
+
     cfg = ModelConfig.tiny()
     cfg.task = "regression"
     cfg.lora_rank = lora_rank
@@ -56,6 +59,7 @@ class _RegressionPrior:
 
     def sample(self, batch_size: int, *, generator: torch.Generator):
         from tabzz.interfaces.dataset import SyntheticBatch
+
         B, T, H = batch_size, self._T, self._H
         N = T // 2
         return SyntheticBatch(
@@ -73,7 +77,7 @@ def _make_reg_prior():
 
 
 def _ess(weights: torch.Tensor) -> float:
-    return float((weights.sum() ** 2) / (weights ** 2).sum())
+    return float((weights.sum() ** 2) / (weights**2).sum())
 
 
 def check(name: str, passed: bool, reason: str = "") -> bool:
@@ -87,15 +91,17 @@ def check(name: str, passed: bool, reason: str = "") -> bool:
 # L1.1 — ESS drops monotonically as beta rises
 # ---------------------------------------------------------------------------
 
+
 def l1_1_ess_monotone():
     from tabzz.priors.tilt import snis_weights
+
     torch.manual_seed(0)
     g = torch.tensor([0.1, 0.5, 2.0, 0.3, 1.8, 0.0, 3.1, 0.7])
     betas = [0.0, 0.5, 1.0, 2.0, 4.0]
     ess_vals = [_ess(snis_weights(g, b)) for b in betas]
     # ESS should be non-increasing (it won't be strictly monotone if g is flat)
     monotone = all(ess_vals[i] >= ess_vals[i + 1] - 1e-6 for i in range(len(ess_vals) - 1))
-    reason = " ".join(f"β={b}→ESS={e:.2f}" for b, e in zip(betas, ess_vals))
+    reason = " ".join(f"β={b}→ESS={e:.2f}" for b, e in zip(betas, ess_vals, strict=True))
     return check("L1.1  ESS drops as β rises", monotone, reason)
 
 
@@ -103,9 +109,9 @@ def l1_1_ess_monotone():
 # L1.2 — Mean excess non-increasing over 3 rounds
 # ---------------------------------------------------------------------------
 
+
 def l1_2_regret_descent():
-    from tabzz.adapters.tabicl_prior import TabICLPrior
-    from tabzz.config.base import PriorConfig, RoundConfig
+    from tabzz.config.base import RoundConfig
     from tabzz.losses.crps import CRPSLoss
     from tabzz.priors.baselines import RegretBaseline
     from tabzz.priors.tilted_prior import TiltedPrior
@@ -119,7 +125,11 @@ def l1_2_regret_descent():
     tilted = TiltedPrior(prior, model, baseline, loss_fn, beta=1.0)
     optimizer = torch.optim.AdamW(model.trainable_parameters(), lr=1e-3)
     scheme = RoundBasedScheme(
-        model, tilted, loss_fn, baseline, optimizer,
+        model,
+        tilted,
+        loss_fn,
+        baseline,
+        optimizer,
         RoundConfig(rounds=3, steps_per_round=5, beta=1.0),
     )
 
@@ -139,6 +149,7 @@ def l1_2_regret_descent():
 # L1.4 — Crossing rate exactly 0 with monotone head
 # ---------------------------------------------------------------------------
 
+
 def l1_4_crossing_zero():
     from tabzz.eval.metrics import crossing_rate
 
@@ -157,6 +168,7 @@ def l1_4_crossing_zero():
 # L1.7 — Reward shift-invariance
 # ---------------------------------------------------------------------------
 
+
 def l1_7_shift_invariance():
     from tabzz.priors.tilt import snis_weights
 
@@ -168,8 +180,7 @@ def l1_7_shift_invariance():
         w_shifted = snis_weights(g + shift, beta)
         if not torch.allclose(w_base, w_shifted, atol=1e-5):
             return check(
-                "L1.7  Shift-invariance of SNIS weights", False,
-                f"shift={shift} changed weights"
+                "L1.7  Shift-invariance of SNIS weights", False, f"shift={shift} changed weights"
             )
     return check("L1.7  Shift-invariance of SNIS weights", True)
 
@@ -177,6 +188,7 @@ def l1_7_shift_invariance():
 # ---------------------------------------------------------------------------
 # L1.6 — gamma>0 runs without crash, loss stays finite
 # ---------------------------------------------------------------------------
+
 
 def l1_6_distillation_no_crash():
     from tabzz.config.base import RoundConfig
@@ -193,7 +205,11 @@ def l1_6_distillation_no_crash():
     tilted = TiltedPrior(prior, model, baseline, loss_fn, beta=1.0)
     optimizer = torch.optim.AdamW(model.trainable_parameters(), lr=1e-3)
     scheme = RoundBasedScheme(
-        model, tilted, loss_fn, baseline, optimizer,
+        model,
+        tilted,
+        loss_fn,
+        baseline,
+        optimizer,
         RoundConfig(rounds=1, steps_per_round=3, beta=1.0, gamma=0.1),
     )
     g = torch.Generator().manual_seed(0)
@@ -208,6 +224,7 @@ def l1_6_distillation_no_crash():
 # ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
+
 
 def main():
     print("TabZZ L1 mechanism diagnostics (ModelConfig.tiny, CPU)\n")

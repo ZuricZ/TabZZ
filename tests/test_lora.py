@@ -1,9 +1,9 @@
 import torch
 import torch.nn as nn
 
-from tabzz.config.base import ModelConfig
+from tabzz.adapters.lora import LoRALinear
 from tabzz.adapters.tabicl_model import TabICLModel
-from tabzz.adapters.lora import LoRALinear, apply_lora
+from tabzz.config.base import ModelConfig
 
 
 def test_lora_linear_output_shape():
@@ -111,6 +111,7 @@ def test_tabicl_model_lora_embedder_frozen():
 def test_tabicl_model_lora_forward_train():
     """LoRA model runs forward_train without error."""
     from tabzz.interfaces.dataset import SyntheticBatch
+
     cfg = ModelConfig.tiny()
     cfg.lora_rank = 4
     cfg.lora_stages = ["icl"]

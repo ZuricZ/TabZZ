@@ -1,12 +1,12 @@
 import numpy as np
 import torch
+
+# vendored TabICL import — only adapters/ may import from third_party
+from tabicl._sklearn.regressor import TabICLRegressor
 from torch import Tensor
 
 from tabzz.interfaces.dataset import SyntheticBatch
 from tabzz.losses.crps import crps_scorer
-
-# vendored TabICL import — only adapters/ may import from third_party
-from tabicl._sklearn.regressor import TabICLRegressor
 
 
 class RealTabICLRegressor:
@@ -52,6 +52,7 @@ class RealTabICLRegressor:
 
     def _trivial(self, y_tr, n_test):
         from scipy.stats import norm
+
         mu = float(np.mean(y_tr)) if len(y_tr) else 0.0
         sd = max(float(np.std(y_tr)) if len(y_tr) > 1 else 1.0, 1e-6)
         return np.tile(mu + sd * norm.ppf(self._tau), (n_test, 1))
@@ -77,9 +78,11 @@ class RealTabICLRegressor:
             else:
                 self._reg.fit(X[:train_size], y[:train_size])
                 qa = np.atleast_2d(
-                    np.asarray(self._reg.predict(
-                        X[train_size:], output_type="quantiles", alphas=list(self._alphas)
-                    ))
+                    np.asarray(
+                        self._reg.predict(
+                            X[train_size:], output_type="quantiles", alphas=list(self._alphas)
+                        )
+                    )
                 )
                 # Normalize orientation to (n_test, n_alphas).
                 if qa.shape[0] == len(self._alphas) and qa.shape[1] != len(self._alphas):

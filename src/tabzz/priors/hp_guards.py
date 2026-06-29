@@ -4,18 +4,17 @@ import torch
 import torch.nn as nn
 from torch import Tensor
 
-
 CLAMP_BOUNDS: dict[str, tuple[float, float]] = {
-    "init_std_log_mean":    (math.log(0.01),    math.log(10.0)),
-    "noise_std_log_mean":   (math.log(0.0001),  math.log(0.3)),
-    "num_layers_log_mean":  (math.log(2.0),     math.log(12.0)),
-    "num_causes_log_mean":  (math.log(1.0),     math.log(20.0)),
-    "hidden_dim_log_mean":  (math.log(4.0),     math.log(256.0)),
-    "init_std_log_std":     (-4.0, 2.0),
-    "noise_std_log_std":    (-4.0, 2.0),
-    "num_layers_log_std":   (-4.0, 2.0),
-    "num_causes_log_std":   (-4.0, 2.0),
-    "hidden_dim_log_std":   (-4.0, 2.0),
+    "init_std_log_mean": (math.log(0.01), math.log(10.0)),
+    "noise_std_log_mean": (math.log(0.0001), math.log(0.3)),
+    "num_layers_log_mean": (math.log(2.0), math.log(12.0)),
+    "num_causes_log_mean": (math.log(1.0), math.log(20.0)),
+    "hidden_dim_log_mean": (math.log(4.0), math.log(256.0)),
+    "init_std_log_std": (-4.0, 2.0),
+    "noise_std_log_std": (-4.0, 2.0),
+    "num_layers_log_std": (-4.0, 2.0),
+    "num_causes_log_std": (-4.0, 2.0),
+    "hidden_dim_log_std": (-4.0, 2.0),
     "mlp_dropout_prob_log_b": (-2.0, 4.0),
     "mlp_dropout_prob_log_k": (-2.0, 4.0),
 }
@@ -65,8 +64,12 @@ def kl_from_init(phi: nn.ParameterDict, phi_0: dict[str, Tensor]) -> Tensor:
             # KL(Beta(b,k) || Beta(b_0,k_0)) = log B(b_0,k_0) - log B(b,k) + ...
             # log B(a,c) = lgamma(a) + lgamma(c) - lgamma(a+c)
             kl = (
-                torch.lgamma(b_0) + torch.lgamma(k_0) - torch.lgamma(b_0 + k_0)
-                - torch.lgamma(b) - torch.lgamma(k) + torch.lgamma(b + k)
+                torch.lgamma(b_0)
+                + torch.lgamma(k_0)
+                - torch.lgamma(b_0 + k_0)
+                - torch.lgamma(b)
+                - torch.lgamma(k)
+                + torch.lgamma(b + k)
                 + (b - b_0) * torch.digamma(b)
                 + (k - k_0) * torch.digamma(k)
                 + (b_0 + k_0 - b - k) * torch.digamma(b + k)

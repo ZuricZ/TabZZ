@@ -68,18 +68,14 @@ def test_round_update_has_round_cfg():
     """All configs with update='round' must have a non-None round_cfg."""
     for name, cfg in CONFIGS.items():
         if cfg.update == "round":
-            assert cfg.round_cfg is not None, (
-                f"{name}: update='round' but round_cfg is None"
-            )
+            assert cfg.round_cfg is not None, f"{name}: update='round' but round_cfg is None"
 
 
 def test_saddle_update_has_tilt_cfg():
     """All configs with update='saddle' must have a non-None tilt_cfg."""
     for name, cfg in CONFIGS.items():
         if cfg.update == "saddle":
-            assert cfg.tilt_cfg is not None, (
-                f"{name}: update='saddle' but tilt_cfg is None"
-            )
+            assert cfg.tilt_cfg is not None, f"{name}: update='saddle' but tilt_cfg is None"
 
 
 def test_learnable_prior_has_learnable_hp_cfg():

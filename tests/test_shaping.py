@@ -1,4 +1,5 @@
 import torch
+
 from tabzz.priors.shaping import reinforce_grad
 
 
@@ -48,8 +49,8 @@ def test_reinforce_grad_matches_policy_gradient_direction():
     # So d log_p_i / d phi = (z_i - phi)
     phi = torch.tensor(0.0, requires_grad=True)
     z = torch.linspace(-2.0, 2.0, B)
-    log_probs = -0.5 * (z - phi) ** 2   # (B,) — grad-carrying
-    excess = z.detach().clone()         # reward = z (higher z = harder dataset)
+    log_probs = -0.5 * (z - phi) ** 2  # (B,) — grad-carrying
+    excess = z.detach().clone()  # reward = z (higher z = harder dataset)
 
     pseudo = reinforce_grad(log_probs, excess)
     pseudo.sum().backward()

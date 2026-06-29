@@ -1,11 +1,12 @@
-import torch
 import pytest
-from tabzz.adapters.tabicl_prior import TabICLPrior
+import torch
+
 from tabzz.adapters.tabicl_model import TabICLModel
+from tabzz.adapters.tabicl_prior import TabICLPrior
 from tabzz.config.base import ModelConfig, PriorConfig
-from tabzz.losses.nll import NLLLoss
-from tabzz.training.loop import train_step, TrainState
 from tabzz.eval.synthetic import eval_synthetic
+from tabzz.losses.nll import NLLLoss
+from tabzz.training.loop import TrainState, train_step
 from tabzz.utils.seed import set_seed
 
 
@@ -37,10 +38,10 @@ def test_loss_decreases_over_steps(setup):
     g.manual_seed(10)
     losses = []
     state = TrainState(step=0)
-    for i in range(20):
+    for _ in range(20):
         batch = prior.sample(4, generator=g)
-        l = train_step(model, batch, loss_fn, optimizer, state)
-        losses.append(l)
+        loss_val = train_step(model, batch, loss_fn, optimizer, state)
+        losses.append(loss_val)
         state.step += 1
     # not strictly decreasing but shouldn't explode
     assert losses[-1] < losses[0] * 2.0

@@ -1,13 +1,15 @@
 import numpy as np
 import torch
-import pytest
-from sklearn.neighbors import KNeighborsClassifier
 from sklearn.ensemble import RandomForestClassifier
+from sklearn.neighbors import KNeighborsClassifier
 
-from tabzz.priors.baselines import (
-    SklearnBaseline, SurrogateBaseline, ProgressBaseline, nll_scorer,
-)
 from tabzz.interfaces.dataset import SyntheticBatch
+from tabzz.priors.baselines import (
+    ProgressBaseline,
+    SklearnBaseline,
+    SurrogateBaseline,
+    nll_scorer,
+)
 
 
 def _make_batch(B=4, T=20, H=6, C=3, train_n=15):
@@ -21,6 +23,7 @@ def _make_batch(B=4, T=20, H=6, C=3, train_n=15):
 
 
 # --- SklearnBaseline ---
+
 
 def test_sklearn_baseline_shape():
     baseline = SklearnBaseline(KNeighborsClassifier(n_neighbors=3))
@@ -67,6 +70,7 @@ def test_sklearn_baseline_custom_scoring_fn():
 
 # --- SurrogateBaseline alias ---
 
+
 def test_surrogate_baseline_is_sklearn_baseline():
     assert isinstance(SurrogateBaseline(), SklearnBaseline)
 
@@ -89,8 +93,10 @@ def test_surrogate_baseline_no_grad():
 
 # --- nll_scorer ---
 
+
 def test_nll_scorer_returns_positive_float():
     from sklearn.neighbors import KNeighborsClassifier
+
     X = np.random.randn(20, 4)
     y = np.random.randint(0, 3, 20)
     est = KNeighborsClassifier(n_neighbors=3).fit(X, y)
@@ -101,8 +107,8 @@ def test_nll_scorer_returns_positive_float():
 
 # --- ProgressBaseline ---
 
+
 def test_progress_baseline_before_update():
-    baseline = ProgressBaseline()
     assert (ProgressBaseline()(_make_batch()) == 0).all()
 
 

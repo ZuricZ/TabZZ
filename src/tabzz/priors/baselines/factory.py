@@ -47,6 +47,5 @@ def make_baseline(name: str, loss_fn=None) -> Baseline:
             return OracleBaseline(loss_fn)
         return RegretBaseline(loss_fn)
     raise ValueError(
-        f"Unknown baseline '{name}'. Choose from: 'progress', 'surrogate', "
-        "'regret', 'oracle'."
+        f"Unknown baseline '{name}'. Choose from: 'progress', 'surrogate', 'regret', 'oracle'."
     )

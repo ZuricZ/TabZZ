@@ -3,10 +3,10 @@ from dataclasses import dataclass
 import torch
 from torch import Tensor
 
-from tabzz.interfaces.prior import Prior
-from tabzz.interfaces.model import Model
-from tabzz.interfaces.loss import Loss
 from tabzz.interfaces.dataset import SyntheticBatch
+from tabzz.interfaces.loss import Loss
+from tabzz.interfaces.model import Model
+from tabzz.interfaces.prior import Prior
 from tabzz.interfaces.scoring import ScoringRule
 from tabzz.priors.baselines import Baseline
 from tabzz.priors.tilt import snis_weights
@@ -24,7 +24,7 @@ class WeightedBatch:
 
     batch: SyntheticBatch
     weights: Tensor  # (B,)
-    excess: Tensor   # (B,)
+    excess: Tensor  # (B,)
 
 
 class TiltedPrior(Prior):
@@ -94,6 +94,7 @@ class TiltedPrior(Prior):
         eval_batch = batch
         if batch.X.requires_grad or batch.y.requires_grad:
             from dataclasses import replace
+
             eval_batch = replace(batch, X=batch.X.detach(), y=batch.y.detach())
 
         # Stop-grad forward: compute l_theta without touching the training graph.
@@ -101,8 +102,8 @@ class TiltedPrior(Prior):
         was_training = self.model.module.training
         self.model.eval()
         with torch.no_grad():
-            logits = self.model.forward_train(eval_batch)       # (B, test_size, C)
-            per_dataset_loss = self.loss_fn(logits, eval_batch) # (B,)
+            logits = self.model.forward_train(eval_batch)  # (B, test_size, C)
+            per_dataset_loss = self.loss_fn(logits, eval_batch)  # (B,)
         if was_training:
             self.model.train()
 
@@ -110,7 +111,7 @@ class TiltedPrior(Prior):
         baseline_vals = self.baseline(eval_batch).to(per_dataset_loss.device)  # (B,)
 
         # Excess: clamp >= 0 (model cannot be better than the floor by definition).
-        excess = (per_dataset_loss - baseline_vals).clamp(min=0.0)        # (B,)
+        excess = (per_dataset_loss - baseline_vals).clamp(min=0.0)  # (B,)
 
-        weights = snis_weights(excess, self.beta)                          # (B,)
+        weights = snis_weights(excess, self.beta)  # (B,)
         return WeightedBatch(batch=batch, weights=weights, excess=excess)

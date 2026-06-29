@@ -1,13 +1,13 @@
 # tests/test_crps.py
 import torch
-from tabzz.losses.crps import CRPSLoss, crps_from_quantiles, crps_scorer
-from tabzz.interfaces.scoring import ScoringRule
+
 from tabzz.interfaces.dataset import SyntheticBatch
+from tabzz.interfaces.scoring import ScoringRule
+from tabzz.losses.crps import CRPSLoss, crps_from_quantiles, crps_scorer
 
 
 def _crps_brute(q, y):
     # Energy form on the quantile sample: E|Z-y| - 0.5 E|Z-Z'|
-    m = q.shape[-1]
     term1 = (q - y.unsqueeze(-1)).abs().mean(dim=-1)
     z = q.unsqueeze(-1)
     zp = q.unsqueeze(-2)
@@ -76,6 +76,7 @@ def test_crps_backprops_to_quantiles():
 
 def test_crps_scorer_matches_torch():
     import numpy as np
+
     torch.manual_seed(0)
     m = 99
     q = torch.cumsum(torch.rand(5, m) + 0.05, dim=-1)
@@ -88,5 +89,6 @@ def test_crps_scorer_matches_torch():
 
 def test_ridge_not_implemented():
     import pytest
+
     with pytest.raises(NotImplementedError):
         CRPSLoss(num_quantiles=99, eta=0.1)

@@ -100,20 +100,18 @@ class AlternatingScheme:
             self._cached_weighted = self.tilted_prior.sample(batch_size, generator=generator)
         weighted = self._cached_weighted
         batch = weighted.batch
-        weights = weighted.weights   # (B,), no grad
-        excess = weighted.excess     # (B,), no grad
+        weights = weighted.weights  # (B,), no grad
+        excess = weighted.excess  # (B,), no grad
 
         # When beta_mode=="ess", solve beta from this batch's excess and store it
         # for the next step (one-step lag; beta is a slowly-adapted meta-parameter).
         if self.tilt_cfg.beta_mode == "ess":
-            effective_beta = solve_beta_for_ess(
-                excess, self.tilt_cfg.ess_target_frac
-            )
+            effective_beta = solve_beta_for_ess(excess, self.tilt_cfg.ess_target_frac)
             self.tilted_prior.beta = effective_beta
 
         # ESS fraction: (Σwᵢ)² / Σwᵢ² divided by B.
         # weights already sum to 1 (softmax), so unnormalized ESS = 1 / Σwᵢ².
-        ess = float(1.0 / (weights ** 2).sum().item())
+        ess = float(1.0 / (weights**2).sum().item())
         ess_frac = ess / batch_size
 
         # Phase B: the batch carries grad to phi through X/y. The theta step treats
@@ -124,14 +122,15 @@ class AlternatingScheme:
         theta_batch = batch
         if is_reparam:
             from dataclasses import replace
+
             theta_batch = replace(batch, X=batch.X.detach(), y=batch.y.detach())
 
         # Outer step: update theta with IS-weighted loss.
         self.model.train()
         self.optimizer.zero_grad(set_to_none=True)
-        logits = self.model.forward_train(theta_batch)    # (B, test_size, C)
-        per_loss = self.loss_fn(logits, theta_batch)      # (B,)
-        loss = reweight_loss(per_loss, weights)           # scalar
+        logits = self.model.forward_train(theta_batch)  # (B, test_size, C)
+        per_loss = self.loss_fn(logits, theta_batch)  # (B,)
+        loss = reweight_loss(per_loss, weights)  # scalar
         loss.backward()
         nn.utils.clip_grad_norm_(self.model.parameters(), self.grad_clip)
         self.optimizer.step()
@@ -149,7 +148,7 @@ class AlternatingScheme:
             try:
                 from tabzz.priors.shaping import reinforce_grad
 
-                log_probs = base.log_prob(batch)                    # (B,) from phi
+                log_probs = base.log_prob(batch)  # (B,) from phi
 
                 if self.tilt_cfg.stop_grad:
                     # Default: use the pre-computed stop-grad excess from sampling.
@@ -162,9 +161,7 @@ class AlternatingScheme:
                         fresh_logits = self.model.forward_train(batch)
                         fresh_per_loss = self.loss_fn(fresh_logits, batch)
                     self.model.train()
-                    fresh_baseline = self.tilted_prior.baseline(batch).to(
-                        fresh_per_loss.device
-                    )
+                    fresh_baseline = self.tilted_prior.baseline(batch).to(fresh_per_loss.device)
                     phi_excess = (fresh_per_loss - fresh_baseline).clamp(min=0.0)
 
                 pseudo_loss = reinforce_grad(log_probs, phi_excess)
@@ -174,6 +171,7 @@ class AlternatingScheme:
 
                 if self.guard_cfg is not None and self.phi_optimizer is not None:
                     from tabzz.priors.hp_guards import entropy_floor, kl_from_init
+
                     if hasattr(base, "phi") and hasattr(base, "phi_0"):
                         kl = kl_from_init(base.phi, base.phi_0)
                         ent = entropy_floor(base.phi, self.guard_cfg.min_entropy)
@@ -190,9 +188,7 @@ class AlternatingScheme:
                                 p = base.phi[key].softmax(dim=-1)
                                 H = -(p * p.log().clamp(min=-20.0)).sum()
                                 entropies.append(H.item())
-                        mean_entropy_val = (
-                            sum(entropies) / len(entropies) if entropies else 0.0
-                        )
+                        mean_entropy_val = sum(entropies) / len(entropies) if entropies else 0.0
 
                 if is_reparam:
                     # Phase B pathwise term: grad flows through the live grad-carrying
@@ -203,10 +199,10 @@ class AlternatingScheme:
                     # a detached control variate (theta_batch is already detached).
                     self.model.eval()
                     live_logits = self.model.forward_train(batch)
-                    live_loss = self.loss_fn(live_logits, batch)          # (B,), grad->phi
+                    live_loss = self.loss_fn(live_logits, batch)  # (B,), grad->phi
                     self.model.train()
-                    live_base = self.tilted_prior.baseline(theta_batch).detach().to(
-                        live_loss.device
+                    live_base = (
+                        self.tilted_prior.baseline(theta_batch).detach().to(live_loss.device)
                     )
                     pathwise_excess = (live_loss - live_base).clamp(min=0.0)
                     phi_loss = phi_loss + (-pathwise_excess.mean())
@@ -218,6 +214,7 @@ class AlternatingScheme:
                     self.phi_optimizer.zero_grad(set_to_none=True)
                     if self.guard_cfg is not None and hasattr(base, "phi"):
                         from tabzz.priors.hp_guards import clamp_phi
+
                         clamp_phi(base.phi)
 
             except NotImplementedError:

@@ -18,7 +18,9 @@ def _seed_all(seed: int) -> None:
     random.seed(seed)
 
 
-def _make_scm(std_val: float, requires_grad: bool = False) -> tuple[DifferentiableMLPSCM, torch.Tensor]:
+def _make_scm(
+    std_val: float, requires_grad: bool = False
+) -> tuple[DifferentiableMLPSCM, torch.Tensor]:
     """Construct a DifferentiableMLPSCM with deterministic eps_W and mask_W buffers.
 
     Caller MUST call _seed_all(0) immediately before invoking this function so

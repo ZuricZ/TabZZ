@@ -1,6 +1,6 @@
 import torch
-import pytest
-from tabzz.priors.tilt import snis_weights, beta_from_kl_budget, tilted_objective
+
+from tabzz.priors.tilt import beta_from_kl_budget, snis_weights, tilted_objective
 
 
 def test_snis_weights_sum_to_one():

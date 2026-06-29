@@ -1,6 +1,7 @@
 import torch
-from tabzz.losses.nll import NLLLoss
+
 from tabzz.interfaces.dataset import SyntheticBatch
+from tabzz.losses.nll import NLLLoss
 
 
 def _make_batch(B=4, T=16, H=8, C=3, train_n=12):
@@ -16,7 +17,7 @@ def _make_batch(B=4, T=16, H=8, C=3, train_n=12):
 def test_nll_loss_shape():
     loss_fn = NLLLoss()
     batch = _make_batch(B=4, T=16, C=3, train_n=12)
-    logits = torch.randn(4, 4, 3)   # (B=4, test_size=4, C=3)
+    logits = torch.randn(4, 4, 3)  # (B=4, test_size=4, C=3)
     losses = loss_fn(logits, batch)
     assert losses.shape == (4,)
     assert (losses >= 0).all()
@@ -26,7 +27,7 @@ def test_nll_loss_perfect_predictions_near_zero():
     loss_fn = NLLLoss()
     B, test_size, C = 2, 4, 3
     batch = _make_batch(B=B, T=16, C=C, train_n=12)
-    batch.y[:, 12:] = 0   # all test labels = class 0
+    batch.y[:, 12:] = 0  # all test labels = class 0
     logits = torch.full((B, test_size, C), -1e6)
     logits[:, :, 0] = 10.0  # all mass on class 0
     losses = loss_fn(logits, batch)

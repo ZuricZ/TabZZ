@@ -1,9 +1,9 @@
-import torch
 import pytest
-from pathlib import Path
-from tabzz.utils.seed import set_seed
+import torch
+
+from tabzz.utils.checkpoint import load_checkpoint, save_checkpoint
 from tabzz.utils.device import get_device
-from tabzz.utils.checkpoint import save_checkpoint, load_checkpoint
+from tabzz.utils.seed import set_seed
 
 
 def test_set_seed_reproducibility():
@@ -29,5 +29,5 @@ def test_checkpoint_roundtrip(tmp_path):
     meta = load_checkpoint(str(path), new_model, new_opt)
     assert meta["epoch"] == 3
     assert meta["loss"] == pytest.approx(0.5)
-    for p1, p2 in zip(model.parameters(), new_model.parameters()):
+    for p1, p2 in zip(model.parameters(), new_model.parameters(), strict=True):
         assert torch.allclose(p1, p2)

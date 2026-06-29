@@ -25,11 +25,11 @@ def _make_prior(cfg, device: str):
         A Prior instance (TabICLPrior or LearnableHPPrior).
     """
     from tabzz.adapters.tabicl_prior import TabICLPrior
-    from tabzz.config.base import PriorConfig
 
     prior_cfg = cfg.prior_cfg
     if cfg.prior == "learnable":
         from tabzz.priors.learnable_hp_prior import LearnableHPPrior
+
         return LearnableHPPrior(
             cfg=cfg.learnable_hp_cfg,
             prior_cfg=prior_cfg,
@@ -58,14 +58,10 @@ def _run_saddle(cfg, model, prior, loss_fn, baseline, device: str, seed: int) ->
     tc = cfg.tilt_cfg
     tilted = TiltedPrior(prior, model, baseline, loss_fn, beta=tc.beta)
 
-    optimizer = torch.optim.AdamW(
-        model.trainable_parameters(), lr=cfg.training_cfg.lr
-    )
+    optimizer = torch.optim.AdamW(model.trainable_parameters(), lr=cfg.training_cfg.lr)
     phi_optimizer = None
     if cfg.prior == "learnable" and cfg.learnable_hp_cfg is not None:
-        phi_optimizer = torch.optim.AdamW(
-            prior.parameters(), lr=cfg.learnable_hp_cfg.phi_lr
-        )
+        phi_optimizer = torch.optim.AdamW(prior.parameters(), lr=cfg.learnable_hp_cfg.phi_lr)
 
     scheme = AlternatingScheme(
         model=model,
@@ -111,9 +107,7 @@ def _run_round(cfg, model, prior, loss_fn, baseline, device: str, seed: int) -> 
     rc = cfg.round_cfg
     tilted = TiltedPrior(prior, model, baseline, loss_fn, beta=rc.beta)
 
-    optimizer = torch.optim.AdamW(
-        model.trainable_parameters(), lr=cfg.training_cfg.lr
-    )
+    optimizer = torch.optim.AdamW(model.trainable_parameters(), lr=cfg.training_cfg.lr)
     scheme = RoundBasedScheme(
         model=model,
         tilted_prior=tilted,
@@ -166,9 +160,9 @@ def main() -> None:
         type=int,
         default=None,
         help="Override TiltConfig.reference_refresh_every for saddle configs: "
-             "recompute the (expensive CatBoost) regret reference every N theta "
-             "steps and reuse it in between, instead of every step. No effect on "
-             "round configs (frozen-regret scheme already amortizes per round).",
+        "recompute the (expensive CatBoost) regret reference every N theta "
+        "steps and reuse it in between, instead of every step. No effect on "
+        "round configs (frozen-regret scheme already amortizes per round).",
     )
     args = parser.parse_args()
 

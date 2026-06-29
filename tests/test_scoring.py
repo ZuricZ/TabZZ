@@ -1,8 +1,9 @@
 # tests/test_scoring.py
 import torch
+
+from tabzz.interfaces.dataset import SyntheticBatch
 from tabzz.interfaces.scoring import ScoringRule
 from tabzz.losses.nll import NLLLoss
-from tabzz.interfaces.dataset import SyntheticBatch
 
 
 def _make_batch(B=4, T=16, H=8, C=3, train_n=12):

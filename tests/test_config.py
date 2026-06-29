@@ -1,4 +1,4 @@
-from tabzz.config.base import TrainingConfig, ModelConfig, PriorConfig, TiltConfig
+from tabzz.config.base import ModelConfig, PriorConfig, TiltConfig, TrainingConfig
 
 
 def test_training_config_defaults():

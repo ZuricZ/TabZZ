@@ -1,6 +1,5 @@
 from dataclasses import dataclass
 
-import torch
 from torch import Tensor
 
 
@@ -16,10 +15,10 @@ class SyntheticBatch:
         train_sizes: (B,)       — number of train rows per dataset
     """
 
-    X: Tensor            # (B, T, H)
-    y: Tensor            # (B, T)
-    d: Tensor            # (B,)
-    seq_lens: Tensor     # (B,)
+    X: Tensor  # (B, T, H)
+    y: Tensor  # (B, T)
+    d: Tensor  # (B,)
+    seq_lens: Tensor  # (B,)
     train_sizes: Tensor  # (B,)
     task: str = "classification"
 

@@ -1,9 +1,8 @@
 import torch
-import numpy as np
-from tabzz.priors.baselines import RegretBaseline
-from tabzz.losses.crps import CRPSLoss
+
 from tabzz.interfaces.dataset import SyntheticBatch
-from tabzz.interfaces.scoring import ScoringRule
+from tabzz.losses.crps import CRPSLoss
+from tabzz.priors.baselines import RegretBaseline
 
 
 def _reg_batch(B=3, T=32, H=5, train_n=24):
@@ -19,6 +18,7 @@ def _reg_batch(B=3, T=32, H=5, train_n=24):
 
 def test_regret_baseline_is_baseline():
     from tabzz.priors.baselines import Baseline
+
     rb = RegretBaseline(CRPSLoss(num_quantiles=99), num_quantiles=99)
     assert isinstance(rb, Baseline)
 
@@ -51,9 +51,7 @@ def test_regret_baseline_lower_than_random_model():
     batch = _reg_batch(B=4, T=64, H=3, train_n=48)
     ref_score = rb(batch).mean().item()
     # Random quantile forecast: random sorted values over wide range
-    rand_score = CRPSLoss(num_quantiles=99)(
-        torch.randn(4, 16, 99) * 10, batch
-    ).mean().item()
+    rand_score = CRPSLoss(num_quantiles=99)(torch.randn(4, 16, 99) * 10, batch).mean().item()
     assert ref_score < rand_score
 
 
@@ -71,6 +69,7 @@ def test_regret_baseline_min_train_uses_trivial_floor():
 
 def test_regret_baseline_default_backend_is_catboost_when_available():
     from tabzz.priors.baselines.regret import _HAS_CATBOOST
+
     rb = RegretBaseline(CRPSLoss(num_quantiles=99), num_quantiles=99)
     assert rb.backend == ("catboost" if _HAS_CATBOOST else "histgbr")
 

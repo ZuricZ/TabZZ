@@ -21,6 +21,7 @@ from .base import Baseline
 
 try:
     from catboost import CatBoostRegressor
+
     _HAS_CATBOOST = True
 except ImportError:  # pragma: no cover - exercised only where catboost is absent
     _HAS_CATBOOST = False
@@ -103,13 +104,14 @@ class RegretBaseline(Baseline):
                 thread_count=1,
             )
             model.fit(X_tr, y_tr)
-            qa = np.atleast_2d(np.asarray(model.predict(X_te)))   # (test_size, K)
-            qa = np.sort(qa, axis=1)                              # enforce non-crossing
+            qa = np.atleast_2d(np.asarray(model.predict(X_te)))  # (test_size, K)
+            qa = np.sort(qa, axis=1)  # enforce non-crossing
             # Interpolate each row from K anchors up to the full τ grid. np.interp
             # clamps the extreme <α_min / >α_max tails flat — deliberate: extreme
             # quantiles are unidentifiable on tiny data, and this is assumption-free.
-            q = np.stack([np.interp(self._tau, self._ref_alphas, qa[r])
-                          for r in range(qa.shape[0])], axis=0)
+            q = np.stack(
+                [np.interp(self._tau, self._ref_alphas, qa[r]) for r in range(qa.shape[0])], axis=0
+            )
             return q
 
         # HistGBR fallback: point predictor -> Gaussian from global residual σ.
@@ -129,8 +131,8 @@ class RegretBaseline(Baseline):
         """
         mu = float(np.mean(y_tr)) if len(y_tr) else 0.0
         sd = max(float(np.std(y_tr)) if len(y_tr) > 1 else 1.0, 1e-6)
-        q_row = mu + sd * scipy_norm.ppf(self._tau)        # (m,)
-        return np.tile(q_row, (n_test, 1))                 # (n_test, m)
+        q_row = mu + sd * scipy_norm.ppf(self._tau)  # (m,)
+        return np.tile(q_row, (n_test, 1))  # (n_test, m)
 
     def __call__(self, batch: SyntheticBatch) -> Tensor:
         """Fit a GBDT per dataset, predict quantiles, score with CRPS.
@@ -162,8 +164,8 @@ class RegretBaseline(Baseline):
             else:
                 q = self._predict_quantiles(
                     X_np[:train_size], y_np[:train_size], X_np[train_size:]
-                )                                                          # (test_size, m)
-            crps_per_row = crps_scorer(q, y_te, self._tau)                 # (test_size,)
+                )  # (test_size, m)
+            crps_per_row = crps_scorer(q, y_te, self._tau)  # (test_size,)
             scores.append(float(crps_per_row.mean()))
 
         return torch.tensor(scores, dtype=torch.float32)

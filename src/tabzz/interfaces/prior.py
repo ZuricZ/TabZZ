@@ -13,9 +13,7 @@ class Prior(ABC):
     """
 
     @abstractmethod
-    def sample(
-        self, batch_size: int, *, generator: torch.Generator
-    ) -> SyntheticBatch:
+    def sample(self, batch_size: int, *, generator: torch.Generator) -> SyntheticBatch:
         """Sample a batch of synthetic datasets.
 
         Args:

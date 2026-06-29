@@ -8,8 +8,10 @@ Usage:
     python train.py --mode learnable --steps 1000
 
     # Full run on GPU with checkpointing:
-    python train.py --mode learnable --steps 50000 --device cuda --log-every 100 --checkpoint runs/exp1.pt
+    python train.py --mode learnable --steps 50000 --device cuda \
+        --log-every 100 --checkpoint runs/exp1.pt
 """
+
 import argparse
 import sys
 
@@ -35,27 +37,42 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         description="Train TabZZ Direction 1 (adversarial prior refinement).",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
-    p.add_argument("--mode", choices=["base", "learnable"], default="base",
-                   help="'base' = fixed TabICLPrior; 'learnable' = LearnableHPPrior with phi updates")
+    p.add_argument(
+        "--mode",
+        choices=["base", "learnable"],
+        default="base",
+        help="'base' = fixed TabICLPrior; 'learnable' = LearnableHPPrior with phi updates",
+    )
     p.add_argument("--steps", type=int, default=1000, help="Number of training steps")
-    p.add_argument("--device", default="auto",
-                   help="Torch device: 'cpu', 'cuda', or 'auto' (picks cuda if available)")
+    p.add_argument(
+        "--device",
+        default="auto",
+        help="Torch device: 'cpu', 'cuda', or 'auto' (picks cuda if available)",
+    )
     p.add_argument("--seed", type=int, default=42, help="RNG seed")
     p.add_argument("--lr", type=float, default=1e-4, help="Theta (model) learning rate")
-    p.add_argument("--phi-lr", type=float, default=1e-3,
-                   help="Phi (prior) learning rate [learnable mode only]")
+    p.add_argument(
+        "--phi-lr", type=float, default=1e-3, help="Phi (prior) learning rate [learnable mode only]"
+    )
     p.add_argument("--beta", type=float, default=1.0, help="SNIS inverse temperature")
-    p.add_argument("--batch-size", type=int, default=None,
-                   help="Override PriorConfig batch_size")
-    p.add_argument("--tiny", action="store_true",
-                   help="Use ModelConfig.tiny() — required for local GPU with 4 GB VRAM")
-    p.add_argument("--n-jobs", type=int, default=1,
-                   help="joblib workers for MLPSCM generation. >1 gives speedup on Linux "
-                        "(loky/fork); no benefit on Windows (spawn overhead). "
-                        "Forced to 1 when reparam=True.")
+    p.add_argument("--batch-size", type=int, default=None, help="Override PriorConfig batch_size")
+    p.add_argument(
+        "--tiny",
+        action="store_true",
+        help="Use ModelConfig.tiny() — required for local GPU with 4 GB VRAM",
+    )
+    p.add_argument(
+        "--n-jobs",
+        type=int,
+        default=1,
+        help="joblib workers for MLPSCM generation. >1 gives speedup on Linux "
+        "(loky/fork); no benefit on Windows (spawn overhead). "
+        "Forced to 1 when reparam=True.",
+    )
     p.add_argument("--log-every", type=int, default=100, help="Print metrics every N steps")
-    p.add_argument("--checkpoint", default=None,
-                   help="Path to save checkpoint (saved every --log-every steps)")
+    p.add_argument(
+        "--checkpoint", default=None, help="Path to save checkpoint (saved every --log-every steps)"
+    )
     return p.parse_args(argv)
 
 
@@ -63,9 +80,7 @@ def main(argv: list[str] | None = None) -> None:
     args = parse_args(argv)
 
     device = (
-        ("cuda" if torch.cuda.is_available() else "cpu")
-        if args.device == "auto"
-        else args.device
+        ("cuda" if torch.cuda.is_available() else "cpu") if args.device == "auto" else args.device
     )
     print(f"device={device}  mode={args.mode}  steps={args.steps}  seed={args.seed}")
 
@@ -80,9 +95,11 @@ def main(argv: list[str] | None = None) -> None:
 
     if args.mode == "base":
         from tabzz.adapters.tabicl_prior import TabICLPrior
+
         prior = TabICLPrior(prior_cfg, device=device)
     else:
         from tabzz.priors.learnable_hp_prior import LearnableHPPrior
+
         hp_cfg = LearnableHPConfig(phi_lr=args.phi_lr, n_jobs=args.n_jobs)
         prior = LearnableHPPrior(hp_cfg, prior_cfg, device=device)
         phi_opt = torch.optim.AdamW(prior.parameters(), lr=args.phi_lr)

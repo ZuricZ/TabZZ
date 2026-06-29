@@ -1,5 +1,6 @@
 # tests/test_regression_data.py
 import torch
+
 from tabzz.adapters.scm_factory import generate_scm_dataset
 from tabzz.interfaces.dataset import SyntheticBatch
 
@@ -40,7 +41,12 @@ def test_batch_task_field_roundtrips():
 
 def test_classification_path_default_unchanged():
     X, y, d = generate_scm_dataset(
-        hp_dict={}, seq_len=64, num_features=5, train_size=48,
-        max_features=20, max_classes=10, device="cpu",
+        hp_dict={},
+        seq_len=64,
+        num_features=5,
+        train_size=48,
+        max_features=20,
+        max_classes=10,
+        device="cpu",
     )
     assert y.dtype == torch.int64  # default task still discretizes

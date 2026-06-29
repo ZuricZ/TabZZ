@@ -1,7 +1,8 @@
-import torch
 import pytest
-from tabzz.adapters.tabicl_prior import TabICLPrior
+import torch
+
 from tabzz.adapters.tabicl_model import TabICLModel
+from tabzz.adapters.tabicl_prior import TabICLPrior
 from tabzz.config.base import ModelConfig, PriorConfig
 from tabzz.losses.nll import NLLLoss
 from tabzz.priors.baselines import SurrogateBaseline

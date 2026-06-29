@@ -1,9 +1,10 @@
-import torch
 import pytest
+import torch
+
 from tabzz.interfaces.dataset import SyntheticBatch
-from tabzz.interfaces.prior import Prior
 from tabzz.interfaces.loss import Loss
 from tabzz.interfaces.model import Model
+from tabzz.interfaces.prior import Prior
 
 
 def test_synthetic_batch_split():

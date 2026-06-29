@@ -42,7 +42,7 @@ def tilted_objective(
     Returns:
         Scalar weighted objective.
     """
-    weights = snis_weights(excess_losses, beta)   # (B,), no grad
+    weights = snis_weights(excess_losses, beta)  # (B,), no grad
     return (weights * per_dataset_losses).sum()
 
 
@@ -109,9 +109,9 @@ def solve_beta_for_ess(
 
     def ess(beta: float) -> float:
         log_w = beta * g
-        log_w = log_w - log_w.max()   # numerical stability
+        log_w = log_w - log_w.max()  # numerical stability
         w = log_w.exp()
-        return float((w.sum() ** 2) / (w ** 2).sum())
+        return float((w.sum() ** 2) / (w**2).sum())
 
     lo, hi = beta_min, beta_max
     for _ in range(n_iter):

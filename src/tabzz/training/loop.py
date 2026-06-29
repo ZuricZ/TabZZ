@@ -3,9 +3,9 @@ from dataclasses import dataclass
 import torch
 import torch.nn as nn
 
-from tabzz.interfaces.model import Model
-from tabzz.interfaces.loss import Loss
 from tabzz.interfaces.dataset import SyntheticBatch
+from tabzz.interfaces.loss import Loss
+from tabzz.interfaces.model import Model
 
 
 @dataclass
@@ -51,7 +51,7 @@ def train_step(
     device_str = next(model.parameters()).device.type
 
     with torch.amp.autocast(device_str, enabled=scaler is not None):
-        logits = model.forward_train(batch)        # (B, test_size, C)
+        logits = model.forward_train(batch)  # (B, test_size, C)
         per_dataset_loss = loss_fn(logits, batch)  # (B,)
         loss = per_dataset_loss.mean()
 

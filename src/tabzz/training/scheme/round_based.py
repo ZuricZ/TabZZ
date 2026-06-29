@@ -110,7 +110,7 @@ class RoundBasedScheme:
         # Compute SNIS weights from cached g_k (constant for the round).
         weights = snis_weights(g_k, effective_beta)  # (B,), no grad
 
-        ess = float(1.0 / (weights ** 2).sum().item())
+        ess = float(1.0 / (weights**2).sum().item())
         ess_frac = ess / batch_size
 
         # Step 2: steps_per_round IS-weighted theta updates on the SAME cached

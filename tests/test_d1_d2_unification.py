@@ -15,10 +15,10 @@ from tabzz.priors.baselines import (
     make_baseline,
 )
 
-
 # ---------------------------------------------------------------------------
 # ScoringRule protocol conformance
 # ---------------------------------------------------------------------------
+
 
 def test_crps_is_scoring_rule():
     assert isinstance(CRPSLoss(), ScoringRule)
@@ -33,6 +33,7 @@ def test_nll_is_scoring_rule():
 # ---------------------------------------------------------------------------
 # requires_proper_loss flag
 # ---------------------------------------------------------------------------
+
 
 def test_progress_baseline_does_not_require_proper_loss():
     assert ProgressBaseline().requires_proper_loss is False
@@ -55,6 +56,7 @@ def test_regret_baseline_requires_proper_loss():
 # ---------------------------------------------------------------------------
 # make_baseline factory
 # ---------------------------------------------------------------------------
+
 
 def test_make_baseline_progress():
     b = make_baseline("progress")
@@ -97,8 +99,10 @@ def test_make_baseline_unknown_raises():
 # TiltedPrior composability guard
 # ---------------------------------------------------------------------------
 
+
 def _make_tiny_batch():
     from tabzz.interfaces.dataset import SyntheticBatch
+
     B, T, H = 2, 16, 5
     return SyntheticBatch(
         X=torch.randn(B, T, H),
@@ -118,9 +122,7 @@ def _make_prior_and_model():
     cfg = ModelConfig.tiny()
     cfg.task = "regression"
     model = TabICLModel(cfg, device="cpu")
-    prior = TabICLPrior(
-        PriorConfig(batch_size=2, max_features=5, max_seq_len=16), device="cpu"
-    )
+    prior = TabICLPrior(PriorConfig(batch_size=2, max_features=5, max_seq_len=16), device="cpu")
     return model, prior
 
 
@@ -146,6 +148,7 @@ def test_tilted_prior_oracle_baseline_with_crps_ok():
 
 class _FakeNonProperLoss:
     """Stub loss that is NOT a ScoringRule (no is_strictly_proper)."""
+
     def __call__(self, prediction, batch):
         return torch.zeros(prediction.shape[0])
 
@@ -173,16 +176,14 @@ def test_tilted_prior_progress_baseline_with_non_proper_loss_ok():
 
 def test_tilted_prior_nll_with_oracle_ok():
     """NLL is a strictly proper scoring rule → OracleBaseline + NLL is valid."""
-    from tabzz.priors.tilted_prior import TiltedPrior
     from tabzz.adapters.tabicl_model import TabICLModel
     from tabzz.adapters.tabicl_prior import TabICLPrior
     from tabzz.config.base import ModelConfig, PriorConfig
+    from tabzz.priors.tilted_prior import TiltedPrior
 
     cfg = ModelConfig.tiny()
     model = TabICLModel(cfg, device="cpu")
-    prior = TabICLPrior(
-        PriorConfig(batch_size=2, max_features=5, max_seq_len=16), device="cpu"
-    )
+    prior = TabICLPrior(PriorConfig(batch_size=2, max_features=5, max_seq_len=16), device="cpu")
     loss = NLLLoss()
     baseline = OracleBaseline(loss)
     tp = TiltedPrior(prior, model, baseline, loss, beta=0.0)

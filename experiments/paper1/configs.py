@@ -14,7 +14,7 @@ The headline cell is: prior=tabicl, reward=regret, loss=crps, update=round,
 anchor=0.0.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from tabzz.config.base import (
     LearnableHPConfig,
@@ -180,6 +180,7 @@ def _tilt_cfg(reward: str) -> TiltConfig:
 # Named configs
 # ---------------------------------------------------------------------------
 
+
 def _make_headline(
     name: str,
     *,
@@ -232,8 +233,9 @@ def _make_headline(
     if update == "round":
         beta = 0.0 if "uniform_control" in base_name else 1.0
         if "stage0_smoke" in base_name:
-            rc = RoundConfig(rounds=2 if tiny else 3, steps_per_round=5 if tiny else 20,
-                             beta=beta, gamma=anchor)
+            rc = RoundConfig(
+                rounds=2 if tiny else 3, steps_per_round=5 if tiny else 20, beta=beta, gamma=anchor
+            )
         elif tiny:
             rc = _tiny_round_cfg(anchor)
             rc.beta = beta
@@ -288,7 +290,7 @@ _FULL_SPECS: list[dict] = [
     dict(
         name="uniform_control",
         prior="tabicl",
-        reward="regret",    # baseline computed but weights are flat (beta=0)
+        reward="regret",  # baseline computed but weights are flat (beta=0)
         loss="crps",
         update="round",
         anchor=0.0,
@@ -407,6 +409,4 @@ for _spec in _FULL_SPECS:
 
     # Tiny smoke variant
     _tiny_name = f"{_name}_tiny"
-    CONFIGS[_tiny_name] = _make_headline(
-        _tiny_name, seeds=[0], tiny=True, **_kwargs
-    )
+    CONFIGS[_tiny_name] = _make_headline(_tiny_name, seeds=[0], tiny=True, **_kwargs)

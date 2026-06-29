@@ -6,11 +6,10 @@ at the true test targets.
 """
 
 import torch
-import pytest
 
-from tabzz.priors.baselines import Baseline, OracleBaseline
-from tabzz.losses.crps import CRPSLoss, crps_from_quantiles
 from tabzz.interfaces.dataset import SyntheticBatch
+from tabzz.losses.crps import CRPSLoss, crps_from_quantiles
+from tabzz.priors.baselines import Baseline, OracleBaseline
 
 
 def _make_regression_batch(B: int = 3, train_n: int = 10, test_n: int = 5, H: int = 4):
@@ -29,6 +28,7 @@ def _make_regression_batch(B: int = 3, train_n: int = 10, test_n: int = 5, H: in
 # ---------------------------------------------------------------------------
 # Structural tests
 # ---------------------------------------------------------------------------
+
 
 def test_oracle_baseline_is_baseline_subclass():
     loss = CRPSLoss(num_quantiles=9)
@@ -62,6 +62,7 @@ def test_oracle_baseline_finite():
 # ---------------------------------------------------------------------------
 # Oracle semantics
 # ---------------------------------------------------------------------------
+
 
 def test_oracle_baseline_near_zero_floor():
     """Oracle floor should be near zero: a perfect prediction (point mass at y_true)
@@ -119,6 +120,4 @@ def test_oracle_baseline_regret_near_zero_for_good_model():
 
     regret = model_crps - oracle_floor
     # Regret should be near zero (both model and oracle achieve ~0 CRPS)
-    assert (regret.abs() < 1e-4).all(), (
-        f"Expected near-zero regret for perfect model, got {regret}"
-    )
+    assert (regret.abs() < 1e-4).all(), f"Expected near-zero regret for perfect model, got {regret}"

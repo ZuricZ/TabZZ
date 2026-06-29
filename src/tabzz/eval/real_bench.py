@@ -1,8 +1,5 @@
 """OpenML regression benchmark runner (stub — download gated on connectivity)."""
 
-import torch
-from torch import Tensor
-
 
 def list_openml_regression_suite() -> list[int]:
     """Return the OpenML task IDs for the regression evaluation suite.
@@ -12,10 +9,36 @@ def list_openml_regression_suite() -> list[int]:
     """
     # Paper §5: OpenML-CC18 regression subset, 30 tasks
     return [
-        361618, 361619, 361620, 361621, 361622, 361623, 361624, 361625,
-        361626, 361627, 361628, 361629, 361630, 361631, 361632, 361633,
-        361634, 361635, 361636, 361637, 361638, 361639, 361640, 361641,
-        361642, 361643, 361644, 361645, 361646, 361647,
+        361618,
+        361619,
+        361620,
+        361621,
+        361622,
+        361623,
+        361624,
+        361625,
+        361626,
+        361627,
+        361628,
+        361629,
+        361630,
+        361631,
+        361632,
+        361633,
+        361634,
+        361635,
+        361636,
+        361637,
+        361638,
+        361639,
+        361640,
+        361641,
+        361642,
+        361643,
+        361644,
+        361645,
+        361646,
+        361647,
     ]
 
 
@@ -55,9 +78,7 @@ def run_openml_benchmark(
         try:
             task = openml.tasks.get_task(task_id)
             dataset = task.get_dataset()
-            X, y, _, _ = dataset.get_data(target=dataset.default_target_attribute)
-            import numpy as np
-            X_arr = X.to_numpy(dtype=float, na_value=0.0)
+            _, y, _, _ = dataset.get_data(target=dataset.default_target_attribute)
             y_arr = y.to_numpy(dtype=float)
             results.append({"task_id": task_id, "n_rows": len(y_arr)})
         except Exception:

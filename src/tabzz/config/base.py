@@ -6,12 +6,12 @@ class ModelConfig:
     """TabICL model architecture hyperparameters."""
 
     max_classes: int = 10
-    task: str = "classification"   # "classification" | "regression"
-    num_quantiles: int = 999       # used only when task == "regression"
-    monotone_head: bool = True     # D2: non-crossing head (False = TabICL's
+    task: str = "classification"  # "classification" | "regression"
+    num_quantiles: int = 999  # used only when task == "regression"
+    monotone_head: bool = True  # D2: non-crossing head (False = TabICL's
     # independent-quantile decoder, crossing possible) — for head ablations.
-    lora_rank: int = 0              # 0 = disabled; {4, 16, 64} for LoRA
-    lora_alpha: float = 16.0        # LoRA scaling (effective scale = alpha/rank)
+    lora_rank: int = 0  # 0 = disabled; {4, 16, 64} for LoRA
+    lora_alpha: float = 16.0  # LoRA scaling (effective scale = alpha/rank)
     lora_stages: list[str] = field(default_factory=lambda: ["icl", "head"])
     embed_dim: int = 128
     col_num_blocks: int = 3
@@ -49,7 +49,7 @@ class ModelConfig:
 class PriorConfig:
     """Prior (dataset generator) hyperparameters."""
 
-    task: str = "classification"   # "classification" | "regression"
+    task: str = "classification"  # "classification" | "regression"
     prior_type: str = "mix_scm"
     batch_size: int = 16
     batch_size_per_gp: int = 4
@@ -84,9 +84,9 @@ class TiltConfig:
     baseline: str = "surrogate"  # "surrogate" | "progress" | "regret" | "oracle"
     phi_steps_per_theta_step: int = 1
     kl_budget: float | None = None  # if set, beta is solved from epsilon
-    beta_mode: str = "fixed"        # "fixed" | "ess" — how beta is determined each step
-    ess_target_frac: float = 0.5    # target ESS / B when beta_mode == "ess"
-    stop_grad: bool = True          # if False, phi sees fresh theta gradient during phi step
+    beta_mode: str = "fixed"  # "fixed" | "ess" — how beta is determined each step
+    ess_target_frac: float = 0.5  # target ESS / B when beta_mode == "ess"
+    stop_grad: bool = True  # if False, phi sees fresh theta gradient during phi step
     reference_refresh_every: int = 1  # resample batch + recompute the (expensive)
     # reference/weights every N steps; reuse the cached weighted batch in between.
     # 1 = recompute every step. Ignored (forced to 1) when the prior is in reparam
@@ -100,9 +100,9 @@ class RoundConfig:
     rounds: int = 10
     steps_per_round: int = 100
     beta: float = 1.0
-    beta_mode: str = "fixed"        # "fixed" | "ess"
+    beta_mode: str = "fixed"  # "fixed" | "ess"
     ess_target_frac: float = 0.5
-    gamma: float = 0.0              # distillation anchor weight (0 = disabled)
+    gamma: float = 0.0  # distillation anchor weight (0 = disabled)
     refresh_reference: bool = False  # if True, reset θ₀ checkpoint each round
 
 
@@ -115,5 +115,9 @@ class LearnableHPConfig:
     entropy_weight: float = 0.1
     min_entropy: float = 0.3  # nats; entropy floor for discrete HP distributions
     reparam: bool = False  # Phase B gate — set True to activate DifferentiableMLPSCM
-    n_jobs: int = 1  # joblib workers for MLPSCM generation; >1 gives speedup on Linux/fork (not Windows/spawn); forced to 1 when reparam=True
-    joblib_backend: str = "loky"  # "loky" (processes, best on Linux) or "threading" (threads, avoids pickle)
+    # joblib workers for MLPSCM generation; >1 speeds up on Linux/fork (not
+    # Windows/spawn); forced to 1 when reparam=True.
+    n_jobs: int = 1
+    joblib_backend: str = (
+        "loky"  # "loky" (processes, best on Linux) or "threading" (threads, avoids pickle)
+    )

@@ -31,6 +31,7 @@ def nll_metric(logits: Tensor, y: Tensor) -> Tensor:
         Scalar NLL.
     """
     import torch.nn.functional as F
+
     return F.cross_entropy(logits, y)
 
 

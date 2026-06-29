@@ -20,9 +20,7 @@ class ScoringRule(Protocol):
 
     is_strictly_proper: bool
 
-    def __call__(
-        self, prediction: torch.Tensor, batch: SyntheticBatch
-    ) -> torch.Tensor:
+    def __call__(self, prediction: torch.Tensor, batch: SyntheticBatch) -> torch.Tensor:
         """Score per-dataset, unreduced.
 
         Args:

@@ -1,13 +1,13 @@
 import torch
-from torch import Tensor
-
-from tabzz.interfaces.model import Model
-from tabzz.interfaces.dataset import SyntheticBatch
-from tabzz.config.base import ModelConfig
-from tabzz.adapters.tabicl_head import install_monotone_head
 
 # vendored TabICL import — only adapters/ may import from third_party
 from tabicl._model.tabicl import TabICL
+from torch import Tensor
+
+from tabzz.adapters.tabicl_head import install_monotone_head
+from tabzz.config.base import ModelConfig
+from tabzz.interfaces.dataset import SyntheticBatch
+from tabzz.interfaces.model import Model
 
 
 class TabICLModel(Model):
@@ -57,6 +57,7 @@ class TabICLModel(Model):
             install_monotone_head(self.module)
         if cfg.lora_rank > 0:
             from tabzz.adapters.lora import apply_lora
+
             apply_lora(self.module, cfg.lora_rank, cfg.lora_alpha, cfg.lora_stages)
             self.module.to(self.device)  # LoRA A/B matrices are new; move them to device
 
@@ -84,13 +85,13 @@ class TabICLModel(Model):
         Returns:
             Logits of shape (B, test_size, max_classes).
         """
-        X = batch.X.to(self.device)           # (B, T, H)
+        X = batch.X.to(self.device)  # (B, T, H)
         y = batch.y.to(self.device)
         if self._is_regression:
-            y = y.float()                     # y_encoder expects Float for regression
-        d = batch.d.to(self.device)           # (B,)
+            y = y.float()  # y_encoder expects Float for regression
+        d = batch.d.to(self.device)  # (B,)
         train_size = int(batch.train_sizes.min().item())
-        y_train = y[:, :train_size]           # (B, N)
+        y_train = y[:, :train_size]  # (B, N)
         # Force training path: saves/restores the module's training flag so
         # callers can still use module.eval() to disable dropout after inference.
         was_training = self.module.training

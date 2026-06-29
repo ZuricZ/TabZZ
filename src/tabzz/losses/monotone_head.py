@@ -48,8 +48,8 @@ class MonotoneQuantileHead(nn.Module):
         # exploit). softplus(-5)≈0.0067 → one-sided spread ≈ half·0.0067 ≈ 3.3,
         # i.e. total spread ≈ 6.6, matching N(0,1) tails.
         with torch.no_grad():
-            self.proj.bias[0].zero_()                       # median starts at 0
-            self.proj.bias[1:].fill_(init_increment_bias)   # increments start tiny
+            self.proj.bias[0].zero_()  # median starts at 0
+            self.proj.bias[1:].fill_(init_increment_bias)  # increments start tiny
         self.last_median: Tensor | None = None  # set in forward, for tests/inspection
 
     def forward(self, src: Tensor) -> Tensor:
@@ -62,14 +62,14 @@ class MonotoneQuantileHead(nn.Module):
             Quantiles of shape (..., num_quantiles), non-decreasing along the
             last axis.
         """
-        raw = self.proj(self.trunk(src))                       # (..., 1 + 2*half)
-        median = raw[..., :1]                                  # (..., 1)
-        below = nn.functional.softplus(raw[..., 1 : 1 + self.half])   # (..., half)
-        above = nn.functional.softplus(raw[..., 1 + self.half :])     # (..., half)
+        raw = self.proj(self.trunk(src))  # (..., 1 + 2*half)
+        median = raw[..., :1]  # (..., 1)
+        below = nn.functional.softplus(raw[..., 1 : 1 + self.half])  # (..., half)
+        above = nn.functional.softplus(raw[..., 1 + self.half :])  # (..., half)
 
-        down = median - torch.cumsum(below, dim=-1)            # (..., half), below median
-        up = median + torch.cumsum(above, dim=-1)              # (..., half), above median
-        down_asc = torch.flip(down, dims=[-1])                 # ascending toward median
+        down = median - torch.cumsum(below, dim=-1)  # (..., half), below median
+        up = median + torch.cumsum(above, dim=-1)  # (..., half), above median
+        down_asc = torch.flip(down, dims=[-1])  # ascending toward median
 
         self.last_median = median
-        return torch.cat([down_asc, median, up], dim=-1)       # (..., num_quantiles)
+        return torch.cat([down_asc, median, up], dim=-1)  # (..., num_quantiles)

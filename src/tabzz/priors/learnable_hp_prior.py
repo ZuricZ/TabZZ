@@ -5,16 +5,14 @@ import joblib
 import numpy as np
 import torch
 import torch.nn as nn
+from tabicl.prior._activations import get_activations
+from tabicl.prior._prior_config import DEFAULT_SAMPLED_HP
 from torch import Tensor
 
-from tabicl.prior._prior_config import DEFAULT_SAMPLED_HP
-from tabicl.prior._activations import get_activations
-
-from tabzz.config.base import LearnableHPConfig, PriorConfig
-from tabzz.interfaces.prior import Prior
-from tabzz.interfaces.dataset import SyntheticBatch
 from tabzz.adapters.scm_factory import generate_scm_dataset
-
+from tabzz.config.base import LearnableHPConfig, PriorConfig
+from tabzz.interfaces.dataset import SyntheticBatch
+from tabzz.interfaces.prior import Prior
 
 # Continuous scale HPs that DifferentiableMLPSCM consumes pathwise in Phase B.
 # In reparam mode these are drawn with rsample and EXCLUDED from log_prob: using
@@ -83,14 +81,10 @@ class LearnableHPPrior(nn.Module, Prior):
                 n = len(hp_cfg["choice_values"])
                 phi_init[f"{hp_name}_logits"] = torch.zeros(n)
 
-        self.phi = nn.ParameterDict(
-            {k: nn.Parameter(v.to(device)) for k, v in phi_init.items()}
-        )
+        self.phi = nn.ParameterDict({k: nn.Parameter(v.to(device)) for k, v in phi_init.items()})
 
         # Frozen snapshot for KL guard — no grad.
-        self.phi_0: dict[str, Tensor] = {
-            k: v.detach().clone() for k, v in self.phi.items()
-        }
+        self.phi_0: dict[str, Tensor] = {k: v.detach().clone() for k, v in self.phi.items()}
 
     def log_prob(self, batch: SyntheticBatch) -> Tensor:
         """Return cached per-dataset log p_phi(hp_i) from the last sample() call.
@@ -105,9 +99,7 @@ class LearnableHPPrior(nn.Module, Prior):
             RuntimeError: If called before sample().
         """
         if self._last_sample is None:
-            raise RuntimeError(
-                "log_prob() called before sample(). Call sample() first."
-            )
+            raise RuntimeError("log_prob() called before sample(). Call sample() first.")
         return self._last_sample.log_probs
 
     def unfreeze_reparam(self) -> None:
@@ -159,8 +151,8 @@ class LearnableHPPrior(nn.Module, Prior):
                     reparam_tensors[hp_name] = raw_t
                     hp_dict[hp_name] = raw_t.item()
                     continue
-                log_val = dist.sample()                          # no grad through sample
-                log_prob = log_prob + dist.log_prob(log_val)    # grad through phi
+                log_val = dist.sample()  # no grad through sample
+                log_prob = log_prob + dist.log_prob(log_val)  # grad through phi
                 raw = log_val.exp().item()
                 raw = max(raw, float(hp_cfg.get("lower_bound", 0.0)))
                 if hp_cfg.get("round", False):
@@ -236,7 +228,7 @@ class LearnableHPPrior(nn.Module, Prior):
                     max_features=cfg.max_features,
                     device=self.device,
                 )
-                for h, rt, nf in zip(hp_dicts, reparam_list, num_features_list)
+                for h, rt, nf in zip(hp_dicts, reparam_list, num_features_list, strict=True)
             ]
         else:
             # Phase A: no grad, parallelisable.
@@ -262,19 +254,19 @@ class LearnableHPPrior(nn.Module, Prior):
                 with joblib.parallel_config(**kw):
                     results = joblib.Parallel()(
                         joblib.delayed(_gen)(h, nf)
-                        for h, nf in zip(hp_dicts, num_features_list)
+                        for h, nf in zip(hp_dicts, num_features_list, strict=True)
                     )
             else:
-                results = [_gen(h, nf) for h, nf in zip(hp_dicts, num_features_list)]
+                results = [_gen(h, nf) for h, nf in zip(hp_dicts, num_features_list, strict=True)]
 
-        X_list, y_list, d_list = zip(*results)
+        X_list, y_list, d_list = zip(*results, strict=True)
 
-        X = torch.stack(list(X_list)).to(self.device)                         # (B, T, H)
-        y = torch.stack(list(y_list)).to(self.device)                         # (B, T)
-        d = torch.stack(list(d_list)).to(self.device)                         # (B,)
+        X = torch.stack(list(X_list)).to(self.device)  # (B, T, H)
+        y = torch.stack(list(y_list)).to(self.device)  # (B, T)
+        d = torch.stack(list(d_list)).to(self.device)  # (B,)
         train_sizes = torch.full((batch_size,), train_size, dtype=torch.long, device=self.device)
         seq_lens = torch.full((batch_size,), seq_len, dtype=torch.long, device=self.device)
-        log_probs = torch.stack(log_probs_list)                               # (B,)
+        log_probs = torch.stack(log_probs_list)  # (B,)
 
         self._last_sample = HPSample(log_probs=log_probs)
 

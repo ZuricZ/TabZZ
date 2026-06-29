@@ -2,19 +2,16 @@ import joblib
 import numpy as np
 import torch
 import torch.nn as nn
-import torch.nn.functional as F
-from torch import Tensor
+from tabicl.prior._dataset import Prior
 
 # vendored TabICL imports — only adapters/ may import from third_party
 from tabicl.prior._mlp_scm import MLPSCM
-from tabicl.prior._tree_scm import TreeSCM
 from tabicl.prior._reg2cls import Reg2Cls
-from tabicl.prior._dataset import Prior
+from tabicl.prior._tree_scm import TreeSCM
+from torch import Tensor
 
 
-def _sample_prior_type(
-    allow_tree: bool, reparam: bool, mix_probas: tuple[float, float]
-) -> str:
+def _sample_prior_type(allow_tree: bool, reparam: bool, mix_probas: tuple[float, float]) -> str:
     """Choose an SCM type for one dataset.
 
     Args:
@@ -163,8 +160,8 @@ def generate_scm_dataset(
         X_raw, y_raw = Reg2Cls(params)(X_raw, y_raw)
 
         # Reg2Cls already pads X to (seq_len, max_features); add batch dim for Prior utilities
-        X_b = X_raw.unsqueeze(0)   # (1, seq_len, max_features)
-        y_b = y_raw.unsqueeze(0)   # (1, seq_len)
+        X_b = X_raw.unsqueeze(0)  # (1, seq_len, max_features)
+        y_b = y_raw.unsqueeze(0)  # (1, seq_len)
         d_b = torch.tensor([num_features], device=device, dtype=torch.long)
 
         X_b, d_b = Prior.delete_unique_features(X_b, d_b)

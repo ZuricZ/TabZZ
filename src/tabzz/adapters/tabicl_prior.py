@@ -1,13 +1,13 @@
 import numpy as np
 import torch
 
-from tabzz.interfaces.prior import Prior
-from tabzz.interfaces.dataset import SyntheticBatch
-from tabzz.config.base import PriorConfig
-from tabzz.adapters.scm_factory import generate_scm_dataset
-
 # vendored TabICL import — only adapters/ may import from third_party
 from tabicl.prior._dataset import PriorDataset
+
+from tabzz.adapters.scm_factory import generate_scm_dataset
+from tabzz.config.base import PriorConfig
+from tabzz.interfaces.dataset import SyntheticBatch
+from tabzz.interfaces.prior import Prior
 
 
 class TabICLPrior(Prior):
@@ -72,9 +72,7 @@ class TabICLPrior(Prior):
             train_sizes=train_sizes.long(),
         )
 
-    def _sample_regression(
-        self, batch_size: int, generator: torch.Generator
-    ) -> SyntheticBatch:
+    def _sample_regression(self, batch_size: int, generator: torch.Generator) -> SyntheticBatch:
         """Generate a regression batch via per-dataset generate_scm_dataset.
 
         TabICLPrior is non-learnable, so every dataset uses default HPs

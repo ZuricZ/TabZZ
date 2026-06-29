@@ -1,8 +1,9 @@
 # tests/test_registry.py
 import pytest
-from tabzz.losses.registry import make_loss
-from tabzz.losses.nll import NLLLoss
+
 from tabzz.losses.crps import CRPSLoss
+from tabzz.losses.nll import NLLLoss
+from tabzz.losses.registry import make_loss
 
 
 def test_make_nll():

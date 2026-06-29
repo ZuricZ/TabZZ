@@ -44,5 +44,11 @@ extend-exclude = ["third_party"]
 # E/F: pyflakes + pycodestyle, I: import sorting, UP: pyupgrade, B: bugbear.
 select = ["E", "F", "I", "UP", "B"]
 
+[tool.ruff.lint.per-file-ignores]
+# Test and experiment scripts legitimately set up sys.path / module state before
+# imports (E402) and use compact one-liners (E702); library code stays strict.
+"tests/**" = ["E402", "E702"]
+"experiments/**" = ["E402", "E702"]
+
 [tool.ruff.lint.pydocstyle]
 convention = "google"

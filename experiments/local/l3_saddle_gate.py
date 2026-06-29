@@ -16,6 +16,7 @@ AlternatingScheme uses reference_refresh_every=n (n theta steps per CatBoost
 recompute). Reports CRPS (overall / tilted / bulk, nan-safe) and crossing rate
 per cell so we can SEE each direction's contribution and what to improve.
 """
+
 import argparse
 import sys
 import time
@@ -23,16 +24,16 @@ import time
 import numpy as np
 import torch
 
-from tabzz.config.base import LearnableHPConfig, ModelConfig, PriorConfig, TiltConfig
+from experiments.local.l2_gate import _eval_crps, _eval_regret
 from tabzz.adapters.tabicl_model import TabICLModel
+from tabzz.config.base import LearnableHPConfig, ModelConfig, PriorConfig, TiltConfig
+from tabzz.eval.metrics import crossing_rate
+from tabzz.losses.registry import make_loss
+from tabzz.priors.baselines import ProgressBaseline, make_baseline
 from tabzz.priors.learnable_hp_prior import LearnableHPPrior
 from tabzz.priors.tilted_prior import TiltedPrior
 from tabzz.training.scheme import AlternatingScheme
-from tabzz.losses.registry import make_loss
-from tabzz.priors.baselines import make_baseline, ProgressBaseline
-from tabzz.eval.metrics import crossing_rate
 from tabzz.utils.seed import set_seed
-from experiments.local.l2_gate import _eval_crps, _eval_regret
 
 _T0 = time.perf_counter()
 
@@ -45,8 +46,8 @@ def log(msg=""):
 CELLS = [
     ("base  D1- D2-", False, False),
     ("D1    D1+ D2-", False, True),
-    ("D2    D1- D2+", True,  False),
-    ("D1xD2 D1+ D2+", True,  True),
+    ("D2    D1- D2+", True, False),
+    ("D1xD2 D1+ D2+", True, True),
 ]
 
 
@@ -81,16 +82,24 @@ def _train(model, prior, loss_fn, baseline, steps, refresh_n, learn_phi, ess_tar
     )
     guard = LearnableHPConfig() if learn_phi else None
     scheme = AlternatingScheme(
-        model, tilted, loss_fn, theta_opt, tilt_cfg,
-        grad_clip=1.0, phi_optimizer=phi_opt, guard_cfg=guard,
+        model,
+        tilted,
+        loss_fn,
+        theta_opt,
+        tilt_cfg,
+        grad_clip=1.0,
+        phi_optimizer=phi_opt,
+        guard_cfg=guard,
     )
     g = torch.Generator().manual_seed(seed)
     for s in range(steps):
         m = scheme.step(g)
         if s % refresh_n == 0 or s == steps - 1:
-            log(f"  [{label}] step {s+1}/{steps}  loss={m['loss']:.4f}  "
+            log(
+                f"  [{label}] step {s + 1}/{steps}  loss={m['loss']:.4f}  "
                 f"excess={m['mean_excess']:.4f}  beta={m['beta']:.2f}  "
-                f"ess={m['ess_frac']:.3f}  kl={m['kl_phi']:.3f}")
+                f"ess={m['ess_frac']:.3f}  kl={m['kl_phi']:.3f}"
+            )
 
 
 def _eval_crossing(model, prior, n_batches, seed):
@@ -131,7 +140,9 @@ def main():
 
     print("=" * 64)
     print("L3 pretraining ablation: base / D1 / D2 / D1xD2 (from scratch)")
-    print(f"seq_len={args.seq_len} steps={args.steps} refresh_n={args.refresh_n} device={args.device}")
+    print(
+        f"seq_len={args.seq_len} steps={args.steps} refresh_n={args.refresh_n} device={args.device}"
+    )
     print("=" * 64)
 
     trained = {}  # label -> (model, prior, loss_fn, baseline)
@@ -139,29 +150,44 @@ def main():
         log(f"[{label}] training …")
         set_seed(seed)
         model, prior, loss_fn, baseline = _build(args.device, args.seq_len, monotone, learn_phi)
-        _train(model, prior, loss_fn, baseline, args.steps, args.refresh_n,
-               learn_phi, args.ess_target, seed, label)
+        _train(
+            model,
+            prior,
+            loss_fn,
+            baseline,
+            args.steps,
+            args.refresh_n,
+            learn_phi,
+            args.ess_target,
+            seed,
+            label,
+        )
         trained[label] = (model, prior, loss_fn, baseline)
         if time.perf_counter() - _T0 > args.max_seconds:
-            log("*** ABORTED — over budget ***"); sys.exit(2)
+            log("*** ABORTED — over budget ***")
+            sys.exit(2)
 
     # Tilted mask from the base cell's CatBoost regret on a fixed holdout.
     log("[eval] computing tilted-region mask from base cell …")
     bmodel, bprior, bloss, _ = trained["base  D1- D2-"]
     cat = make_baseline("regret", bloss)
     base_regret = _eval_regret(bmodel, bprior, bloss, cat, args.eval_batches, seed=seed + 100)
-    mask = base_regret > 0.01   # "real" tilted = model genuinely loses to GBDT
-    log(f"    regret: mean={base_regret.mean():.3f} max={base_regret.max():.3f} "
-        f"std={base_regret.std():.3f}  tilted={int(mask.sum())}/{len(mask)}")
+    mask = base_regret > 0.01  # "real" tilted = model genuinely loses to GBDT
+    log(
+        f"    regret: mean={base_regret.mean():.3f} max={base_regret.max():.3f} "
+        f"std={base_regret.std():.3f}  tilted={int(mask.sum())}/{len(mask)}"
+    )
 
     print(f"\n  {'cell':<16}{'overall':>9}{'tilted':>9}{'bulk':>9}{'crossing':>10}")
     rows = {}
     for label, _, _ in CELLS:
         model, prior, loss_fn, _ = trained[label]
         crps = _eval_crps(model, prior, loss_fn, args.eval_batches, seed=seed + 100)
-        n = min(len(crps), len(mask)); c, mk = crps[:n], mask[:n]
+        n = min(len(crps), len(mask))
+        c, mk = crps[:n], mask[:n]
         overall = c.mean().item()
-        tilt = _mmean(c, mk); bulk = _mmean(c, ~mk)
+        tilt = _mmean(c, mk)
+        bulk = _mmean(c, ~mk)
         cross = _eval_crossing(model, prior, args.eval_batches, seed + 200)
         rows[label] = (overall, tilt, bulk, cross)
         print(f"  {label:<16}{_f(overall):>9}{_f(tilt):>9}{_f(bulk):>9}{cross:>10.4f}")
@@ -174,8 +200,10 @@ def main():
         d_overall = r[0] - b[0]
         d_tilt = (r[1] - b[1]) if (r[1] == r[1] and b[1] == b[1]) else float("nan")
         d_cross = r[3] - b[3]
-        print(f"    {label:<16} dCRPS_overall={d_overall:+.4f}  "
-              f"dCRPS_tilted={_f(d_tilt)}  dcrossing={d_cross:+.4f}")
+        print(
+            f"    {label:<16} dCRPS_overall={d_overall:+.4f}  "
+            f"dCRPS_tilted={_f(d_tilt)}  dcrossing={d_cross:+.4f}"
+        )
 
 
 if __name__ == "__main__":

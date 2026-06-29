@@ -16,7 +16,7 @@ class Loss(ABC):
     @abstractmethod
     def __call__(
         self,
-        logits: torch.Tensor,   # (B, test_size, num_classes)
+        logits: torch.Tensor,  # (B, test_size, num_classes)
         batch: SyntheticBatch,
     ) -> torch.Tensor:
         """Compute per-dataset loss without reduction.

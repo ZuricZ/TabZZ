@@ -1,7 +1,8 @@
-import torch
 import pytest
-from tabzz.adapters.tabicl_prior import TabICLPrior
+import torch
+
 from tabzz.adapters.tabicl_model import TabICLModel
+from tabzz.adapters.tabicl_prior import TabICLPrior
 from tabzz.config.base import ModelConfig, PriorConfig, TiltConfig
 from tabzz.losses.nll import NLLLoss
 from tabzz.priors.baselines import SurrogateBaseline
@@ -15,7 +16,9 @@ def scheme_components():
     set_seed(0)
     device = "cpu"
     model = TabICLModel(ModelConfig.tiny(), device=device)
-    base_prior = TabICLPrior(PriorConfig(batch_size=4, max_features=8, max_seq_len=64), device=device)
+    base_prior = TabICLPrior(
+        PriorConfig(batch_size=4, max_features=8, max_seq_len=64), device=device
+    )
     baseline = SurrogateBaseline(n_neighbors=2)
     loss_fn = NLLLoss()
     tilted = TiltedPrior(base_prior, model, baseline, loss_fn, beta=1.0)
@@ -47,7 +50,7 @@ def test_scheme_runs_multiple_steps(scheme_components):
     scheme = scheme_components
     g = torch.Generator()
     g.manual_seed(2)
-    for i in range(5):
+    for _ in range(5):
         metrics = scheme.step(generator=g)
     assert metrics["loss"] > 0
 
@@ -65,8 +68,8 @@ def test_scheme_mean_excess_nonnegative(scheme_components):
 # ---------------------------------------------------------------------------
 
 from tabzz.config.base import LearnableHPConfig
-from tabzz.priors.learnable_hp_prior import LearnableHPPrior
 from tabzz.priors.baselines import ProgressBaseline
+from tabzz.priors.learnable_hp_prior import LearnableHPPrior
 
 
 def _make_learnable_scheme():
@@ -106,10 +109,7 @@ def test_phi_params_updated_after_step():
     phi_before = {k: v.detach().clone() for k, v in prior.phi.items()}
     g = torch.Generator().manual_seed(0)
     scheme.step(g)
-    changed = any(
-        not torch.allclose(phi_before[k], prior.phi[k].detach())
-        for k in prior.phi
-    )
+    changed = any(not torch.allclose(phi_before[k], prior.phi[k].detach()) for k in prior.phi)
     assert changed, "phi params should change after a step with phi_optimizer"
 
 
@@ -122,8 +122,11 @@ def test_scheme_backward_compat_no_phi_optimizer():
         device="cpu",
     )
     tilted = TiltedPrior(
-        base=prior, model=model,
-        baseline=ProgressBaseline(), loss_fn=NLLLoss(), beta=1.0,
+        base=prior,
+        model=model,
+        baseline=ProgressBaseline(),
+        loss_fn=NLLLoss(),
+        beta=1.0,
     )
     scheme = AlternatingScheme(
         model=model,
@@ -138,6 +141,7 @@ def test_scheme_backward_compat_no_phi_optimizer():
 
 
 # P2 — pluggable loss
+
 
 class _RegressionMockPrior:
     """Minimal regression Prior that yields SyntheticBatch with float y values.
@@ -173,7 +177,11 @@ class _RegressionMockPrior:
         seq_lens = torch.full((B,), T, dtype=torch.long)
         train_sizes = torch.full((B,), N, dtype=torch.long)
         return SyntheticBatch(
-            X=X, y=y, d=d, seq_lens=seq_lens, train_sizes=train_sizes,
+            X=X,
+            y=y,
+            d=d,
+            seq_lens=seq_lens,
+            train_sizes=train_sizes,
             task="regression",
         )
 
@@ -183,11 +191,11 @@ class _RegressionMockPrior:
 
 def test_scheme_crps_regression_smoke():
     """AlternatingScheme runs one step under CRPS + monotone head (regression mode)."""
-    from tabzz.config.base import ModelConfig, TiltConfig
     from tabzz.adapters.tabicl_model import TabICLModel
+    from tabzz.config.base import ModelConfig, TiltConfig
+    from tabzz.losses.registry import make_loss
     from tabzz.priors.tilted_prior import TiltedPrior
     from tabzz.training.scheme import AlternatingScheme
-    from tabzz.losses.registry import make_loss
     from tabzz.utils.seed import set_seed
 
     set_seed(0)

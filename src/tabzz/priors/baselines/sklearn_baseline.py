@@ -47,14 +47,11 @@ def nll_scorer(estimator, X_te: np.ndarray, y_te: np.ndarray) -> float:
     Returns:
         Mean NLL (nats) over the test rows.
     """
-    probs = estimator.predict_proba(X_te)           # (test_size, n_classes)
+    probs = estimator.predict_proba(X_te)  # (test_size, n_classes)
     log_probs = np.log(np.clip(probs, 1e-10, 1.0))
     classes = list(estimator.classes_)
     class_to_idx = {int(c): j for j, c in enumerate(classes)}
-    nll = np.mean([
-        -log_probs[r, class_to_idx.get(int(y_te[r]), 0)]
-        for r in range(len(y_te))
-    ])
+    nll = np.mean([-log_probs[r, class_to_idx.get(int(y_te[r]), 0)] for r in range(len(y_te))])
     return float(nll)
 
 

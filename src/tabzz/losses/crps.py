@@ -19,7 +19,7 @@ def pinball(q: Tensor, y: Tensor, tau: Tensor) -> Tensor:
     Returns:
         Per-level pinball loss, shape (..., m), non-negative.
     """
-    diff = y.unsqueeze(-1) - q                         # (..., m)
+    diff = y.unsqueeze(-1) - q  # (..., m)
     return diff * (tau - (diff < 0).to(q.dtype))
 
 
@@ -98,4 +98,4 @@ class CRPSLoss(Loss):
         y_test = batch.y[:, train_size : train_size + test_size].to(prediction.device)
         tau = self.tau.to(prediction.device)
         per_row = crps_from_quantiles(prediction, y_test, tau)  # (B, test_size)
-        return per_row.mean(dim=1)                              # (B,)
+        return per_row.mean(dim=1)  # (B,)

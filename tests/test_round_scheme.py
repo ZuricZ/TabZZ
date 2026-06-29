@@ -1,8 +1,8 @@
 import torch
 
-from tabzz.config.base import ModelConfig, PriorConfig, RoundConfig
 from tabzz.adapters.tabicl_model import TabICLModel
 from tabzz.adapters.tabicl_prior import TabICLPrior
+from tabzz.config.base import ModelConfig, PriorConfig, RoundConfig
 from tabzz.losses.nll import NLLLoss
 from tabzz.priors.baselines import ProgressBaseline
 from tabzz.priors.tilted_prior import TiltedPrior
@@ -52,7 +52,9 @@ def test_round_scheme_multiple_rounds():
 
 
 def test_round_scheme_ess_mode():
-    round_cfg = RoundConfig(rounds=1, steps_per_round=2, beta=1.0, beta_mode="ess", ess_target_frac=0.5)
+    round_cfg = RoundConfig(
+        rounds=1, steps_per_round=2, beta=1.0, beta_mode="ess", ess_target_frac=0.5
+    )
     scheme = _make_round_scheme(round_cfg)
     g = torch.Generator()
     g.manual_seed(3)
@@ -64,9 +66,7 @@ def test_round_scheme_samples_once_per_round():
     """Frozen regret: the batch is sampled once and reused across the round's
     steps. Resampling each step would apply the frozen per-dataset weights to
     unrelated fresh datasets (slots don't correspond)."""
-    scheme = _make_round_scheme(
-        RoundConfig(rounds=1, steps_per_round=5, beta=0.0, gamma=0.0)
-    )
+    scheme = _make_round_scheme(RoundConfig(rounds=1, steps_per_round=5, beta=0.0, gamma=0.0))
     base = scheme.tilted_prior.base
     calls = {"n": 0}
     orig = base.sample
@@ -93,8 +93,12 @@ def test_round_scheme_beta_zero_uniform_weights():
     tilted = TiltedPrior(prior, model, baseline, loss_fn, beta=0.0)
     opt = torch.optim.AdamW(model.trainable_parameters(), lr=0.0)  # lr=0: no param change
     scheme = RoundBasedScheme(
-        model, tilted, loss_fn, baseline, opt,
-        RoundConfig(rounds=1, steps_per_round=1, beta=0.0, gamma=0.0)
+        model,
+        tilted,
+        loss_fn,
+        baseline,
+        opt,
+        RoundConfig(rounds=1, steps_per_round=1, beta=0.0, gamma=0.0),
     )
     g = torch.Generator()
     g.manual_seed(42)

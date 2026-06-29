@@ -37,6 +37,7 @@ def log(msg: str = "") -> None:
 # Build components from config name
 # ---------------------------------------------------------------------------
 
+
 class _RegressionPrior:
     """Fast random-data prior (no SCM) — a vacuous fallback behind --mock.
 
@@ -52,6 +53,7 @@ class _RegressionPrior:
 
     def sample(self, batch_size: int, *, generator: torch.Generator):
         from tabzz.interfaces.dataset import SyntheticBatch
+
         B, T, H = batch_size, self._T, self._H
         N = T // 2
         return SyntheticBatch(
@@ -102,9 +104,9 @@ def _build_warmup(device: str, use_mock: bool, seq_len: int = 32):
     Returns:
         (model, prior, loss_fn, baseline) with all params trainable.
     """
-    from tabzz.config.base import ModelConfig, PriorConfig
     from tabzz.adapters.tabicl_model import TabICLModel
     from tabzz.adapters.tabicl_prior import TabICLPrior
+    from tabzz.config.base import ModelConfig, PriorConfig
     from tabzz.losses.registry import make_loss
     from tabzz.priors.baselines import make_baseline
 
@@ -115,7 +117,8 @@ def _build_warmup(device: str, use_mock: bool, seq_len: int = 32):
     pcfg = PriorConfig(task="regression", batch_size=2, max_seq_len=seq_len)
     prior = (
         _RegressionPrior(batch_size=pcfg.batch_size, seq_len=seq_len)
-        if use_mock else TabICLPrior(pcfg, device=device)
+        if use_mock
+        else TabICLPrior(pcfg, device=device)
     )
     loss_fn = make_loss("crps", num_quantiles=mcfg.num_quantiles)
     baseline = make_baseline("regret", loss_fn)
@@ -135,14 +138,17 @@ def _train(model, prior, loss_fn, baseline, rc, lr, grad_clip, seed, label):
         m = scheme.run_round(g)
         # ess_frac near 1.0 => weights ~uniform => tilt is NOT biting; near 1/B =>
         # fully concentrated on the high-regret datasets.
-        log(f"    {label} round {rnd+1}/{rc.rounds}  loss={m['loss']:.4f}  "
+        log(
+            f"    {label} round {rnd + 1}/{rc.rounds}  loss={m['loss']:.4f}  "
             f"excess={m['mean_excess']:.4f}  beta={m['beta']:.2f}  "
-            f"ess_frac={m.get('ess_frac', float('nan')):.3f}")
+            f"ess_frac={m.get('ess_frac', float('nan')):.3f}"
+        )
 
 
 # ---------------------------------------------------------------------------
 # Evaluation on synthetic holdout
 # ---------------------------------------------------------------------------
+
 
 def _eval_crps(model, prior, loss_fn, n_batches: int, seed: int) -> torch.Tensor:
     """Return per-dataset CRPS on n_batches × batch_size synthetic datasets."""
@@ -181,30 +187,52 @@ def _eval_regret(model, prior, loss_fn, baseline, n_batches: int, seed: int) -> 
 # Main
 # ---------------------------------------------------------------------------
 
+
 def main():
     parser = argparse.ArgumentParser(description="L2 go/no-go gate")
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--seed", type=int, default=42)
-    parser.add_argument("--eval-batches", type=int, default=8,
-                        help="Holdout batches for evaluation")
-    parser.add_argument("--mock", action="store_true",
-                        help="Use the structureless random prior (fast plumbing "
-                             "check only; tilt vs uniform is vacuous).")
-    parser.add_argument("--max-seconds", type=float, default=600.0,
-                        help="Hard wall-clock budget; abort gracefully if exceeded.")
-    parser.add_argument("--ess-target", type=float, default=0.5,
-                        help="Target ESS fraction for S1.A; beta auto-scales to hit "
-                             "it (so the tilt concentrates regardless of excess scale).")
-    parser.add_argument("--warmup-rounds", type=int, default=8,
-                        help="Full-rank uniform pretraining rounds to give θ₀ real "
-                             "skill (so its regret reflects learnable-but-failed "
-                             "datasets, not just noise). 0 disables (untrained θ₀).")
-    parser.add_argument("--post-rounds", type=int, default=4,
-                        help="LoRA post-training rounds for S1.A / S1.B.")
-    parser.add_argument("--seq-len", type=int, default=256,
-                        help="Synthetic dataset size. Regret is graded (GBDT "
-                             "competitive) only at larger sizes; ≤128 is the "
-                             "regime where in-context models beat GBDTs (~0 regret).")
+    parser.add_argument(
+        "--eval-batches", type=int, default=8, help="Holdout batches for evaluation"
+    )
+    parser.add_argument(
+        "--mock",
+        action="store_true",
+        help="Use the structureless random prior (fast plumbing "
+        "check only; tilt vs uniform is vacuous).",
+    )
+    parser.add_argument(
+        "--max-seconds",
+        type=float,
+        default=600.0,
+        help="Hard wall-clock budget; abort gracefully if exceeded.",
+    )
+    parser.add_argument(
+        "--ess-target",
+        type=float,
+        default=0.5,
+        help="Target ESS fraction for S1.A; beta auto-scales to hit "
+        "it (so the tilt concentrates regardless of excess scale).",
+    )
+    parser.add_argument(
+        "--warmup-rounds",
+        type=int,
+        default=8,
+        help="Full-rank uniform pretraining rounds to give θ₀ real "
+        "skill (so its regret reflects learnable-but-failed "
+        "datasets, not just noise). 0 disables (untrained θ₀).",
+    )
+    parser.add_argument(
+        "--post-rounds", type=int, default=4, help="LoRA post-training rounds for S1.A / S1.B."
+    )
+    parser.add_argument(
+        "--seq-len",
+        type=int,
+        default=256,
+        help="Synthetic dataset size. Regret is graded (GBDT "
+        "competitive) only at larger sizes; ≤128 is the "
+        "regime where in-context models beat GBDTs (~0 regret).",
+    )
     args = parser.parse_args()
 
     # Line-buffer stdout so progress is visible mid-run (a buffered hang shows
@@ -222,9 +250,11 @@ def main():
         elapsed = time.perf_counter() - t_start
         print(f"    [t+{elapsed:.0f}s]")
         if elapsed > args.max_seconds:
-            print(f"\n  *** ABORTED — exceeded --max-seconds={args.max_seconds:.0f}s "
-                  f"at '{phase}' ({elapsed:.0f}s). Re-run with fewer --eval-batches "
-                  f"or --mock. ***")
+            print(
+                f"\n  *** ABORTED — exceeded --max-seconds={args.max_seconds:.0f}s "
+                f"at '{phase}' ({elapsed:.0f}s). Re-run with fewer --eval-batches "
+                f"or --mock. ***"
+            )
             sys.exit(2)
 
     print("=" * 60)
@@ -233,32 +263,49 @@ def main():
     print("=" * 60)
 
     import copy
+
     from tabzz.config.base import RoundConfig
 
     # ---- Warmup: full-rank uniform pretraining → θ₀ with real skill ----
-    print(f"\n[warmup] Full-rank uniform pretraining θ₀ "
-          f"({args.warmup_rounds} rounds, seq_len={args.seq_len}) …")
+    print(
+        f"\n[warmup] Full-rank uniform pretraining θ₀ "
+        f"({args.warmup_rounds} rounds, seq_len={args.seq_len}) …"
+    )
     set_seed(seed)
     model0, prior0, loss_fn0, baseline0 = _build_warmup(device, args.mock, args.seq_len)
     if args.warmup_rounds > 0:
         warm_rc = RoundConfig(rounds=args.warmup_rounds, steps_per_round=10, beta=0.0)
-        _train(model0, prior0, loss_fn0, baseline0, warm_rc, lr=1e-3,
-               grad_clip=1.0, seed=seed, label="warmup")
+        _train(
+            model0,
+            prior0,
+            loss_fn0,
+            baseline0,
+            warm_rc,
+            lr=1e-3,
+            grad_clip=1.0,
+            seed=seed,
+            label="warmup",
+        )
     theta0_state = copy.deepcopy(model0.module.state_dict())  # base weights to transfer
     _check_budget("warmup")
 
     # ---- Phase 0: θ₀ regret + CRPS on holdout → tilted-region mask ----
     print("\n[0] Computing θ₀ regret on holdout …")
-    base_regret = _eval_regret(model0, prior0, loss_fn0, baseline0,
-                               args.eval_batches, seed=seed + 100)
+    base_regret = _eval_regret(
+        model0, prior0, loss_fn0, baseline0, args.eval_batches, seed=seed + 100
+    )
     median_regret = base_regret.median().item()
-    tilted_mask = base_regret > median_regret   # high-regret = tilted region
+    tilted_mask = base_regret > median_regret  # high-regret = tilted region
     # std≈0 means uniform regret => the tilt has nothing to concentrate on.
-    log(f"    regret dist: min={base_regret.min():.3f} med={median_regret:.3f} "
+    log(
+        f"    regret dist: min={base_regret.min():.3f} med={median_regret:.3f} "
         f"mean={base_regret.mean():.3f} max={base_regret.max():.3f} "
-        f"std={base_regret.std():.3f}")
-    log(f"    median regret={median_regret:.4f}  "
-        f"tilted={tilted_mask.sum().item()}  bulk={(~tilted_mask).sum().item()}")
+        f"std={base_regret.std():.3f}"
+    )
+    log(
+        f"    median regret={median_regret:.4f}  "
+        f"tilted={tilted_mask.sum().item()}  bulk={(~tilted_mask).sum().item()}"
+    )
     base_crps = _eval_crps(model0, prior0, loss_fn0, args.eval_batches, seed=seed + 100)
     _check_budget("phase 0")
 
@@ -274,13 +321,13 @@ def main():
         model, prior, loss_fn, baseline = _build_warmup(device, args.mock, args.seq_len)
         model.module.load_state_dict(theta0_state, strict=True)
         rc = RoundConfig(
-            rounds=args.post_rounds, steps_per_round=10,
+            rounds=args.post_rounds,
+            steps_per_round=10,
             beta=(1.0 if ess_targeted else 0.0),
             beta_mode=("ess" if ess_targeted else "fixed"),
             ess_target_frac=args.ess_target,
         )
-        _train(model, prior, loss_fn, baseline, rc, lr=1e-3, grad_clip=1.0,
-               seed=seed, label=label)
+        _train(model, prior, loss_fn, baseline, rc, lr=1e-3, grad_clip=1.0, seed=seed, label=label)
         return model, prior, loss_fn
 
     # ---- Phase 1: S1.A — ESS-targeted tilt from θ₀ ----
@@ -328,10 +375,14 @@ def main():
     crit1 = crps_a_tilt < crps_b_tilt
     crit2 = math.isnan(base_bulk) or crps_a_bulk <= base_bulk * 1.02
 
-    print(f"  Crit 1  tilt < uniform on tilted region: "
-          f"{crps_a_tilt:.4f} < {crps_b_tilt:.4f} → {'PASS' if crit1 else 'FAIL'}")
-    print(f"  Crit 2  tilt ≤ θ₀·1.02 on bulk:          "
-          f"{crps_a_bulk:.4f} ≤ {base_bulk * 1.02:.4f} → {'PASS' if crit2 else 'FAIL'}")
+    print(
+        f"  Crit 1  tilt < uniform on tilted region: "
+        f"{crps_a_tilt:.4f} < {crps_b_tilt:.4f} → {'PASS' if crit1 else 'FAIL'}"
+    )
+    print(
+        f"  Crit 2  tilt ≤ θ₀·1.02 on bulk:          "
+        f"{crps_a_bulk:.4f} ≤ {base_bulk * 1.02:.4f} → {'PASS' if crit2 else 'FAIL'}"
+    )
 
     if crit1 and crit2:
         print("\n  *** GO — proceed to cloud (Stage 0 smoke first) ***")

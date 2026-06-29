@@ -12,6 +12,7 @@ def test_learnable_hp_config_defaults():
 
 import torch
 import torch.nn as nn
+
 from tabzz.adapters.scm_factory import generate_scm_dataset
 
 
@@ -50,9 +51,10 @@ def test_generate_scm_dataset_shapes():
 
 
 import pytest
+
 from tabzz.config.base import PriorConfig
-from tabzz.priors.learnable_hp_prior import LearnableHPPrior
 from tabzz.interfaces.dataset import SyntheticBatch
+from tabzz.priors.learnable_hp_prior import LearnableHPPrior
 
 
 def _make_prior():
@@ -86,7 +88,7 @@ def test_log_prob_raises_before_sample():
 
 def test_phi_0_is_frozen():
     prior = _make_prior()
-    for k, v in prior.phi_0.items():
+    for _k, v in prior.phi_0.items():
         assert not v.requires_grad
 
 
@@ -170,9 +172,7 @@ def test_sample_classification_yields_long_y():
 def test_sample_regression_yields_continuous_float_y():
     prior = LearnableHPPrior(
         cfg=LearnableHPConfig(),
-        prior_cfg=PriorConfig(
-            batch_size=4, max_features=10, max_seq_len=32, task="regression"
-        ),
+        prior_cfg=PriorConfig(batch_size=4, max_features=10, max_seq_len=32, task="regression"),
         device="cpu",
     )
     g = torch.Generator().manual_seed(0)
@@ -215,7 +215,6 @@ def test_sample_resets_last_sample():
     assert not torch.allclose(lp1, lp2)
 
 
-import torch.nn.functional as F
 from tabzz.priors.differentiable_scm import DifferentiableGaussianNoise, DifferentiableMLPSCM
 
 
@@ -266,9 +265,9 @@ def test_reparam_grad_flows_through_crps_loss():
     tau = torch.linspace(0, 1, m + 2)[1:-1]
     # Use X[:16, 0] as quantile base — X definitely flows through W=init_std*mask*eps.
     # y may be derived from causes directly in handle_outputs depending on SCM topology.
-    y_test = torch.randn(16)                              # fixed targets, no grad
-    q = X[:16, 0].unsqueeze(-1).expand(-1, m)            # (16, m) — grad through X
-    crps = crps_from_quantiles(q, y_test, tau)           # (16,)
+    y_test = torch.randn(16)  # fixed targets, no grad
+    q = X[:16, 0].unsqueeze(-1).expand(-1, m)  # (16, m) — grad through X
+    crps = crps_from_quantiles(q, y_test, tau)  # (16,)
     crps.sum().backward()
 
     assert init_std.grad is not None, "grad must flow from CRPS through SCM weights to init_std"

@@ -4,13 +4,13 @@ import random
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from torch import Tensor
 
 # Deliberate import from third_party inside priors/: differentiable_scm.py owns the
 # reparam gradient path (Phase B), which requires direct subclassing of MLPSCM.
 # scm_factory.py owns the standard Phase A path. Both are adapter-boundary exceptions
 # with explanatory comments; no other priors/ files import from tabicl.
 from tabicl.prior._mlp_scm import MLPSCM
+from torch import Tensor
 
 
 class DifferentiableGaussianNoise(nn.Module):
@@ -22,7 +22,7 @@ class DifferentiableGaussianNoise(nn.Module):
 
     def __init__(self, noise_std: Tensor) -> None:
         """Args:
-            noise_std: Scalar tensor; carries grad from phi when reparam=True.
+        noise_std: Scalar tensor; carries grad from phi when reparam=True.
         """
         super().__init__()
         self.noise_std = noise_std
@@ -54,10 +54,10 @@ class DifferentiableMLPSCM(MLPSCM):
         **kwargs,
     ) -> None:
         """Args:
-            init_std_tensor: Scalar tensor carrying grad from phi (init_std HP).
-            noise_std_tensor: Scalar tensor carrying grad from phi (noise_std HP).
-            **kwargs: Passed to MLPSCM.__init__ (seq_len, num_features, etc.).
-                      init_std kwarg is overridden to 1.0 (scale applied in forward).
+        init_std_tensor: Scalar tensor carrying grad from phi (init_std HP).
+        noise_std_tensor: Scalar tensor carrying grad from phi (noise_std HP).
+        **kwargs: Passed to MLPSCM.__init__ (seq_len, num_features, etc.).
+                  init_std kwarg is overridden to 1.0 (scale applied in forward).
         """
         self._init_std_tensor = init_std_tensor
         self._noise_std_tensor = noise_std_tensor
@@ -90,17 +90,17 @@ class DifferentiableMLPSCM(MLPSCM):
                 n_blocks = random.randint(1, math.ceil(math.sqrt(min(param.shape))))
                 block_size = [dim // n_blocks for dim in param.shape]
                 keep_prob = (n_blocks * block_size[0] * block_size[1]) / param.numel()
-                scale = 1.0 / (keep_prob ** 0.5 if self.scale_init_std_by_dropout else 1.0)
+                scale = 1.0 / (keep_prob**0.5 if self.scale_init_std_by_dropout else 1.0)
                 for block in range(n_blocks):
-                    block_slice = tuple(
-                        slice(dim * block, dim * (block + 1)) for dim in block_size
-                    )
+                    block_slice = tuple(slice(dim * block, dim * (block + 1)) for dim in block_size)
                     mask[block_slice] = scale
                 # eps is already N(0,1); mask encodes both sparsity and scale.
             else:
                 dropout_prob = min(self.mlp_dropout_prob, 0.99) if buf_index > 0 else 0.0
                 keep = torch.bernoulli(torch.full_like(param.data, 1.0 - dropout_prob))
-                std_scale = 1.0 / ((1.0 - dropout_prob) ** 0.5 if self.scale_init_std_by_dropout else 1.0)
+                std_scale = 1.0 / (
+                    (1.0 - dropout_prob) ** 0.5 if self.scale_init_std_by_dropout else 1.0
+                )
                 mask = keep * std_scale
 
             self.register_buffer(f"_eps_W_{buf_index}", eps)

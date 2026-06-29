@@ -1,7 +1,8 @@
 import time
 
-import torch
 import pytest
+import torch
+
 from tabzz.adapters.tabicl_prior import TabICLPrior
 from tabzz.config.base import PriorConfig
 from tabzz.interfaces.dataset import SyntheticBatch
@@ -47,8 +48,8 @@ def test_tabicl_prior_regression_continuous_and_bounded():
     assert batch.y.shape == (3, 32)
     assert batch.y.dtype == torch.float32
     assert torch.isfinite(batch.y).all()
-    assert torch.unique(batch.y).numel() > 10   # continuous, not bucketed
-    assert elapsed < 60.0                        # bounded: no classification hang
+    assert torch.unique(batch.y).numel() > 10  # continuous, not bucketed
+    assert elapsed < 60.0  # bounded: no classification hang
 
 
 from tabzz.adapters.tabicl_model import TabICLModel
