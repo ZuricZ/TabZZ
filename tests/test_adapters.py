@@ -52,6 +52,46 @@ def test_tabicl_prior_regression_continuous_and_bounded():
     assert elapsed < 60.0  # bounded: no classification hang
 
 
+def test_tabicl_prior_generator_advances_across_calls():
+    """Consecutive calls on the SAME generator yield different batches.
+
+    The generator is a stream: each sample() draws a fresh seed from it (not its
+    constant initial_seed()), so back-to-back calls must not repeat the batch.
+    """
+    cfg = PriorConfig(batch_size=3, max_features=8, max_seq_len=32, task="regression")
+    prior = TabICLPrior(cfg, device="cpu")
+    g = torch.Generator()
+    g.manual_seed(7)
+    b1 = prior.sample(3, generator=g)
+    b2 = prior.sample(3, generator=g)
+    assert not torch.equal(b1.X, b2.X)
+    assert not torch.equal(b1.y, b2.y)
+
+
+def test_tabicl_prior_same_seed_reproduces_batch_sequence():
+    """Two generators seeded identically produce identical batch sequences.
+
+    Reproducibility contract: a run is fully determined by the generator's seed,
+    including through Python's random RNG (which the vendored MLPSCM uses). Tested
+    on the classification path; the regression path's optional TreeSCM datasets
+    fit sklearn trees with n_jobs=-1 and are nondeterministic by construction.
+    """
+    cfg = PriorConfig(batch_size=3, max_features=8, max_seq_len=32)  # classification
+    prior = TabICLPrior(cfg, device="cpu")
+
+    ga = torch.Generator()
+    ga.manual_seed(42)
+    seq_a = [prior.sample(3, generator=ga) for _ in range(2)]
+
+    gb = torch.Generator()
+    gb.manual_seed(42)
+    seq_b = [prior.sample(3, generator=gb) for _ in range(2)]
+
+    for a, b in zip(seq_a, seq_b, strict=True):
+        assert torch.equal(a.X, b.X)
+        assert torch.equal(a.y, b.y)
+
+
 from tabzz.adapters.tabicl_model import TabICLModel
 from tabzz.config.base import ModelConfig
 
