@@ -43,15 +43,6 @@ Highlights:
 
 ---
 
-## Why TabICL
-
-- Full pretraining stack is open (prior, training scripts). TabPFN v3 weights are non-commercial and its training infra is not public.
-- Apache 2.0 license — safe to vendor and modify.
-- 3-stage architecture (ColEmbedding → RowInteraction → ICLearning) gives clean intervention points: D1 hooks the prior + loop, D2 swaps the output head/loss.
-- ~10× faster than TabPFN on H100 → more local ablations per dollar.
-
----
-
 ## Setup
 
 ```bash
