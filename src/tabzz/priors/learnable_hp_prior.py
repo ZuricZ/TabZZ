@@ -13,6 +13,7 @@ from tabzz.adapters.scm_factory import generate_scm_dataset
 from tabzz.config.base import LearnableHPConfig, PriorConfig
 from tabzz.interfaces.dataset import SyntheticBatch
 from tabzz.interfaces.prior import Prior
+from tabzz.utils.seed import seed_globals_from
 
 # Continuous scale HPs that DifferentiableMLPSCM consumes pathwise in Phase B.
 # In reparam mode these are drawn with rsample and EXCLUDED from log_prob: using
@@ -205,8 +206,7 @@ class LearnableHPPrior(nn.Module, Prior):
             SyntheticBatch with X (B, T, H), y (B, T), d (B,),
             seq_lens (B,), train_sizes (B,).
         """
-        torch.manual_seed(int(generator.initial_seed()) ^ batch_size)
-        np.random.seed(int(generator.initial_seed()) ^ batch_size)
+        seed_globals_from(generator)
 
         cfg = self.prior_cfg
         seq_len = cfg.max_seq_len

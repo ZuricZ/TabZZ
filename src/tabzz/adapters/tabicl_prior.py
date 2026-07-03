@@ -1,5 +1,3 @@
-import random
-
 import numpy as np
 import torch
 
@@ -10,31 +8,7 @@ from tabzz.adapters.scm_factory import generate_scm_dataset
 from tabzz.config.base import PriorConfig
 from tabzz.interfaces.dataset import SyntheticBatch
 from tabzz.interfaces.prior import Prior
-
-
-def _seed_globals_from(generator: torch.Generator) -> None:
-    """Draw a fresh seed from ``generator`` and stamp it onto every global RNG.
-
-    The vendored TabICL SCM generators read the *global* torch, numpy, and
-    Python ``random`` RNGs (see MLPSCM's ``random.randint`` usage) rather than
-    accepting a Generator, so reproducibility must be routed through the globals.
-    Drawing the seed *from* the generator — instead of its constant
-    ``initial_seed()`` — advances the stream, so consecutive calls yield
-    different batches while a whole run stays reproducible from the generator's
-    original seed. Full reproducibility holds for the MLP/classification paths;
-    regression's optional TreeSCM datasets fit sklearn trees with ``n_jobs=-1``
-    and remain nondeterministic regardless of seeding.
-
-    Args:
-        generator: The per-run torch Generator; consumed (advanced) by one draw.
-    """
-    seed = int(torch.randint(0, 2**63 - 1, (1,), generator=generator).item())
-    torch.manual_seed(seed)
-    # numpy and Python's random require a seed in [0, 2**32 - 1]; the torch draw
-    # is 63-bit, so mask to the low 32 bits to fit their API.
-    seed32 = seed & 0xFFFFFFFF
-    np.random.seed(seed32)
-    random.seed(seed32)
+from tabzz.utils.seed import seed_globals_from
 
 
 class TabICLPrior(Prior):
@@ -88,7 +62,7 @@ class TabICLPrior(Prior):
             return self._sample_regression(batch_size, generator)
 
         # Route the generator through the global RNGs the vendored generator reads.
-        _seed_globals_from(generator)
+        seed_globals_from(generator)
         X, y, d, seq_lens, train_sizes = self._dataset.get_batch(batch_size)
         return SyntheticBatch(
             X=X.float(),
@@ -114,7 +88,7 @@ class TabICLPrior(Prior):
             A SyntheticBatch with continuous float targets and task="regression".
         """
         cfg = self.cfg
-        _seed_globals_from(generator)
+        seed_globals_from(generator)
 
         seq_len = cfg.max_seq_len
         train_frac = np.random.uniform(cfg.min_train_size, cfg.max_train_size)

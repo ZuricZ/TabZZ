@@ -155,6 +155,11 @@ class DifferentiableMLPSCM(MLPSCM):
         X, y = self.handle_outputs(causes, activated_outputs)
 
         if torch.any(torch.isnan(X)) or torch.any(torch.isnan(y)):
+            # TODO(reparam): zeros_like detaches X from the graph, so exploded
+            # (NaN) draws — ~1/4 of samples at the current init_std range —
+            # silently contribute ZERO phi-gradient. When Phase B is wired, either
+            # narrow the init_std upper bound or reject grad-preservingly so the
+            # loss lost to detachment is visible. See plan silly-wishing-wind.md.
             X = torch.zeros_like(X)
             y = torch.full_like(y, -100.0)
 
