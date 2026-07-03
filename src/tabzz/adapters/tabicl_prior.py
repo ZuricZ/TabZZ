@@ -16,8 +16,8 @@ class TabICLPrior(Prior):
 
     Classification (default) delegates to TabICL's ``PriorDataset.get_batch()``.
     Regression cannot use that path: ``PriorDataset`` always discretizes targets
-    into classes (num_classes >= 2) and runs a class-balance sanity check that
-    can spin forever on small datasets. Instead, regression generates each
+    into classes (num_classes >= 2) and runs a class-balance sanity check whose
+    retry loop is unbounded on small datasets. Instead, regression generates each
     dataset via :func:`generate_scm_dataset` with ``task="regression"`` (num_classes=0,
     continuous targets, tree+mlp mix), which is bounded and emits float targets.
     """
