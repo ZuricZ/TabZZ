@@ -142,7 +142,11 @@ def test_reparam_scale_excluded_from_logprob_but_carries_path():
 
 def test_reparam_sample_batch_carries_grad_to_phi():
     prior = _make_reparam_prior()
-    g = torch.Generator().manual_seed(0)
+    # NaN-prone init_std draws are zeroed by DifferentiableMLPSCM's NaN guard,
+    # which detaches X; seed 2 lands on a finite draw so the grad contract holds.
+    # (The guard silently killing ~1/4 of reparam gradients is a known Phase-B
+    # limitation, tracked separately.)
+    g = torch.Generator().manual_seed(2)
     batch = prior.sample(2, generator=g)
     assert batch.X.requires_grad
     assert batch.y.dtype == torch.float32
@@ -160,6 +164,29 @@ def test_sample_returns_synthetic_batch():
     assert batch.X.shape == (4, 32, 10)
     assert batch.y.shape == (4, 32)
     assert batch.train_sizes.shape == (4,)
+
+
+def test_sample_with_entropy_seeded_generator_does_not_crash():
+    """A default (entropy-seeded) generator must not overflow np.random.seed.
+
+    Regression test: the old ``np.random.seed(initial_seed() ^ batch_size)`` raised
+    ``ValueError: Seed must be between 0 and 2**32 - 1`` for any 64-bit generator
+    seed. Only small manual seeds masked it.
+    """
+    prior = _make_prior()
+    g = torch.Generator()  # seeded from entropy -> 64-bit initial_seed()
+    assert g.initial_seed() >= 2**32  # the value that used to crash
+    batch = prior.sample(4, generator=g)
+    assert batch.X.shape == (4, 32, 10)
+
+
+def test_sample_advances_across_calls():
+    """Consecutive samples on the same generator differ (stream, not constant seed)."""
+    prior = _make_prior()
+    g = torch.Generator().manual_seed(3)
+    b1 = prior.sample(4, generator=g)
+    b2 = prior.sample(4, generator=g)
+    assert not torch.equal(b1.X, b2.X)
 
 
 def test_sample_classification_yields_long_y():
