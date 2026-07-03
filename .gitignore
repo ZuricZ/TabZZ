@@ -39,5 +39,7 @@ runs/
 .DS_Store
 Thumbs.db
 
-# Design docs (local only)
+# Design docs / working notes (local only)
 .docs/
+docs/superpowers/
+CLAUDE.md
