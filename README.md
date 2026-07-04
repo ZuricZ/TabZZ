@@ -67,7 +67,7 @@ python -c "import torch; print(torch.cuda.is_available(), torch.version.cuda)"
 ## Tests & lint
 
 ```bash
-conda run -n tabzz python -m pytest tests/ -q   # ~227 tests, CPU-only, ~3 min
+conda run -n tabzz python -m pytest tests/ -q   # 277 tests, CPU-only, ~4 min
 conda run -n tabzz ruff check .                 # lint
 conda run -n tabzz ruff format --check .        # format
 ```
@@ -218,4 +218,4 @@ python experiments/paper1/run_experiment.py headline_saddle  --device cuda --ref
 ## Branches
 
 - **`master`** — D1 (adversarial prior + GBDT regret) and D2 (CRPS + monotone head), plus the post-training experiment harness.
-- **`decoupled-icl`** — pretraining extension: a *decoupled* signal/noise head defines the aleatoric floor during pretraining and tilts on **signal regret** (the model's signal head vs the noiseless privileged label). See `docs/superpowers/specs/2026-06-20-decoupled-icl-design.md` on that branch.
+- **`decoupled-icl`** — pretraining extension: a *decoupled* signal/noise head defines the aleatoric floor during pretraining and tilts on **signal regret** (the model's signal head vs the noiseless privileged label).

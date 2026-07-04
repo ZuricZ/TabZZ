@@ -1,4 +1,4 @@
-"""Frozen-regret round-based scheme (D2 post-training, paper §6).
+"""Frozen-regret round-based scheme (D1 post-training, paper "Post-Training Collapse").
 
 `RoundBasedScheme` is the post-training collapse of the general game: it caches
 the regret (and SNIS weights) once per round under no_grad, then takes
@@ -19,7 +19,7 @@ from tabzz.training.reweight import reweight_loss
 
 
 class RoundBasedScheme:
-    """Frozen-regret round-based post-training scheme (paper §6).
+    """Frozen-regret round-based post-training scheme (paper, "Post-Training Collapse").
 
     Each round:
       1. Cache regret g_k = ℓ_θ(D) − ℓ★(D) for a full batch under no_grad.
@@ -27,7 +27,8 @@ class RoundBasedScheme:
       3. Run steps_per_round IS-weighted θ-updates (no φ update — φ frozen).
       4. Optionally update beta via ESS targeting (from previous round's g).
 
-    The distillation anchor d_C²(Q_θ, Q_{θ0}) is a stub (gamma=0 disables it).
+    The distillation anchor γ·d_C²(Q_θ, Q_{θ0}) is not yet implemented; gamma>0
+    raises. Run with gamma=0 (the default).
 
     Args:
         model: TabICLModel (theta parameters).
@@ -126,9 +127,12 @@ class RoundBasedScheme:
             step_logits = self.model.forward_train(raw_batch)
             step_per_loss = self.loss_fn(step_logits, raw_batch)
             loss = reweight_loss(step_per_loss, weights)
-            # Distillation anchor (stub — gamma=0 disables).
+            # Distillation anchor γ·d_C²(Q_θ, Q_{θ0}) (paper Eq. "final", Freeze 3).
+            # Not yet implemented; fail loudly rather than silently training at γ=0.
             if self.round_cfg.gamma > 0.0:
-                loss = loss  # placeholder; full impl in later phase
+                raise NotImplementedError(
+                    "Distillation anchor (gamma>0) not implemented; run with gamma=0."
+                )
             loss.backward()
             nn.utils.clip_grad_norm_(self.model.parameters(), self.grad_clip)
             self.optimizer.step()

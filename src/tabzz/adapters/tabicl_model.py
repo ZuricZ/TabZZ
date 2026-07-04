@@ -16,7 +16,7 @@ class TabICLModel(Model):
     forward_train() passes the full (train+test) sequence to TabICL.forward()
     in training mode and returns test-row logits shaped (B, test_size, max_classes).
 
-    Shape conventions (following tab_gan_v2.tex notation):
+    Shape conventions (following the paper's notation):
         B = batch size (number of datasets)
         N = train rows (min across batch)
         M = test rows

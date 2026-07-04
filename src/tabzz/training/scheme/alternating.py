@@ -2,7 +2,7 @@
 
 `AlternatingScheme` interleaves an IS-weighted θ (model) update with an optional
 REINFORCE φ (prior) update on the same tilted batch — the general two-player
-game of paper Eq. 16. Depends on the TiltedPrior decorator for sampling, the
+game (paper, "From Hard Mining to a Game"). Depends on the TiltedPrior decorator for sampling, the
 tilt utilities for β/ESS, and `reweight_loss` for IS aggregation.
 """
 
@@ -18,7 +18,7 @@ from tabzz.training.reweight import reweight_loss
 
 
 class AlternatingScheme:
-    """Alternating saddle-point optimization (Eq. 16, tab_gan_v2.tex).
+    """Alternating saddle-point optimization (paper, "From Hard Mining to a Game").
 
     Outer step (theta): IS-weighted loss reduction on the tilted batch.
     Inner step (phi): REINFORCE update on prior parameters + rail guard penalties.

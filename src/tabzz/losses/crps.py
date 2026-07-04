@@ -68,18 +68,20 @@ class CRPSLoss(Loss):
 
     Args:
         num_quantiles: Number of quantile levels (must match the head).
-        eta: Cramér ridge weight (paper §9). Only eta=0 is implemented in
-            Phase 0.
+        eta: Cramér midpoint-ridge weight (paper Appendix, "A Robust Variant of
+            the Loss"). Only eta=0 is implemented.
 
     Raises:
-        NotImplementedError: If eta > 0 (ridge deferred to the §9 read).
+        NotImplementedError: If eta > 0 (robust ridge variant not implemented).
     """
 
     is_strictly_proper = True
 
     def __init__(self, num_quantiles: int = 999, eta: float = 0.0) -> None:
         if eta != 0.0:
-            raise NotImplementedError("Cramér ridge (eta>0) deferred to paper §9 (S3 follow-up)")
+            raise NotImplementedError(
+                "Cramér midpoint-ridge (eta>0) not implemented; run with eta=0."
+            )
         self.eta = eta
         self.tau = torch.linspace(0.0, 1.0, num_quantiles + 2)[1:-1]  # (m,)
 

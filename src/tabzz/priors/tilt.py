@@ -3,12 +3,12 @@ from torch import Tensor
 
 
 def snis_weights(excess_losses: Tensor, beta: float) -> Tensor:
-    """Self-normalized importance sampling weights (Eq. 11, tab_gan_v2.tex).
+    """Self-normalized importance sampling weights (paper, "Importance Sampling").
 
     w_i = exp(beta * g_i) / sum_j exp(beta * g_j)
 
     This is a softmax over excess losses — trivial to implement, free of Z.
-    beta=0 gives uniform weights (recovers plain training, Eq. 2).
+    beta=0 gives uniform weights (recovers plain training on the prior).
     Large beta concentrates mass on the highest-excess-loss dataset.
 
     Args:
@@ -27,12 +27,13 @@ def tilted_objective(
     excess_losses: Tensor,
     beta: float,
 ) -> Tensor:
-    """SNIS-weighted scalar training objective (Eq. 11, tab_gan_v2.tex).
+    """SNIS-weighted scalar training objective (paper, "The Assembled Objective").
 
     L_tilde(theta) = sum_i w_i * l_theta(D_i)
 
     Gradients flow through per_dataset_losses only; weights are stop-gradiented
-    (treating w_i as constants per Sec. 4 of tab_gan_v2.tex).
+    (treating w_i as constants — exact by Danskin's theorem and, in rounds, by
+    the frozen reward).
 
     Args:
         per_dataset_losses: (B,) l_theta(D_i), with gradient.
@@ -47,7 +48,7 @@ def tilted_objective(
 
 
 def beta_from_kl_budget(excess_losses: Tensor, target_kl: float) -> float:
-    """Find beta such that KL(p_tilde^beta || p_phi) = target_kl (Eq. 8).
+    """Find beta such that KL(p_tilde^beta || p_phi) = target_kl (paper, Prop. "tilt").
 
     KL(p_tilde^beta || p_phi) = beta * E_{p_tilde^beta}[g] - log Z(beta)
     Strictly increasing in beta from 0 (at beta=0) to infinity.

@@ -5,7 +5,7 @@ def reinforce_grad(
     log_probs: Tensor,
     excess_losses: Tensor,
 ) -> Tensor:
-    """REINFORCE (score-function) gradient estimator for prior shaping (Eq. 15).
+    """REINFORCE (score-function) estimator for prior shaping (paper, "Reshaping the Generator").
 
     grad_phi J(phi) = (1/N) sum_i (g_i - g_bar) * grad_phi log p_phi(D_i)
 

@@ -2,7 +2,7 @@ from torch import Tensor
 
 
 def reweight_loss(per_dataset_losses: Tensor, weights: Tensor) -> Tensor:
-    """IS-weighted aggregation of per-dataset losses (Eq. 11, tab_gan_v2.tex).
+    """IS-weighted aggregation of per-dataset losses (paper, "The Assembled Objective").
 
     L_tilde(theta) = sum_i w_i * l_theta(D_i)
 

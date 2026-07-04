@@ -7,7 +7,7 @@ def list_openml_regression_suite() -> list[int]:
     Returns:
         List of OpenML task IDs used in the paper's real-data evaluation.
     """
-    # Paper §5: OpenML-CC18 regression subset, 30 tasks
+    # Paper "Experiments": OpenML-CC18 regression subset, 30 tasks
     return [
         361618,
         361619,
