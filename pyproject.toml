@@ -16,6 +16,14 @@ dependencies = [
 # Strong GBDT reference for the regret baseline. Optional: RegretBaseline falls
 # back to sklearn HistGradientBoosting when CatBoost is absent.
 regret = ["catboost>=1.2"]
+# Real-data evaluation on the TabArena benchmark. TabArena is a uv-workspace git
+# repo (not a PyPI wheel); openml is the fallback split source the loader uses
+# when tabarena is unavailable. See src/tabzz/eval/tabarena/.
+bench = [
+    "tabarena @ git+https://github.com/autogluon/tabarena.git#subdirectory=packages/tabarena",
+    "openml>=0.14",
+    "pandas>=2.0",
+]
 # Everything needed to run the full test suite and the linter.
 dev = [
     "pytest>=8",

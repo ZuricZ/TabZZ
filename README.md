@@ -215,6 +215,25 @@ python experiments/paper1/run_experiment.py headline_saddle  --device cuda --ref
 
 ---
 
+## TabArena evaluation
+
+Real-data evaluation on the [TabArena](https://github.com/autogluon/tabarena) regression benchmark lives in `src/tabzz/eval/tabarena/`. It reuses the existing scoring path: each TabArena split is packed into a `SyntheticBatch`, so the same code scores real and synthetic data.
+
+```bash
+pip install -e ".[bench]"   # tabarena (git) + openml fallback
+
+# In-context, dev pool, a few splits per task:
+python -m experiments.tabarena.run --pool dev --mode in_context --splits-per-task 3 --device cuda
+# Real-data finetuning (LoRA-CRPS, early-stop on the native val split):
+python -m experiments.tabarena.run --pool dev --mode finetune --splits-per-task 3 --device cuda
+# Final numbers on the held-out pool (guarded — must opt in):
+python -m experiments.tabarena.run --pool held_out --mode in_context --allow-held-out --device cuda
+```
+
+- **Fixed dev / held-out task partition** (`eval/tabarena/partition.json`) prevents method-level benchmark overfitting: tune on `dev`, report once on `held_out` (the held-out pool refuses to run without `--allow-held-out`).
+- **Two modes:** `in_context` (single forward pass via the sklearn wrapper) and `finetune` (per-dataset LoRA-CRPS finetuning on the real `train` split, early-stopped on the native `val` split).
+- **Seam:** only `eval/tabarena/loader.py` imports `tabarena`; if it (or the heavy extra) is unavailable, the loader transparently reproduces the 10×3 CV protocol from OpenML. The whole harness (and its tests) runs without either dependency installed.
+
 ## Branches
 
 - **`master`** — D1 (adversarial prior + GBDT regret) and D2 (CRPS + monotone head), plus the post-training experiment harness.

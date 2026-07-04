@@ -57,6 +57,54 @@ class RealTabICLRegressor:
         sd = max(float(np.std(y_tr)) if len(y_tr) > 1 else 1.0, 1e-6)
         return np.tile(mu + sd * norm.ppf(self._tau), (n_test, 1))
 
+    def _quantiles_for(self, X: np.ndarray, y: np.ndarray, train_size: int) -> np.ndarray:
+        """Predicted test-row quantiles at self._tau for one dataset.
+
+        Args:
+            X: Full-sequence features (T, H).
+            y: Full-sequence targets (T,).
+            train_size: Number of leading rows used as the in-context context.
+
+        Returns:
+            Quantiles of shape (n_test, num_quantiles), non-decreasing per row.
+        """
+        y_te = y[train_size:]
+        if train_size < self.min_train_rows:
+            return self._trivial(y[:train_size], len(y_te))
+        self._reg.fit(X[:train_size], y[:train_size])
+        qa = np.atleast_2d(
+            np.asarray(
+                self._reg.predict(
+                    X[train_size:], output_type="quantiles", alphas=list(self._alphas)
+                )
+            )
+        )
+        # Normalize orientation to (n_test, n_alphas).
+        if qa.shape[0] == len(self._alphas) and qa.shape[1] != len(self._alphas):
+            qa = qa.T
+        qa = np.sort(qa, axis=1)
+        return np.stack(
+            [np.interp(self._tau, self._alphas, qa[r]) for r in range(qa.shape[0])],
+            axis=0,
+        )
+
+    def predict_quantiles(self, batch: SyntheticBatch) -> list[np.ndarray]:
+        """Per-dataset predicted test quantiles.
+
+        Args:
+            batch: SyntheticBatch with X (B, T, H), y (B, T), train_sizes (B,).
+
+        Returns:
+            List of length B; entry i has shape (n_test_i, num_quantiles).
+        """
+        train_size = int(batch.train_sizes.min().item())
+        out = []
+        for i in range(batch.X.shape[0]):
+            X = batch.X[i].detach().cpu().numpy()
+            y = batch.y[i].detach().cpu().numpy()
+            out.append(self._quantiles_for(X, y, train_size))
+        return out
+
     def crps(self, batch: SyntheticBatch) -> Tensor:
         """Per-dataset CRPS of the real TabICL v2 regressor.
 
@@ -66,31 +114,10 @@ class RealTabICLRegressor:
         Returns:
             Per-dataset CRPS of shape (B,). No gradient.
         """
-        B = batch.X.shape[0]
         train_size = int(batch.train_sizes.min().item())
         scores = []
-        for i in range(B):
-            X = batch.X[i].detach().cpu().numpy()
+        for i in range(batch.X.shape[0]):
             y = batch.y[i].detach().cpu().numpy()
-            y_te = y[train_size:]
-            if train_size < self.min_train_rows:
-                q = self._trivial(y[:train_size], len(y_te))
-            else:
-                self._reg.fit(X[:train_size], y[:train_size])
-                qa = np.atleast_2d(
-                    np.asarray(
-                        self._reg.predict(
-                            X[train_size:], output_type="quantiles", alphas=list(self._alphas)
-                        )
-                    )
-                )
-                # Normalize orientation to (n_test, n_alphas).
-                if qa.shape[0] == len(self._alphas) and qa.shape[1] != len(self._alphas):
-                    qa = qa.T
-                qa = np.sort(qa, axis=1)
-                q = np.stack(
-                    [np.interp(self._tau, self._alphas, qa[r]) for r in range(qa.shape[0])],
-                    axis=0,
-                )
-            scores.append(float(crps_scorer(q, y_te, self._tau).mean()))
+            q = self._quantiles_for(batch.X[i].detach().cpu().numpy(), y, train_size)
+            scores.append(float(crps_scorer(q, y[train_size:], self._tau).mean()))
         return torch.tensor(scores, dtype=torch.float32)
