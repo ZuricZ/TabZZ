@@ -1,7 +1,7 @@
 import pytest
 
 from tabzz.eval.tabarena import build_partition, load_partition, save_partition
-from tabzz.eval.tabarena import partition as partition_mod
+from tabzz.eval.tabarena import loader as loader_mod
 
 
 def test_committed_partition_disjoint_and_nonempty():
@@ -26,7 +26,7 @@ def test_build_partition_different_seed_differs():
 
 
 def test_save_roundtrip(tmp_path, monkeypatch):
-    monkeypatch.setattr(partition_mod, "_PARTITION_PATH", tmp_path / "p.json")
+    monkeypatch.setattr(loader_mod, "_PARTITION_PATH", tmp_path / "p.json")
     part = {"dev": [3, 1, 2], "held_out": [5, 4]}
     save_partition(part)
     loaded = load_partition()
@@ -34,6 +34,6 @@ def test_save_roundtrip(tmp_path, monkeypatch):
 
 
 def test_save_rejects_overlap(tmp_path, monkeypatch):
-    monkeypatch.setattr(partition_mod, "_PARTITION_PATH", tmp_path / "p.json")
+    monkeypatch.setattr(loader_mod, "_PARTITION_PATH", tmp_path / "p.json")
     with pytest.raises(ValueError):
         save_partition({"dev": [1, 2], "held_out": [2, 3]})

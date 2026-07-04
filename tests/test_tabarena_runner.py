@@ -1,9 +1,18 @@
+import csv
+
 import numpy as np
 import pytest
 from scipy.stats import norm
 
-from tabzz.eval.tabarena import evaluate_task, run_tabarena
+from tabzz.eval.tabarena import (
+    evaluate_task,
+    format_summary,
+    run_tabarena,
+    summarize,
+    to_csv,
+)
 from tabzz.eval.tabarena.loader import Split, TaskData, TaskSpec
+from tabzz.eval.tabarena.runner import RunResult, SplitRecord
 from tabzz.losses.crps import CRPSLoss
 from tabzz.priors.baselines import RegretBaseline
 
@@ -33,12 +42,10 @@ class FakeSource:
         idx = np.arange(n)
         splits = []
         for fold in range(2):
-            rng = np.random.default_rng(fold)
-            perm = rng.permutation(idx)
-            te = np.sort(perm[:15])
-            va = np.sort(perm[15:25])
-            tr = np.sort(perm[25:])
-            splits.append(Split(0, fold, tr, va, te))
+            perm = np.random.default_rng(fold).permutation(idx)
+            splits.append(
+                Split(0, fold, np.sort(perm[25:]), np.sort(perm[15:25]), np.sort(perm[:15]))
+            )
         return splits
 
 
@@ -57,15 +64,18 @@ def _reference():
     return RegretBaseline(CRPSLoss(num_quantiles=NUM_Q), num_quantiles=NUM_Q, backend="histgbr")
 
 
+# --- runner ------------------------------------------------------------------
+
+
 def test_evaluate_task_records():
     source = FakeSource([_make_task(1)])
     recs = evaluate_task(
         TaskSpec(1, "1", 0, 0), source, GaussianPredictor(), _reference(), num_quantiles=NUM_Q
     )
-    assert len(recs) == 2  # two folds
+    assert len(recs) == 2
     for r in recs:
         assert np.isfinite(r.crps) and np.isfinite(r.ref_crps)
-        assert r.crossing_rate == 0.0  # Gaussian quantiles are sorted
+        assert r.crossing_rate == 0.0
         assert r.regret == pytest.approx(r.crps - r.ref_crps)
 
 
@@ -83,8 +93,7 @@ def test_splits_per_task_cap():
 
 
 def test_run_dev_pool_aggregates():
-    tasks = [_make_task(1, seed=1), _make_task(2, seed=2)]
-    source = FakeSource(tasks)
+    source = FakeSource([_make_task(1, seed=1), _make_task(2, seed=2)])
     specs = [TaskSpec(1, "1", 0, 0, "dev"), TaskSpec(2, "2", 0, 0, "dev")]
     result = run_tabarena(
         source, specs, GaussianPredictor(), _reference(), pool="dev", num_quantiles=NUM_Q
@@ -98,7 +107,6 @@ def test_held_out_guard():
     specs = [TaskSpec(1, "1", 0, 0, "held_out")]
     with pytest.raises(PermissionError):
         run_tabarena(source, specs, GaussianPredictor(), _reference(), pool="held_out")
-    # opt-in succeeds.
     result = run_tabarena(
         source,
         specs,
@@ -109,3 +117,40 @@ def test_held_out_guard():
         num_quantiles=NUM_Q,
     )
     assert len(result.records) == 2
+
+
+# --- reporting ---------------------------------------------------------------
+
+
+def _result():
+    recs = [
+        SplitRecord(1, 0, 0, 10, crps=0.5, rmse=0.7, ref_crps=0.6, regret=-0.1, crossing_rate=0.0),
+        SplitRecord(1, 0, 1, 10, crps=0.8, rmse=0.9, ref_crps=0.6, regret=0.2, crossing_rate=0.0),
+        SplitRecord(2, 0, 0, 20, crps=0.4, rmse=0.5, ref_crps=0.5, regret=-0.1, crossing_rate=0.0),
+    ]
+    return RunResult(pool="dev", mode="in_context", records=recs)
+
+
+def test_summarize():
+    s = summarize(_result())
+    assert s["n_splits"] == 3 and s["n_tasks"] == 2
+    assert abs(s["mean_crps"] - (0.5 + 0.8 + 0.4) / 3) < 1e-9
+    assert abs(s["tilted_frac"] - 1 / 3) < 1e-9
+    assert abs(s["win_rate_vs_ref"] - 2 / 3) < 1e-9
+
+
+def test_summarize_empty():
+    assert summarize(RunResult(pool="dev", mode="in_context")) == {"n_splits": 0, "n_tasks": 0}
+
+
+def test_to_csv(tmp_path):
+    path = tmp_path / "out.csv"
+    to_csv(_result(), str(path))
+    with open(path) as f:
+        rows = list(csv.DictReader(f))
+    assert len(rows) == 3 and rows[0]["task_id"] == "1"
+
+
+def test_format_summary_string():
+    text = format_summary(_result())
+    assert "TabArena regression" in text and "mean_crps" in text
