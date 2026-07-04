@@ -28,7 +28,7 @@ class WeightedBatch:
 
 
 class TiltedPrior(Prior):
-    """Decorator: wraps a base Prior with IS-tilt (Eq. 9-11, tab_gan_v2.tex).
+    """Decorator: wraps a base Prior with IS-tilt (paper, "Importance Sampling").
 
     On each sample() call:
       1. Draw a batch from the base prior.

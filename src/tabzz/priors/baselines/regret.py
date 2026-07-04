@@ -1,4 +1,4 @@
-"""GBDT reference floor for regression regret (paper §4.1).
+"""GBDT reference floor for regression regret (paper, "Setup": the competitor reference).
 
 `RegretBaseline` fits a gradient-boosted-tree reference per dataset, builds a
 predictive distribution, and scores it with a proper scoring rule (typically
@@ -28,7 +28,7 @@ except ImportError:  # pragma: no cover - exercised only where catboost is absen
 
 
 class RegretBaseline(Baseline):
-    """GBDT reference baseline for regression regret (paper §4.1).
+    """GBDT reference baseline for regression regret (paper, "Setup": the competitor reference).
 
     requires_proper_loss = True: ℓ_θ − ℓ★ is only a valid regret when ℓ is
     the same proper scoring rule used to score the GBDT reference.
