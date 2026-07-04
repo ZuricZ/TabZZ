@@ -1,26 +1,30 @@
-"""TabArena data access — the single point of contact with the external benchmark.
+"""TabArena data access and task selection.
 
-`loader` is the only module that imports the ``tabarena`` package. Everything
-downstream consumes the plain dataclasses defined here (:class:`TaskSpec`,
-:class:`Split`, :class:`TaskData`) through the :class:`TabArenaSource` protocol,
-so the rest of the eval harness never learns whether the splits came from the
-live TabArena package or the OpenML-native fallback.
+This module is the single point of contact with the external benchmark and the
+only place that imports ``tabarena``. Everything downstream consumes the plain
+dataclasses defined here (:class:`TaskSpec`, :class:`Split`, :class:`TaskData`)
+through the :class:`TabArenaSource` protocol, so the rest of the harness never
+learns whether the data came from the live TabArena package or the OpenML
+fallback.
 
-Two live sources are provided:
+It also owns the fixed dev/held-out task partition (persisted to
+``partition.json``): splitting the *tasks* into a development pool and a held-out
+pool keeps method-level hyperparameters from being tuned on the tasks that are
+reported.
 
-* :class:`TabArenaSource` implementations fetch the curated regression tasks and
-  their fixed 10-repeat x 3-fold train/validation/test splits.
-* :func:`default_source` picks the TabArena package if importable, else falls
-  back to reproducing the CV protocol from OpenML directly.
-
-Both live paths guard their imports so this module is importable (and the whole
-harness is testable) without either dependency installed.
+All external imports are guarded, so this module (and the whole harness) imports
+and tests without ``tabarena`` or ``openml`` installed.
 """
 
+import json
+import warnings
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Protocol, runtime_checkable
 
 import numpy as np
+
+_PARTITION_PATH = Path(__file__).with_name("partition.json")
 
 
 @dataclass(frozen=True)
@@ -107,8 +111,10 @@ class TabArenaSource(Protocol):
 def default_source() -> TabArenaSource:
     """Return the best available live source.
 
-    Prefers the TabArena package; falls back to the OpenML-native protocol if
-    TabArena is not importable.
+    Prefers the TabArena package (official splits). Falls back to reconstructing
+    the CV protocol from OpenML if TabArena is not importable — this yields the
+    same *datasets* but regenerated (non-official) splits, so it is for
+    development/offline use, not leaderboard-exact reporting.
 
     Returns:
         A concrete :class:`TabArenaSource`.
@@ -125,6 +131,13 @@ def default_source() -> TabArenaSource:
     try:
         import openml  # noqa: F401
 
+        warnings.warn(
+            "tabarena not importable — using the OpenML fallback: same datasets "
+            "but REGENERATED (non-official) splits. Fine for development; install "
+            'the [bench] extra (pip install -e ".[bench]") for leaderboard-exact '
+            "splits before reporting final numbers.",
+            stacklevel=2,
+        )
         return _OpenMLSource()
     except Exception as e:
         raise ImportError(
@@ -194,8 +207,6 @@ class _OpenMLSource:
         self.val_frac = val_frac
 
     def list_regression_tasks(self) -> list[TaskSpec]:
-        from .partition import load_partition
-
         part = load_partition()
         return [
             TaskSpec(task_id=tid, name=str(tid), n_rows=0, n_features=0, pool=pool)
@@ -238,3 +249,67 @@ class _OpenMLSource:
                     )
                 )
         return splits
+
+
+# --- Fixed dev / held-out task partition ------------------------------------
+
+
+def load_partition() -> dict[str, list[int]]:
+    """Load the checked-in dev/held-out task partition.
+
+    Returns:
+        Dict ``{"dev": [task_id, ...], "held_out": [task_id, ...]}``.
+
+    Raises:
+        FileNotFoundError: If ``partition.json`` is missing.
+        ValueError: If the two pools overlap.
+    """
+    with open(_PARTITION_PATH) as f:
+        part = json.load(f)
+    part = {"dev": list(map(int, part["dev"])), "held_out": list(map(int, part["held_out"]))}
+    overlap = set(part["dev"]) & set(part["held_out"])
+    if overlap:
+        raise ValueError(f"dev and held_out pools overlap: {sorted(overlap)}")
+    return part
+
+
+def build_partition(
+    task_ids: list[int], held_out_frac: float = 0.4, seed: int = 0
+) -> dict[str, list[int]]:
+    """Partition task ids into dev/held-out pools deterministically.
+
+    Args:
+        task_ids: All regression task ids to partition.
+        held_out_frac: Fraction of tasks reserved for final reporting.
+        seed: RNG seed for the shuffle (fixed → reproducible partition).
+
+    Returns:
+        Dict ``{"dev": [...], "held_out": [...]}`` with disjoint, sorted pools.
+    """
+    ids = np.array(sorted(set(int(t) for t in task_ids)))
+    rng = np.random.default_rng(seed)
+    perm = rng.permutation(len(ids))
+    n_held = int(round(len(ids) * held_out_frac))
+    held = sorted(int(t) for t in ids[perm[:n_held]])
+    dev = sorted(int(t) for t in ids[perm[n_held:]])
+    return {"dev": dev, "held_out": held}
+
+
+def save_partition(partition: dict[str, list[int]]) -> None:
+    """Write a dev/held-out partition to ``partition.json``.
+
+    Args:
+        partition: Dict with "dev" and "held_out" task-id lists.
+
+    Raises:
+        ValueError: If the two pools overlap.
+    """
+    overlap = set(partition["dev"]) & set(partition["held_out"])
+    if overlap:
+        raise ValueError(f"dev and held_out pools overlap: {sorted(overlap)}")
+    with open(_PARTITION_PATH, "w") as f:
+        json.dump(
+            {"dev": sorted(partition["dev"]), "held_out": sorted(partition["held_out"])},
+            f,
+            indent=2,
+        )
