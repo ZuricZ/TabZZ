@@ -80,3 +80,12 @@ def test_regret_baseline_histgbr_backend_explicit():
     out = rb(_reg_batch())
     assert out.shape == (3,)
     assert torch.isfinite(out).all() and (out >= 0).all()
+
+
+def test_regret_baseline_parallel_matches_sequential():
+    """The joblib per-dataset parallel path (B >= 8) gives identical scores to
+    the sequential path — each fit stays single-threaded, so results don't change."""
+    batch = _reg_batch(B=8, T=48, H=4, train_n=32)  # B >= _min_parallel_batch
+    seq = RegretBaseline(CRPSLoss(99), num_quantiles=99, backend="histgbr", n_jobs=1)(batch)
+    par = RegretBaseline(CRPSLoss(99), num_quantiles=99, backend="histgbr", n_jobs=2)(batch)
+    assert torch.allclose(seq, par)

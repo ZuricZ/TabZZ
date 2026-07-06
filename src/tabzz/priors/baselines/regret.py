@@ -57,12 +57,18 @@ class RegretBaseline(Baseline):
             reference fits (interpolated up to num_quantiles for scoring). Coarse
             is fine — CRPS is smooth in τ — and avoids fitting 999 quantile heads
             per tiny dataset.
+        n_jobs: Worker processes for the per-dataset fits (they are independent).
+            -1 = all cores (default); 1 = sequential. Each fit stays single-
+            threaded, so results are identical and deterministic regardless.
 
     Raises:
         ValueError: If backend="catboost" but CatBoost is not installed.
     """
 
     requires_proper_loss: bool = True
+    # Below this batch size, joblib's worker/pickle overhead outweighs the gain,
+    # so we fit sequentially (also keeps small unit-test batches fast).
+    _min_parallel_batch: int = 8
 
     def __init__(
         self,
@@ -72,12 +78,14 @@ class RegretBaseline(Baseline):
         backend: str = "auto",
         iterations: int = 200,
         num_ref_quantiles: int = 49,
+        n_jobs: int = -1,
     ) -> None:
         self.scoring_rule = scoring_rule
         self.num_quantiles = num_quantiles
         self.min_train_rows = min_train_rows
         self.iterations = iterations
         self.num_ref_quantiles = num_ref_quantiles
+        self.n_jobs = n_jobs
         if backend == "auto":
             backend = "catboost" if _HAS_CATBOOST else "histgbr"
         if backend == "catboost" and not _HAS_CATBOOST:
@@ -150,22 +158,42 @@ class RegretBaseline(Baseline):
         """
         B = batch.X.shape[0]
         train_size = int(batch.train_sizes.min().item())
-        scores = []
+        items = [
+            (batch.X[i].detach().cpu().numpy(), batch.y[i].detach().cpu().numpy(), train_size)
+            for i in range(B)
+        ]
+        # The per-dataset fits are independent, so parallelize across cores for
+        # real-sized batches (each fit stays single-threaded → identical results).
+        if self.n_jobs != 1 and B >= self._min_parallel_batch:
+            from joblib import Parallel, delayed
 
-        for i in range(B):
-            X_np = batch.X[i].detach().cpu().numpy()
-            y_np = batch.y[i].detach().cpu().numpy()
-            y_te = y_np[train_size:]
-
-            if train_size < self.min_train_rows:
-                # Too few train rows to fit the GBDT — use the feature-agnostic
-                # Gaussian floor as the reference (never 0.0).
-                q = self._trivial_quantiles(y_np[:train_size], len(y_te))
-            else:
-                q = self._predict_quantiles(
-                    X_np[:train_size], y_np[:train_size], X_np[train_size:]
-                )  # (test_size, m)
-            crps_per_row = crps_scorer(q, y_te, self._tau)  # (test_size,)
-            scores.append(float(crps_per_row.mean()))
-
+            scores = Parallel(n_jobs=self.n_jobs, backend="loky")(
+                delayed(self._score_one)(*it) for it in items
+            )
+        else:
+            scores = [self._score_one(*it) for it in items]
         return torch.tensor(scores, dtype=torch.float32)
+
+    def _score_one(self, X_np: np.ndarray, y_np: np.ndarray, train_size: int) -> float:
+        """Reference score for one dataset — the single hook for the reward form.
+
+        Fits the GBDT reference on the train split, predicts test quantiles, and
+        returns their mean CRPS. This is the one place to change the reward: e.g.
+        collapsing CRPS to MAE would fit a single median predictor here and return
+        mean ``|y − median|`` (the τ=0.5 pinball) instead of the 49-quantile CRPS.
+
+        Args:
+            X_np: Full-sequence features (T, H).
+            y_np: Full-sequence targets (T,).
+            train_size: Number of leading rows used as the train split.
+
+        Returns:
+            Mean reference CRPS over the test rows.
+        """
+        y_te = y_np[train_size:]
+        if train_size < self.min_train_rows:
+            # Too few train rows to fit the GBDT — feature-agnostic Gaussian floor.
+            q = self._trivial_quantiles(y_np[:train_size], len(y_te))
+        else:
+            q = self._predict_quantiles(X_np[:train_size], y_np[:train_size], X_np[train_size:])
+        return float(crps_scorer(q, y_te, self._tau).mean())
