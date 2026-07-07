@@ -107,6 +107,14 @@ def _run_round(cfg, model, prior, loss_fn, baseline, device: str, seed: int) -> 
     rc = cfg.round_cfg
     tilted = TiltedPrior(prior, model, baseline, loss_fn, beta=rc.beta)
 
+    # RMSE-regret reference → score the model side of the regret with RMSE too
+    # (training still backprops CRPS inside the scheme).
+    regret_metric = None
+    if getattr(baseline, "metric", "crps") == "rmse":
+        from tabzz.losses.rmse import RMSEMetric
+
+        regret_metric = RMSEMetric(num_quantiles=cfg.model_cfg.num_quantiles)
+
     optimizer = torch.optim.AdamW(model.trainable_parameters(), lr=cfg.training_cfg.lr)
     scheme = RoundBasedScheme(
         model=model,
@@ -116,6 +124,7 @@ def _run_round(cfg, model, prior, loss_fn, baseline, device: str, seed: int) -> 
         optimizer=optimizer,
         round_cfg=rc,
         grad_clip=cfg.training_cfg.gradient_clipping,
+        regret_metric=regret_metric,
     )
 
     g = torch.Generator()

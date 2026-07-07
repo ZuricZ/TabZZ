@@ -51,13 +51,16 @@ class RoundBasedScheme:
         optimizer: torch.optim.Optimizer,
         round_cfg: RoundConfig,
         grad_clip: float = 1.0,
+        regret_metric: Loss | None = None,
     ) -> None:
         """Initializes RoundBasedScheme.
 
         Args:
             model: TabICLModel (theta parameters).
             tilted_prior: TiltedPrior that samples batches (phi frozen — not updated).
-            loss_fn: Loss function (ScoringRule, e.g. CRPSLoss).
+            loss_fn: Loss function (ScoringRule, e.g. CRPSLoss). Used for the
+                backprop objective (unchanged) and, by default, for the model
+                side of the regret.
             reference_loss_fn: Baseline that gives ℓ★ per dataset.
             optimizer: Optimizer built from model.trainable_parameters(). For LoRA
                 post-training, construct as:
@@ -65,6 +68,11 @@ class RoundBasedScheme:
                 This ensures only LoRA A/B matrices are updated, not frozen base weights.
             round_cfg: RoundConfig controlling rounds, beta, gamma, etc.
             grad_clip: Max gradient norm. Defaults to 1.0.
+            regret_metric: Optional metric scoring the model side of the regret
+                (must match the reference's metric). When None, the training
+                loss_fn is used (CRPS regret). Pass RMSEMetric with a
+                metric="rmse" reference to tilt on RMSE regret while still
+                training on CRPS — the backprop objective always stays loss_fn.
         """
         self.model = model
         self.tilted_prior = tilted_prior
@@ -73,6 +81,7 @@ class RoundBasedScheme:
         self.optimizer = optimizer
         self.round_cfg = round_cfg
         self.grad_clip = grad_clip
+        self.regret_metric = regret_metric or loss_fn
         self.tilted_prior.beta = round_cfg.beta
 
     def run_round(self, generator: torch.Generator) -> dict:
@@ -99,9 +108,12 @@ class RoundBasedScheme:
         with torch.no_grad():
             raw_batch = base.sample(batch_size, generator=generator)
             logits = self.model.forward_train(raw_batch)
-            per_loss = self.loss_fn(logits, raw_batch)
-            ref_score = self.reference_loss_fn(raw_batch).to(per_loss.device)
-            g_k = (per_loss - ref_score).clamp(min=0.0)
+            # Regret uses regret_metric (defaults to loss_fn); the backprop
+            # objective below always uses loss_fn (CRPS), so the reward metric
+            # and the training loss can differ (e.g. RMSE regret + CRPS training).
+            model_score = self.regret_metric(logits, raw_batch)
+            ref_score = self.reference_loss_fn(raw_batch).to(model_score.device)
+            g_k = (model_score - ref_score).clamp(min=0.0)
 
         # Solve beta if ESS mode; otherwise use the stored beta.
         if self.round_cfg.beta_mode == "ess":

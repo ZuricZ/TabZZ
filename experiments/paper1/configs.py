@@ -331,6 +331,17 @@ _FULL_SPECS: list[dict] = [
         anchor=0.0,
         seeds=[0, 1, 2],
     ),
+    #   regret_rmse = heuristic RMSE reward (cheap MSE GBDT reference); model
+    #   trains on CRPS but the tilt weights on the RMSE gap to the GBDT.
+    dict(
+        name="headline_rmse",
+        prior="tabicl",
+        reward="regret_rmse",
+        loss="crps",
+        update="round",
+        anchor=0.0,
+        seeds=[0, 1, 2],
+    ),
     # Loss row:
     dict(
         name="headline_nll",

@@ -60,12 +60,16 @@ class RegretBaseline(Baseline):
         n_jobs: Worker processes for the per-dataset fits (they are independent).
             -1 = all cores (default); 1 = sequential. Each fit stays single-
             threaded, so results are identical and deterministic regardless.
+        metric: Reward metric. "crps" (default) fits a MultiQuantile GBDT and
+            scores CRPS — the strictly proper reward. "rmse" fits a single MSE
+            GBDT and scores RMSE on the point prediction — much cheaper and
+            benchmark-aligned, but a heuristic (RMSE is not strictly proper), so
+            requires_proper_loss is False in that mode.
 
     Raises:
         ValueError: If backend="catboost" but CatBoost is not installed.
     """
 
-    requires_proper_loss: bool = True
     # Below this batch size, joblib's worker/pickle overhead outweighs the gain,
     # so we fit sequentially (also keeps small unit-test batches fast).
     _min_parallel_batch: int = 8
@@ -79,13 +83,19 @@ class RegretBaseline(Baseline):
         iterations: int = 200,
         num_ref_quantiles: int = 49,
         n_jobs: int = -1,
+        metric: str = "crps",
     ) -> None:
+        if metric not in ("crps", "rmse"):
+            raise ValueError(f"metric must be 'crps' or 'rmse', got {metric!r}")
         self.scoring_rule = scoring_rule
         self.num_quantiles = num_quantiles
         self.min_train_rows = min_train_rows
         self.iterations = iterations
         self.num_ref_quantiles = num_ref_quantiles
         self.n_jobs = n_jobs
+        self.metric = metric
+        # CRPS regret is strictly proper (D1×D2 theorem); RMSE regret is heuristic.
+        self.requires_proper_loss = metric == "crps"
         if backend == "auto":
             backend = "catboost" if _HAS_CATBOOST else "histgbr"
         if backend == "catboost" and not _HAS_CATBOOST:
@@ -191,9 +201,39 @@ class RegretBaseline(Baseline):
             Mean reference CRPS over the test rows.
         """
         y_te = y_np[train_size:]
+        if self.metric == "rmse":
+            if train_size < self.min_train_rows:
+                pred = np.full(len(y_te), float(np.mean(y_np[:train_size])) if train_size else 0.0)
+            else:
+                pred = self._predict_point(X_np[:train_size], y_np[:train_size], X_np[train_size:])
+            return float(np.sqrt(np.mean((y_te - pred) ** 2)))
         if train_size < self.min_train_rows:
             # Too few train rows to fit the GBDT — feature-agnostic Gaussian floor.
             q = self._trivial_quantiles(y_np[:train_size], len(y_te))
         else:
             q = self._predict_quantiles(X_np[:train_size], y_np[:train_size], X_np[train_size:])
         return float(crps_scorer(q, y_te, self._tau).mean())
+
+    def _predict_point(self, X_tr, y_tr, X_te):
+        """Fit a single MSE GBDT and return the point (mean) prediction on X_te.
+
+        Cheap counterpart to _predict_quantiles: one regression instead of a
+        MultiQuantile fit. Used only in metric="rmse" mode.
+
+        Returns:
+            Point predictions, shape (test_size,).
+        """
+        if self.backend == "catboost":
+            model = CatBoostRegressor(
+                iterations=self.iterations,
+                loss_function="RMSE",
+                random_seed=0,
+                verbose=False,
+                allow_writing_files=False,
+                thread_count=1,
+            )
+            model.fit(X_tr, y_tr)
+            return np.asarray(model.predict(X_te))
+        gbdt = HistGradientBoostingRegressor(loss="squared_error")
+        gbdt.fit(X_tr, y_tr)
+        return gbdt.predict(X_te)
