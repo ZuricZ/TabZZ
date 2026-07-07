@@ -75,9 +75,30 @@ Cheap heuristic reward: model still trains on CRPS, but the tilt weights on the
 CRPS vs MultiQuantile(49). Purpose: speed + benchmark-alignment + removing the
 99-vs-999 quantile mismatch. Not strictly proper (heuristic).
 
-- **Timing (seed 0, T4):** _[pending — tabzz-rmse-s0 running]_
-- Expectation: same synthetic-prior null (RMSE regret is also flat where the
-  model already matches the GBDT), but a faster reference per round.
+Reference change only: CatBoost `loss_function="RMSE"` (single output) replaces
+MultiQuantile(49); model side of the regret scored by RMSE on the mean-of-
+quantiles point prediction. Everything else identical to `headline`.
+
+- **Timing (seed 0, T4):** **6.8 min** (406 s run span) vs headline's **15.5 min**
+  (929 s) → **2.3× faster**. So the MultiQuantile reference was ~half of
+  headline's wall-time; collapsing it to a single MSE fit removes most of that.
+- **Tilt signal:** RMSE regret has *more* spread than CRPS regret here —
+  per-round `excess` reaches 0.155 (vs ≤0.046 for CRPS headline) and ESS dips to
+  **0.93** (vs 0.97–0.99). Still near-uniform, so no strong tilted region on the
+  synthetic prior, but the RMSE reward is marginally more discriminative.
+- Final-round CRPS loss ≈ 0.549, comparable to headline (training loss is CRPS
+  in both).
+
+| round | 0 | 2 | 4 | 6 | 9 |
+|---|---|---|---|---|---|
+| loss | 0.596 | 0.560 | 0.495 | 0.515 | 0.549 |
+| regret | 0.060 | 0.155 | 0.013 | 0.065 | 0.053 |
+| ESS | 0.989 | 0.931 | 0.997 | 0.987 | 0.976 |
+
+**Takeaway:** the RMSE-regret variant is a real ~2.3× speed win at r=16/full-model
+on T4, with slightly stronger (but still weak) tilt signal on the synthetic prior.
+The reference *was* a meaningful share of wall-time — worth keeping for larger
+runs. Full 3-seed + real-data comparison still pending.
 
 _Other ablations (oracle, progress, nll, saddle, LoRA-rank sweep, anchor,
 learnable prior) — to be populated._
