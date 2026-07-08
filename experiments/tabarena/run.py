@@ -41,6 +41,13 @@ def main() -> None:
     p.add_argument("--mode", choices=["in_context", "finetune"], default="in_context")
     p.add_argument("--splits-per-task", type=int, default=None)
     p.add_argument("--num-quantiles", type=int, default=999)
+    p.add_argument(
+        "--reward",
+        choices=["crps", "rmse"],
+        default="rmse",
+        help="Regret metric: 'rmse' (cheap MSE GBDT, TabArena-native) "
+        "or 'crps' (MultiQuantile GBDT, strictly proper).",
+    )
     p.add_argument("--device", default="cpu")
     p.add_argument("--checkpoint", default=None, help="Path to a local TabICL checkpoint.")
     p.add_argument("--n-estimators", type=int, default=2)
@@ -56,7 +63,7 @@ def main() -> None:
     ]
 
     loss_fn = CRPSLoss(num_quantiles=args.num_quantiles)
-    reference = RegretBaseline(loss_fn, num_quantiles=args.num_quantiles)
+    reference = RegretBaseline(loss_fn, num_quantiles=args.num_quantiles, metric=args.reward)
 
     if args.mode == "in_context":
         from tabzz.adapters.tabicl_regressor import RealTabICLRegressor

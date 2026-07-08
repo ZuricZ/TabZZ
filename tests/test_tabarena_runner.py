@@ -74,9 +74,12 @@ def test_evaluate_task_records():
     )
     assert len(recs) == 2
     for r in recs:
-        assert np.isfinite(r.crps) and np.isfinite(r.ref_crps)
+        assert np.isfinite(r.crps) and np.isfinite(r.ref_score)
         assert r.crossing_rate == 0.0
-        assert r.regret == pytest.approx(r.crps - r.ref_crps)
+        assert r.metric == "crps"  # reference default
+        assert r.regret == pytest.approx(r.crps - r.ref_score)
+        # set sizes recorded and non-overlapping-consistent
+        assert r.n_train > 0 and r.n_test > 0
 
 
 def test_splits_per_task_cap():
@@ -122,12 +125,26 @@ def test_held_out_guard():
 # --- reporting ---------------------------------------------------------------
 
 
+def _rec(task_id, fold, n_test, crps, regret):
+    return SplitRecord(
+        task_id=task_id,
+        repeat=0,
+        fold=fold,
+        split_type="iid",
+        n_train=40,
+        n_val=10,
+        n_test=n_test,
+        metric="crps",
+        crps=crps,
+        rmse=crps + 0.2,
+        ref_score=crps - regret,
+        regret=regret,
+        crossing_rate=0.0,
+    )
+
+
 def _result():
-    recs = [
-        SplitRecord(1, 0, 0, 10, crps=0.5, rmse=0.7, ref_crps=0.6, regret=-0.1, crossing_rate=0.0),
-        SplitRecord(1, 0, 1, 10, crps=0.8, rmse=0.9, ref_crps=0.6, regret=0.2, crossing_rate=0.0),
-        SplitRecord(2, 0, 0, 20, crps=0.4, rmse=0.5, ref_crps=0.5, regret=-0.1, crossing_rate=0.0),
-    ]
+    recs = [_rec(1, 0, 10, 0.5, -0.1), _rec(1, 1, 10, 0.8, 0.2), _rec(2, 0, 20, 0.4, -0.1)]
     return RunResult(pool="dev", mode="in_context", records=recs)
 
 
@@ -154,3 +171,20 @@ def test_to_csv(tmp_path):
 def test_format_summary_string():
     text = format_summary(_result())
     assert "TabArena regression" in text and "mean_crps" in text
+
+
+def test_summarize_reports_set_sizes():
+    s = summarize(_result())
+    assert s["mean_n_train"] == 40 and s["mean_n_test"] == pytest.approx((10 + 10 + 20) / 3)
+    assert s["total_test_rows"] == 40
+
+
+def test_leakage_guard_raises_on_overlap():
+    from tabzz.eval.tabarena.loader import Split
+    from tabzz.eval.tabarena.runner import _assert_no_leakage
+
+    ok = Split(0, 0, np.array([0, 1, 2]), np.array([3]), np.array([4, 5]))
+    _assert_no_leakage(ok)  # disjoint -> fine
+    leak = Split(0, 0, np.array([0, 1, 2]), np.array([3]), np.array([2, 5]))  # 2 in train & test
+    with pytest.raises(AssertionError, match="LEAKAGE"):
+        _assert_no_leakage(leak)
