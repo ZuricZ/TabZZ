@@ -121,6 +121,34 @@ def test_finetune_runs_and_predicts_monotone():
     assert (q[..., 1:] >= q[..., :-1] - 1e-4).all()  # monotone head
 
 
+class _FakeReg:
+    def __init__(self):
+        self.seen_train = None
+
+    def predict_quantiles(self, batch):
+        self.seen_train = int(batch.train_sizes[0])
+        n_test = batch.X.shape[1] - self.seen_train
+        return [np.zeros((n_test, NUM_Q), dtype=np.float32)]
+
+
+def test_in_context_predictor_caps_context():
+    from tabzz.eval.tabarena import InContextPredictor
+    from tabzz.eval.tabarena.loader import Split
+
+    X = np.random.default_rng(0).normal(size=(200, 4)).astype(np.float32)
+    y = np.random.default_rng(1).normal(size=200).astype(np.float32)
+    split = Split(0, 0, np.arange(150), np.array([], dtype=int), np.arange(150, 200))
+    batch = batch_from_split(X, y, split.train_idx, split.test_idx)
+
+    reg = _FakeReg()
+    InContextPredictor(reg, max_context=32).predict(X, y, split, batch)
+    assert reg.seen_train == 32  # capped from 150
+
+    reg2 = _FakeReg()
+    InContextPredictor(reg2, max_context=500).predict(X, y, split, batch)
+    assert reg2.seen_train == 150  # under the cap → unchanged
+
+
 def test_finetune_skips_when_too_few_train_rows():
     X, y = _toy_regression(n=20)
     model = finetune_on_task(

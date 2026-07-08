@@ -299,10 +299,15 @@ class InContextPredictor:
 
     Args:
         regressor: A RealTabICLRegressor (released or checkpoint-loaded).
+        max_context: If set, cap the in-context training rows the model
+            conditions on to this many (deterministic subsample) to avoid OOM on
+            large datasets. The reference GBDT still fits on the full train split,
+            so it's an honest "bounded-context FM vs full-data GBDT" comparison.
     """
 
-    def __init__(self, regressor) -> None:
+    def __init__(self, regressor, max_context: int | None = None) -> None:
         self.regressor = regressor
+        self.max_context = max_context
 
     def predict(
         self,
@@ -312,6 +317,13 @@ class InContextPredictor:
         test_batch: SyntheticBatch,
     ) -> np.ndarray:
         """Predict test quantiles by fitting the context on the train rows."""
+        train_idx = split.train_idx
+        if self.max_context is not None and len(train_idx) > self.max_context:
+            rng = np.random.default_rng(1000 * int(split.repeat) + int(split.fold))
+            train_idx = np.sort(rng.choice(train_idx, size=self.max_context, replace=False))
+            test_batch = batch_from_split(
+                X_num, y_std, train_idx, split.test_idx, device=str(test_batch.X.device)
+            )
         return self.regressor.predict_quantiles(test_batch)[0]
 
 

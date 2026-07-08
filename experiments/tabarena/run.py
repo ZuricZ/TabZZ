@@ -54,6 +54,9 @@ def main() -> None:
     p.add_argument("--allow-held-out", action="store_true")
     p.add_argument("--suite", type=int, default=335,
                    help="OpenML regression suite id (335=num+cat, 336=num, 353=CTR23).")
+    p.add_argument("--max-context", type=int, default=8192,
+                   help="Cap in-context training rows the model conditions on "
+                        "(subsampled) to avoid OOM; GBDT reference uses full train.")
     p.add_argument("--out", default=None, help="CSV output path.")
     args = p.parse_args()
 
@@ -82,7 +85,7 @@ def main() -> None:
             num_quantiles=args.num_quantiles,
             **reg_kwargs,
         )
-        predictor = InContextPredictor(regressor)
+        predictor = InContextPredictor(regressor, max_context=args.max_context)
     else:
         model_cfg = ModelConfig(task="regression", num_quantiles=args.num_quantiles)
         predictor = FinetunePredictor(model_cfg, device=args.device)
