@@ -17,7 +17,6 @@ and tests without ``tabarena`` or ``openml`` installed.
 """
 
 import json
-import warnings
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol, runtime_checkable
@@ -114,13 +113,17 @@ class TabArenaSource(Protocol):
         ...
 
 
-def default_source() -> TabArenaSource:
+def default_source(suite_id: int = 335) -> TabArenaSource:
     """Return the best available live source.
 
-    Prefers the TabArena package (official splits). Falls back to reconstructing
-    the CV protocol from OpenML if TabArena is not importable — this yields the
-    same *datasets* but regenerated (non-official) splits, so it is for
-    development/offline use, not leaderboard-exact reporting.
+    Prefers the TabArena package. Otherwise uses OpenML directly, drawing tasks
+    from a curated regression **benchmark suite** and each task's **official**
+    OpenML splits — not reconstructed CV. Suite 335 is the Grinsztajn regression
+    suite (numerical + categorical), curated to expose where trees beat deep
+    models; 336 is numerical-only; 353 is OpenML-CTR23.
+
+    Args:
+        suite_id: OpenML benchmark-suite id for the OpenML source.
 
     Returns:
         A concrete :class:`TabArenaSource`.
@@ -137,18 +140,11 @@ def default_source() -> TabArenaSource:
     try:
         import openml  # noqa: F401
 
-        warnings.warn(
-            "tabarena not importable — using the OpenML fallback: same datasets "
-            "but REGENERATED (non-official) splits. Fine for development; install "
-            'the [bench] extra (pip install -e ".[bench]") for leaderboard-exact '
-            "splits before reporting final numbers.",
-            stacklevel=2,
-        )
-        return _OpenMLSource()
+        return _OpenMLSource(suite_id=suite_id)
     except Exception as e:
         raise ImportError(
             "TabArena eval needs the optional [bench] extra: "
-            'pip install -e ".[bench]" (installs tabarena; openml is the fallback).'
+            'pip install -e ".[bench]" (installs tabarena; openml is the source).'
         ) from e
 
 
@@ -205,19 +201,27 @@ class _TabArenaPackageSource:
 
 
 class _OpenMLSource:
-    """Fallback source: reproduce the 10x3 CV protocol from OpenML directly."""
+    """OpenML source: curated regression suite + each task's OFFICIAL splits.
 
-    def __init__(self, n_repeats: int = 10, n_folds: int = 3, val_frac: float = 0.2) -> None:
-        self.n_repeats = n_repeats
-        self.n_folds = n_folds
+    Tasks come from an OpenML benchmark suite (default 335, Grinsztajn regression
+    with numerical + categorical features). Splits are OpenML's own
+    train/test indices per (repeat, fold) — the same fixed splits the tabular
+    benchmark literature (and TabArena) build on — not reconstructed CV. A
+    validation set is carved deterministically from each fold's train portion
+    (never from test), used only by the finetune path.
+    """
+
+    def __init__(self, suite_id: int = 335, val_frac: float = 0.2) -> None:
+        self.suite_id = suite_id
         self.val_frac = val_frac
 
     def list_regression_tasks(self) -> list[TaskSpec]:
-        part = load_partition()
+        import openml
+
+        suite = openml.study.get_suite(self.suite_id)
         return [
-            TaskSpec(task_id=tid, name=str(tid), n_rows=0, n_features=0, pool=pool)
-            for pool, ids in part.items()
-            for tid in ids
+            TaskSpec(task_id=int(tid), name=str(tid), n_rows=0, n_features=0)
+            for tid in suite.tasks
         ]
 
     def load_task(self, task_id: int) -> TaskData:
@@ -234,16 +238,19 @@ class _OpenMLSource:
         )
 
     def load_splits(self, task_id: int) -> list[Split]:
-        from sklearn.model_selection import KFold
+        import openml
 
-        n = self.load_task(task_id).X.shape[0]
-        idx = np.arange(n)
+        task = openml.tasks.get_task(task_id)
+        n_repeats, n_folds, n_samples = task.get_split_dimensions()
         splits: list[Split] = []
-        for repeat in range(self.n_repeats):
-            kf = KFold(n_splits=self.n_folds, shuffle=True, random_state=repeat)
-            for fold, (tr_all, te) in enumerate(kf.split(idx)):
+        for repeat in range(n_repeats):
+            for fold in range(n_folds):
+                tr, te = task.get_train_test_split_indices(repeat=repeat, fold=fold, sample=0)
+                tr, te = np.asarray(tr, dtype=int), np.asarray(te, dtype=int)
+                # Carve a deterministic val set from the OFFICIAL train indices
+                # (never from test). Official train/test are preserved exactly.
                 rng = np.random.default_rng(repeat * 1000 + fold)
-                perm = rng.permutation(tr_all)
+                perm = rng.permutation(tr)
                 n_val = int(len(perm) * self.val_frac)
                 splits.append(
                     Split(
@@ -252,6 +259,7 @@ class _OpenMLSource:
                         train_idx=np.sort(perm[n_val:]),
                         val_idx=np.sort(perm[:n_val]),
                         test_idx=np.sort(te),
+                        split_type="iid",
                     )
                 )
         return splits

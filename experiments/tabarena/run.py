@@ -23,13 +23,13 @@ from tabzz.config.base import ModelConfig
 from tabzz.eval.tabarena import (
     FinetunePredictor,
     InContextPredictor,
+    TaskSpec,
+    build_partition,
     default_source,
     format_summary,
-    load_partition,
     run_tabarena,
     to_csv,
 )
-from tabzz.eval.tabarena.loader import TaskSpec
 from tabzz.losses.crps import CRPSLoss
 from tabzz.priors.baselines import RegretBaseline
 
@@ -52,14 +52,21 @@ def main() -> None:
     p.add_argument("--checkpoint", default=None, help="Path to a local TabICL checkpoint.")
     p.add_argument("--n-estimators", type=int, default=2)
     p.add_argument("--allow-held-out", action="store_true")
+    p.add_argument("--suite", type=int, default=335,
+                   help="OpenML regression suite id (335=num+cat, 336=num, 353=CTR23).")
     p.add_argument("--out", default=None, help="CSV output path.")
     args = p.parse_args()
 
-    source = default_source()
-    part = load_partition()
+    source = default_source(suite_id=args.suite)
+    # Derive the dev/held-out partition live from the curated suite (deterministic).
+    all_specs = source.list_regression_tasks()
+    part = build_partition([s.task_id for s in all_specs], held_out_frac=0.4, seed=0)
+    pool_ids = set(part[args.pool])
     specs = [
-        TaskSpec(task_id=tid, name=str(tid), n_rows=0, n_features=0, pool=args.pool)
-        for tid in part[args.pool]
+        TaskSpec(task_id=s.task_id, name=s.name, n_rows=s.n_rows, n_features=s.n_features,
+                 pool=args.pool)
+        for s in all_specs
+        if s.task_id in pool_ids
     ]
 
     loss_fn = CRPSLoss(num_quantiles=args.num_quantiles)
