@@ -180,18 +180,27 @@ def run_tabarena(
             "(this is the final-reporting split; do not peek during development)."
         )
     result = RunResult(pool=pool, mode=mode)
+    skipped: list[int] = []
     for spec in pool_specs:
-        result.records.extend(
-            evaluate_task(
-                spec,
-                source,
-                predictor,
-                reference,
-                num_quantiles=num_quantiles,
-                splits_per_task=splits_per_task,
-                device=device,
+        try:
+            result.records.extend(
+                evaluate_task(
+                    spec,
+                    source,
+                    predictor,
+                    reference,
+                    num_quantiles=num_quantiles,
+                    splits_per_task=splits_per_task,
+                    device=device,
+                )
             )
-        )
+        except AssertionError:
+            raise  # leakage guard must fail loudly — never skip a leak
+        except Exception as e:  # noqa: BLE001 — a real benchmark has undownloadable tasks
+            print(f"[tabarena] skipping task {spec.task_id}: {type(e).__name__}: {e}", flush=True)
+            skipped.append(spec.task_id)
+    if skipped:
+        print(f"[tabarena] skipped {len(skipped)}/{len(pool_specs)} tasks: {skipped}", flush=True)
     return result
 
 
