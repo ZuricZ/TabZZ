@@ -9,6 +9,7 @@ The ``tabarena`` package is an optional ``[bench]`` dependency; the harness (and
 its tests) runs without it.
 """
 
+from tabzz.eval.tabarena.beyondarena import BeyondArenaSource
 from tabzz.eval.tabarena.loader import (
     Split,
     TabArenaSource,
@@ -39,6 +40,7 @@ from tabzz.eval.tabarena.runner import (
 )
 
 __all__ = [
+    "BeyondArenaSource",
     "Split",
     "TabArenaSource",
     "TaskData",

@@ -20,9 +20,10 @@ regret = ["catboost>=1.2"]
 # repo (not a PyPI wheel); openml is the fallback split source the loader uses
 # when tabarena is unavailable. See src/tabzz/eval/tabarena/.
 bench = [
-    "tabarena @ git+https://github.com/autogluon/tabarena.git#subdirectory=packages/tabarena",
     "openml>=0.14",
     "pandas>=2.0",
+    "datasets>=2.0",
+    "huggingface_hub>=0.20",
 ]
 # Everything needed to run the full test suite and the linter.
 dev = [
