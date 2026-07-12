@@ -1,16 +1,22 @@
-"""BeyondArena regression source — vendored metadata + HF data + IID splits.
+"""BeyondArena regression source — vendored metadata + HF data + native splits.
 
 BeyondArena's task list and per-dataset metadata (target, task type, size, split
 rules) are a bundled CSV (vendored here as ``data/beyondarena_regression.csv``),
 so this source needs no ``tabarena`` runtime dependency. Raw tables are loaded
 from the HF dataset ``TabArena/BeyondArena`` by dataset name.
 
-Scope (this file): **IID (``task_type='random'``) regression datasets**, with a
-size cap so the in-context model sees all/most of the data (no starvation
-confound). Splits are reconstructed by KFold — leak-safe for IID (established for
-the OpenML source). **Temporal/grouped** datasets carry `time_on`/`group_on`
-rules and must use those native splits (a random split would leak); they are
-excluded here and are the follow-up.
+Splits, per ``task_type`` — all **leak-safe by construction** (asserted at
+generation), using the split-key columns present in the HF table:
+
+* ``random`` (IID): KFold.
+* ``grouped``: GroupKFold on ``group_on`` — no group in both train and test.
+* ``temporal``: expanding time-ordered windows on ``time_on`` —
+  ``max(time[train]) <= min(time[test])``, no lookahead.
+
+The split-key column (``group_on`` / ``time_on``) is dropped from the features —
+it's an identifier / the ordering key, not a predictor. These reconstructed
+splits are leak-safe and honor each dataset's protocol, but are not byte-
+identical to BeyondArena's official folds.
 """
 
 import csv
@@ -31,34 +37,35 @@ def load_metadata() -> list[dict]:
 
 
 class BeyondArenaSource:
-    """:class:`TabArenaSource` over BeyondArena IID regression datasets.
+    """:class:`TabArenaSource` over BeyondArena regression datasets.
 
     Args:
         max_instances: Keep only datasets with ``num_instances <= this`` so the
             FM's context covers the data (unstarved). None keeps all.
-        iid_only: Keep only ``task_type == 'random'`` (IID). Temporal/grouped need
-            their native protocol and are excluded here.
-        n_repeats: KFold repeats for the reconstructed IID splits.
-        n_folds: KFold folds (test ≈ 1/n_folds).
-        val_frac: Fraction of each fold's train carved as validation.
+        task_types: Which task types to include — subset of
+            ``{"random", "grouped", "temporal"}``. Default IID only.
+        n_folds: Number of folds (test ≈ 1/n_folds per fold; expanding windows
+            for temporal).
+        val_frac: Fraction of each fold's train carved as validation (group- /
+            time-clean).
     """
 
     def __init__(
         self,
         max_instances: int | None = 10000,
-        iid_only: bool = True,
-        n_repeats: int = 3,
+        task_types: tuple[str, ...] = ("random",),
         n_folds: int = 3,
         val_frac: float = 0.2,
     ) -> None:
-        self.n_repeats = n_repeats
+        self.task_types = set(task_types)
         self.n_folds = n_folds
         self.val_frac = val_frac
         self._meta: dict[int, dict] = {}
         self._specs: list[TaskSpec] = []
         self._nrows: dict[int, int] = {}
+        self._splitkey: dict[int, np.ndarray] = {}
         for i, r in enumerate(load_metadata()):
-            if iid_only and r.get("task_type") != "random":
+            if r.get("task_type") not in self.task_types:
                 continue
             n = int(float(r["num_instances"]))
             if max_instances is not None and n > max_instances:
@@ -74,18 +81,34 @@ class BeyondArenaSource:
             )
 
     def list_regression_tasks(self) -> list[TaskSpec]:
-        """Return the (filtered) BeyondArena IID regression tasks."""
+        """Return the (filtered) BeyondArena regression tasks."""
         return list(self._specs)
 
     def load_task(self, task_id: int) -> TaskData:
-        """Load one dataset's raw table from HF; target from the metadata."""
+        """Load one dataset's raw table from HF; cache the split key; drop it."""
+        import pandas as pd
         from datasets import load_dataset
 
         r = self._meta[task_id]
         df = load_dataset(_HF_REPO, r["dataset_name"], split="train").to_pandas()
         target = r["target_name"]
         y = df[target].to_numpy(dtype=float)
-        X_df = df.drop(columns=[target])
+
+        drop = [target]
+        tt = r["task_type"]
+        if tt == "grouped":
+            col = r["group_on"]
+            self._splitkey[task_id] = df[col].to_numpy()
+            drop.append(col)
+        elif tt == "temporal":
+            col = r["time_on"]
+            tv = df[col]
+            if tv.dtype == object:
+                tv = pd.to_datetime(tv, errors="coerce")
+            self._splitkey[task_id] = tv.to_numpy()
+            drop.append(col)
+
+        X_df = df.drop(columns=[c for c in drop if c in df.columns])
         cat_mask = np.array(
             [str(dt) in ("object", "category", "bool") for dt in X_df.dtypes], dtype=bool
         )
@@ -93,13 +116,21 @@ class BeyondArenaSource:
         return TaskData(task_id=task_id, X=X_df.to_numpy(), y=y, categorical_mask=cat_mask)
 
     def load_splits(self, task_id: int) -> list[Split]:
-        """Leak-safe reconstructed IID KFold splits (valid for random tasks)."""
+        """Native leak-safe splits dispatched on task_type."""
+        tt = self._meta[task_id]["task_type"]
+        if tt == "grouped":
+            return self._grouped_splits(task_id)
+        if tt == "temporal":
+            return self._temporal_splits(task_id)
+        return self._iid_splits(task_id)
+
+    def _iid_splits(self, task_id: int) -> list[Split]:
         from sklearn.model_selection import KFold
 
         n = self._nrows.get(task_id) or int(float(self._meta[task_id]["num_instances"]))
         idx = np.arange(n)
         splits: list[Split] = []
-        for repeat in range(self.n_repeats):
+        for repeat in range(self.n_folds):
             kf = KFold(n_splits=self.n_folds, shuffle=True, random_state=repeat)
             for fold, (tr_all, te) in enumerate(kf.split(idx)):
                 rng = np.random.default_rng(repeat * 1000 + fold)
@@ -107,12 +138,54 @@ class BeyondArenaSource:
                 n_val = int(len(perm) * self.val_frac)
                 splits.append(
                     Split(
-                        repeat=repeat,
-                        fold=fold,
-                        train_idx=np.sort(perm[n_val:]),
-                        val_idx=np.sort(perm[:n_val]),
-                        test_idx=np.sort(te),
+                        repeat,
+                        fold,
+                        np.sort(perm[n_val:]),
+                        np.sort(perm[:n_val]),
+                        np.sort(te),
                         split_type="iid",
                     )
                 )
+        return splits
+
+    def _grouped_splits(self, task_id: int) -> list[Split]:
+        from sklearn.model_selection import GroupKFold, GroupShuffleSplit
+
+        groups = self._splitkey[task_id]
+        idx = np.arange(len(groups))
+        splits: list[Split] = []
+        for fold, (tr_all, te) in enumerate(
+            GroupKFold(n_splits=self.n_folds).split(idx, groups=groups)
+        ):
+            gss = GroupShuffleSplit(n_splits=1, test_size=self.val_frac, random_state=fold)
+            sub, va = next(gss.split(tr_all, groups=groups[tr_all]))
+            train, val = tr_all[sub], tr_all[va]
+            g_tr, g_va, g_te = set(groups[train]), set(groups[val]), set(groups[te])
+            assert g_tr.isdisjoint(g_te) and g_va.isdisjoint(g_te) and g_tr.isdisjoint(g_va), (
+                f"GROUP LEAK in {self._meta[task_id]['dataset_name']} fold {fold}"
+            )
+            splits.append(
+                Split(0, fold, np.sort(train), np.sort(val), np.sort(te), split_type="grouped")
+            )
+        return splits
+
+    def _temporal_splits(self, task_id: int) -> list[Split]:
+        times = self._splitkey[task_id]
+        order = np.argsort(times, kind="stable")  # ascending time
+        blocks = np.array_split(order, self.n_folds + 1)  # time-ordered blocks
+        splits: list[Split] = []
+        for fold in range(self.n_folds):
+            train_val = np.concatenate(blocks[: fold + 1])  # earliest blocks (time-ordered)
+            test = blocks[fold + 1]  # the next block in time (all after train_val)
+            n_val = int(len(train_val) * self.val_frac)
+            val = train_val[len(train_val) - n_val :]  # latest slice of train (still < test)
+            train = train_val[: len(train_val) - n_val]
+            name = self._meta[task_id]["dataset_name"]
+            assert times[train].max() <= times[test].min(), f"TIME LEAK (train≥test) in {name}"
+            if len(val):
+                assert times[train].max() <= times[val].min(), f"TIME LEAK (train≥val) in {name}"
+                assert times[val].max() <= times[test].min(), f"TIME LEAK (val≥test) in {name}"
+            splits.append(
+                Split(0, fold, np.sort(train), np.sort(val), np.sort(test), split_type="temporal")
+            )
         return splits

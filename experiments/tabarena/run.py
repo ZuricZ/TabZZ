@@ -72,6 +72,11 @@ def main() -> None:
         help="BeyondArena: keep only datasets with <= this many rows (unstarved FM).",
     )
     p.add_argument(
+        "--split-types",
+        default="random",
+        help="BeyondArena: comma-separated subset of random,grouped,temporal.",
+    )
+    p.add_argument(
         "--max-context",
         type=int,
         default=8192,
@@ -84,7 +89,10 @@ def main() -> None:
     if args.benchmark == "beyondarena":
         from tabzz.eval.tabarena import BeyondArenaSource
 
-        source = BeyondArenaSource(max_instances=args.max_instances)
+        source = BeyondArenaSource(
+            max_instances=args.max_instances,
+            task_types=tuple(args.split_types.split(",")),
+        )
     else:
         source = default_source(suite_id=args.suite)
     # Derive the dev/held-out partition live from the curated suite (deterministic).

@@ -1,3 +1,5 @@
+import numpy as np
+
 from tabzz.eval.tabarena import BeyondArenaSource
 from tabzz.eval.tabarena.beyondarena import load_metadata
 from tabzz.eval.tabarena.runner import _assert_no_leakage
@@ -11,7 +13,7 @@ def test_vendored_metadata_has_regression_datasets():
 
 
 def test_source_filters_to_small_iid_regression():
-    src = BeyondArenaSource(max_instances=10000, iid_only=True)
+    src = BeyondArenaSource(max_instances=10000, task_types=("random",))
     specs = src.list_regression_tasks()
     assert len(specs) == 17  # small IID regression subset
     names = {s.name for s in specs}
@@ -20,19 +22,53 @@ def test_source_filters_to_small_iid_regression():
         assert s.n_rows <= 10000
 
 
-def test_source_iid_only_excludes_temporal_grouped():
-    all_reg = BeyondArenaSource(max_instances=None, iid_only=False).list_regression_tasks()
-    iid = BeyondArenaSource(max_instances=None, iid_only=True).list_regression_tasks()
-    assert len(all_reg) == 44 and len(iid) == 26  # 11 temporal + 7 grouped excluded
+def test_task_types_selects_regime():
+    allt = ("random", "grouped", "temporal")
+    all_reg = BeyondArenaSource(max_instances=None, task_types=allt).list_regression_tasks()
+    iid = BeyondArenaSource(max_instances=None, task_types=("random",)).list_regression_tasks()
+    non = BeyondArenaSource(
+        max_instances=None, task_types=("grouped", "temporal")
+    ).list_regression_tasks()
+    assert len(all_reg) == 44 and len(iid) == 26 and len(non) == 18  # 11 temporal + 7 grouped
 
 
-def test_splits_are_leak_safe():
+def test_iid_splits_are_leak_safe():
     src = BeyondArenaSource(max_instances=10000)
     tid = src.list_regression_tasks()[0].task_id
     src._nrows[tid] = 300  # pretend the data has 300 rows (skip HF download)
     splits = src.load_splits(tid)
-    assert len(splits) == src.n_repeats * src.n_folds
+    assert len(splits) == src.n_folds * src.n_folds
     for sp in splits:
-        _assert_no_leakage(sp)  # asserts train/val/test disjoint
-        assert sp.split_type == "iid"
-        assert len(sp.test_idx) > 0 and len(sp.train_idx) > 0
+        _assert_no_leakage(sp)
+        assert sp.split_type == "iid" and len(sp.test_idx) > 0 and len(sp.train_idx) > 0
+
+
+def test_grouped_splits_are_group_disjoint():
+    src = BeyondArenaSource(max_instances=None, task_types=("grouped",))
+    tid = src.list_regression_tasks()[0].task_id
+    groups = np.repeat(np.arange(6), 5)  # 6 groups × 5 rows = 30 rows
+    src._splitkey[tid] = groups
+    splits = src._grouped_splits(tid)
+    assert len(splits) == src.n_folds
+    for sp in splits:
+        _assert_no_leakage(sp)
+        assert sp.split_type == "grouped"
+        # no group shared across train/val/test — the leak-safety property
+        assert set(groups[sp.train_idx]).isdisjoint(groups[sp.test_idx])
+        assert set(groups[sp.val_idx]).isdisjoint(groups[sp.test_idx])
+
+
+def test_temporal_splits_are_time_ordered():
+    src = BeyondArenaSource(max_instances=None, task_types=("temporal",))
+    tid = src.list_regression_tasks()[0].task_id
+    times = np.random.default_rng(0).normal(size=60)  # unordered timestamps
+    src._splitkey[tid] = times
+    splits = src._temporal_splits(tid)
+    assert len(splits) == src.n_folds
+    for sp in splits:
+        _assert_no_leakage(sp)
+        assert sp.split_type == "temporal"
+        # no lookahead: every train (and val) time precedes every test time
+        assert times[sp.train_idx].max() <= times[sp.test_idx].min()
+        if len(sp.val_idx):
+            assert times[sp.val_idx].max() <= times[sp.test_idx].min()
