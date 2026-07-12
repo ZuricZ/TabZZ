@@ -98,14 +98,19 @@ class BeyondArenaSource:
         tt = r["task_type"]
         if tt == "grouped":
             col = r["group_on"]
-            self._splitkey[task_id] = df[col].to_numpy()
+            # Groups as strings with an NA sentinel — robust to None/missing ids.
+            self._splitkey[task_id] = pd.Series(df[col]).fillna("__NA__").astype(str).to_numpy()
             drop.append(col)
         elif tt == "temporal":
             col = r["time_on"]
             tv = df[col]
             if tv.dtype == object:
                 tv = pd.to_datetime(tv, errors="coerce")
-            self._splitkey[task_id] = tv.to_numpy()
+            # Store a numeric rank (NaN/NaT last) so ordering + comparisons are
+            # always type-safe regardless of the time column's dtype.
+            self._splitkey[task_id] = (
+                pd.Series(tv).rank(method="first", na_option="bottom").to_numpy()
+            )
             drop.append(col)
 
         X_df = df.drop(columns=[c for c in drop if c in df.columns])
