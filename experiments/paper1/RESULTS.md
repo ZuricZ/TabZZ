@@ -102,3 +102,52 @@ runs. Full 3-seed + real-data comparison still pending.
 
 _Other ablations (oracle, progress, nll, saddle, LoRA-rank sweep, anchor,
 learnable prior) — to be populated._
+
+---
+
+## Stage 3 — Real-data regret panels (does the tilted region exist?)
+
+**Question.** The synthetic Stage-1 comparison was null because the synthetic
+prior has no tilted region (regret near-constant, ESS≈0.98). Does a tilted region
+exist on **real** data — i.e. datasets where the released TabICL v2 loses RMSE to
+a gradient-boosted tree? These panels score the **released checkpoint** in-context
+(fit context on train, predict test), reward = RMSE regret vs a CatBoost MSE
+reference. Harness: `src/tabzz/eval/tabarena/`, leakage-guarded
+(train∩val∩test=∅ asserted per split), per-set sizes reported.
+
+### The three regimes
+
+| regime | source | mean n_train | FM context | `tilted_frac` | `win_rate` |
+|---|---|---|---|---|---|
+| synthetic prior | TabICLPrior | 256 (seq) | full | **~0** | — |
+| large real (starved) | OpenML suite 335 | 211,774 | capped 8,192 (~4%) | **0.556** | 0.44 |
+| **small real IID (unstarved)** | BeyondArena small-IID | **1,190** | full | **0.10** | **0.90** |
+
+*(suite 335 = Grinsztajn num+cat regression, official OpenML splits, 9 tasks/18
+splits; BeyondArena = 17 small IID regression datasets ≤10k rows, 10 tasks/20
+splits, reconstructed leak-safe KFold.)*
+
+### Findings
+
+1. **A real tilted region exists** — unlike the synthetic prior (~0), real data has
+   a non-zero tilted fraction.
+2. **The large-real 0.56 is mostly a data-starvation confound, not intrinsic.**
+   On suite 335 the FM saw only 8,192 of ~212k rows while the GBDT trained on all;
+   handicapping the FM inflates the tilt. When **unstarved** (BeyondArena small
+   IID, FM sees all ~1.2k rows), the tilted fraction drops to **0.10** and the FM
+   **beats the GBDT on 90%** of splits (mean RMSE regret −0.057).
+3. **Intrinsic tilted region on small IID regression ≈ 10%** — small but real.
+   The FM is genuinely strong where FMs are known to excel (small/medium IID); the
+   large regret lives in the **starved (large-data)** and **non-IID
+   (temporal/grouped)** regimes — consistent with BeyondArena's headline that
+   trees dominate off-IID.
+
+### Caveats
+- These score the **released checkpoint** — a baseline, *not* a test of adversarial
+  post-training. The tilt-vs-uniform method comparison needs saved post-trained
+  checkpoints (not yet wired).
+- BeyondArena temporal/grouped datasets (11 + 7) are excluded here — they need
+  their native time-ordered / group-disjoint splits (random CV would leak) and are
+  the follow-up; the tilted region there is expected to be larger.
+- suite 335 numbers use a capped FM context; the reconstructed BeyondArena IID
+  splits are leak-safe but not leaderboard-identical.
