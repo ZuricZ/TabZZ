@@ -220,8 +220,7 @@ class _OpenMLSource:
 
         suite = openml.study.get_suite(self.suite_id)
         return [
-            TaskSpec(task_id=int(tid), name=str(tid), n_rows=0, n_features=0)
-            for tid in suite.tasks
+            TaskSpec(task_id=int(tid), name=str(tid), n_rows=0, n_features=0) for tid in suite.tasks
         ]
 
     def load_task(self, task_id: int) -> TaskData:
