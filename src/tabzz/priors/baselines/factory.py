@@ -31,7 +31,7 @@ def make_baseline(name: str, loss_fn=None) -> Baseline:
         return ProgressBaseline()
     if name == "surrogate":
         return SurrogateBaseline()
-    if name in ("regret", "oracle", "regret_rmse"):
+    if name in ("regret", "oracle", "regret_rmse", "regret_tabpfn"):
         if loss_fn is None:
             raise ValueError(
                 f"Baseline '{name}' requires loss_fn (a ScoringRule). "
@@ -45,10 +45,15 @@ def make_baseline(name: str, loss_fn=None) -> Baseline:
             )
         if name == "oracle":
             return OracleBaseline(loss_fn)
+        if name == "regret_tabpfn":
+            # Foundation-model competitor (TabPFN); proper CRPS, GPU forward pass.
+            from .tabpfn import TabPFNRegretBaseline
+
+            return TabPFNRegretBaseline(loss_fn)
         # regret_rmse: heuristic RMSE reference (cheap MSE GBDT); the training
         # loss stays proper (CRPS), only the reward metric collapses to RMSE.
         return RegretBaseline(loss_fn, metric="rmse" if name == "regret_rmse" else "crps")
     raise ValueError(
         f"Unknown baseline '{name}'. Choose from: 'progress', 'surrogate', "
-        "'regret', 'regret_rmse', 'oracle'."
+        "'regret', 'regret_rmse', 'regret_tabpfn', 'oracle'."
     )

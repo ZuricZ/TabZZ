@@ -6,6 +6,7 @@ Public API is re-exported here so callers keep importing
     base              Baseline (ABC), OracleBaseline, ProgressBaseline
     sklearn_baseline  SklearnBaseline, SurrogateBaseline, ScoringFn, nll_scorer
     regret            RegretBaseline (CatBoost / HistGBR GBDT reference)
+    tabpfn            TabPFNRegretBaseline (TabPFN FM reference, proper CRPS)
     factory           make_baseline
 """
 
@@ -18,6 +19,7 @@ from .sklearn_baseline import (
     SurrogateBaseline,
     nll_scorer,
 )
+from .tabpfn import TabPFNRegretBaseline
 
 __all__ = [
     "Baseline",
@@ -28,5 +30,6 @@ __all__ = [
     "ScoringFn",
     "nll_scorer",
     "RegretBaseline",
+    "TabPFNRegretBaseline",
     "make_baseline",
 ]
