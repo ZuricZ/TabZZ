@@ -43,10 +43,11 @@ def main() -> None:
     p.add_argument("--num-quantiles", type=int, default=999)
     p.add_argument(
         "--reward",
-        choices=["crps", "rmse"],
+        choices=["crps", "rmse", "tabpfn"],
         default="rmse",
-        help="Regret metric: 'rmse' (cheap MSE GBDT, TabArena-native) "
-        "or 'crps' (MultiQuantile GBDT, strictly proper).",
+        help="Regret reference: 'rmse' (cheap MSE GBDT, TabArena-native), "
+        "'crps' (MultiQuantile GBDT, strictly proper), or 'tabpfn' (TabPFN "
+        "foundation-model competitor, proper CRPS, GPU forward pass).",
     )
     p.add_argument("--device", default="cpu")
     p.add_argument("--checkpoint", default=None, help="Path to a local TabICL checkpoint.")
@@ -83,6 +84,12 @@ def main() -> None:
         help="Cap in-context training rows the model conditions on "
         "(subsampled) to avoid OOM; GBDT reference uses full train.",
     )
+    p.add_argument(
+        "--max-tasks",
+        type=int,
+        default=None,
+        help="Keep only the first N tasks in the pool (small panels / smoke runs).",
+    )
     p.add_argument("--out", default=None, help="CSV output path.")
     args = p.parse_args()
 
@@ -106,9 +113,21 @@ def main() -> None:
         for s in all_specs
         if s.task_id in pool_ids
     ]
+    if args.max_tasks is not None:
+        specs = specs[: args.max_tasks]
 
     loss_fn = CRPSLoss(num_quantiles=args.num_quantiles)
-    reference = RegretBaseline(loss_fn, num_quantiles=args.num_quantiles, metric=args.reward)
+    if args.reward == "tabpfn":
+        from tabzz.priors.baselines import TabPFNRegretBaseline
+
+        reference = TabPFNRegretBaseline(
+            loss_fn,
+            num_quantiles=args.num_quantiles,
+            device=args.device,
+            n_estimators=args.n_estimators,
+        )
+    else:
+        reference = RegretBaseline(loss_fn, num_quantiles=args.num_quantiles, metric=args.reward)
 
     if args.mode == "in_context":
         from tabzz.adapters.tabicl_regressor import RealTabICLRegressor

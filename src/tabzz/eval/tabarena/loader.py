@@ -17,11 +17,17 @@ and tests without ``tabarena`` or ``openml`` installed.
 """
 
 import json
+import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol, runtime_checkable
 
 import numpy as np
+
+# Read OpenML datasets as ARFF, not parquet. Parquet reads pull in
+# pyarrow.dataset, whose native libs raise a Windows access violation when torch
+# is already imported (a DLL/OpenMP clash). ARFF has no such dependency.
+os.environ.setdefault("OPENML_SKIP_PARQUET", "true")
 
 _PARTITION_PATH = Path(__file__).with_name("partition.json")
 
