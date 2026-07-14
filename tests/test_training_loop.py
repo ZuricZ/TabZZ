@@ -32,6 +32,7 @@ def test_train_step_returns_scalar_loss(setup):
     assert loss_val > 0
 
 
+@pytest.mark.slow
 def test_loss_decreases_over_steps(setup):
     model, prior, loss_fn, optimizer = setup
     g = torch.Generator()

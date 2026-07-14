@@ -120,6 +120,7 @@ def _make_scheme(tilt_cfg: TiltConfig) -> AlternatingScheme:
     return AlternatingScheme(model, tilted, loss_fn, optimizer, tilt_cfg)
 
 
+@pytest.mark.slow
 def test_scheme_step_returns_beta_and_ess():
     scheme = _make_scheme(TiltConfig(beta=1.0))
     g = torch.Generator()
@@ -142,6 +143,7 @@ def test_scheme_step_beta_matches_tilt_cfg_fixed():
     assert metrics["beta"] == pytest.approx(2.5)
 
 
+@pytest.mark.slow
 def test_scheme_ess_mode_uses_dynamic_beta():
     """In 'ess' mode the effective beta should differ across steps with varied g."""
     set_seed(0)

@@ -114,6 +114,7 @@ def test_tabicl_model_forward_shape(tiny_model, tiny_prior):
     assert logits.requires_grad
 
 
+@pytest.mark.slow
 def test_tabicl_model_eval_no_grad(tiny_model, tiny_prior):
     g = torch.Generator()
     g.manual_seed(3)

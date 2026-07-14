@@ -42,7 +42,10 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-v"
+addopts = "-v -m 'not slow'"
+markers = [
+    "slow: heavyweight integration tests (real TabICL forward pass / GBDT fits, ~10-33s each). Deselected by default; run the full suite with `-m ''` or only these with `-m slow`.",
+]
 
 [tool.ruff]
 target-version = "py311"

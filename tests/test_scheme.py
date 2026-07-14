@@ -55,6 +55,7 @@ def test_scheme_runs_multiple_steps(scheme_components):
     assert metrics["loss"] > 0
 
 
+@pytest.mark.slow
 def test_scheme_mean_excess_nonnegative(scheme_components):
     scheme = scheme_components
     g = torch.Generator()

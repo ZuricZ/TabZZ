@@ -1,8 +1,12 @@
+import pytest
 import torch
 
 from tabzz.interfaces.dataset import SyntheticBatch
 from tabzz.losses.crps import CRPSLoss
 from tabzz.priors.baselines import RegretBaseline
+
+# Every test here fits real CatBoost/HistGBR GBDTs (~5-19s each) — integration, not unit.
+pytestmark = pytest.mark.slow
 
 
 def _reg_batch(B=3, T=32, H=5, train_n=24):

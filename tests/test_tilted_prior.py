@@ -48,6 +48,7 @@ def test_tilted_prior_weights_nonnegative(components):
     assert (wb.weights >= 0).all()
 
 
+@pytest.mark.slow
 def test_tilted_prior_excess_nonnegative(components):
     prior, model, baseline, loss_fn = components
     tilted = TiltedPrior(prior, model, baseline, loss_fn, beta=1.0)

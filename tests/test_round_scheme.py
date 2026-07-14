@@ -1,3 +1,4 @@
+import pytest
 import torch
 
 from tabzz.adapters.tabicl_model import TabICLModel
@@ -51,6 +52,7 @@ def test_round_scheme_multiple_rounds():
     assert metrics["loss"] > 0
 
 
+@pytest.mark.slow
 def test_round_scheme_ess_mode():
     round_cfg = RoundConfig(
         rounds=1, steps_per_round=2, beta=1.0, beta_mode="ess", ess_target_frac=0.5

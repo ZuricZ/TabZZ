@@ -140,6 +140,7 @@ def test_reparam_scale_excluded_from_logprob_but_carries_path():
     assert g2 is not None and g2.abs().item() > 0.0
 
 
+@pytest.mark.slow
 def test_reparam_sample_batch_carries_grad_to_phi():
     prior = _make_reparam_prior()
     # NaN-prone init_std draws are zeroed by DifferentiableMLPSCM's NaN guard,
