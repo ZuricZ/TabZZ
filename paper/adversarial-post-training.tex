@@ -723,36 +723,132 @@ $\phi$ so that the prior itself approaches the tilt. This is the adversary
 realized in parameters, the form of the game appropriate to pretraining,
 with a second trainable player.
 
-\subsection{The objective, and the return of the KL}
+\subsection{The objective: the same maximization, over a smaller feasible set}
+\label{sec:shapingobj}
 
 The generator-side player solves
 \begin{equation}\label{eq:shapingobj}
 \max_\phi\ \ \E_{D\sim p_\phi}\big[g_\theta(D)\big]
 \;-\;\tfrac1\beta\,\KL\big(p_\phi\,\|\,p_{\phi_0}\big).
 \end{equation}
-Note what happened to the trust region. In Section~\ref{sec:is} the data
-distribution was the adversary's move, optimized out in closed form, and
-the KL was absorbed into the softmax temperature. Here the data
-distribution is a trainable player's parameters, the maximization is
-carried out by gradient steps rather than in closed form, and the KL
-therefore survives as an explicit additive penalty in that player's loss.
-It is not optional: unconstrained, $\phi$ runs to degeneracy. The pattern
-organizes the whole paper: where the KL appears depends on who owns the
-variable. Owned by an adversary that is optimized out, it becomes a
-temperature; owned by a player that takes gradient steps, it stays a
-penalty. In Section~\ref{sec:post}, when the variable is frozen, it will vanish
-altogether.
+This is not a new problem. It is the \emph{same} inner maximization as the
+game \eqref{eq:game}, with the same trust region, differing in one respect
+only: the set the maximization ranges over. To see this cleanly, write the
+learner's robust value as a single constrained program,
+\begin{equation}\label{eq:innermax}
+V_\beta(\theta;\mathcal C)\;=\;\max_{q\,\in\,\mathcal C}\ \Big\{
+\E_{D\sim q}\big[g_\theta(D)\big]-\tfrac1\beta\KL\big(q\,\|\,p_{\phi_0}\big)\Big\},
+\end{equation}
+the KL ball around $p_{\phi_0}$ at temperature $\beta$ held fixed. Sections
+\ref{sec:is} and \ref{sec:shaping} are \eqref{eq:innermax} for two different
+feasible sets $\mathcal C$.
 
-By Proposition~\ref{prop:tilt} applied with $p_{\phi_0}$ in the reference
-slot, the optimum of \eqref{eq:shapingobj} over unconstrained distributions
-would be the tilt $\tilde p^{\,\beta}$ of Section~\ref{sec:dro}. But
-\eqref{eq:shapingobj} maximizes only over the reachable family
-$\{p_\phi\}$, so its solution is the KL-projection of the tilt onto the
-generator's parameterization. An arbitrary reweighting of datasets need not
-correspond to any setting of depth, noise-scale, and activation knobs. This
-is the honest reason reshaping and reweighting are complementary rather
-than redundant: shaping moves the sampler as close to the tilt as its
-family allows, and reweighting covers the remainder exactly.
+\paragraph{Section~\ref{sec:is} takes $\mathcal C=\mathcal P$, all measures
+$\ll p_{\phi_0}$.} The feasible set is unrestricted, so Donsker--Varadhan
+(equivalently Proposition~\ref{prop:tilt}) solves \eqref{eq:innermax} in
+closed form: the maximizer is the tilt and the value is the entropic risk
+\eqref{eq:entropic},
+\begin{equation}\label{eq:sec4value}
+q^\star=\tilde p^{\,\beta}\ \propto\ p_{\phi_0}\,e^{\beta g_\theta},
+\qquad
+V_\beta(\theta;\mathcal P)=\tfrac1\beta\log\E_{p_{\phi_0}}\!\big[e^{\beta g_\theta}\big].
+\end{equation}
+Because $\tilde p^{\,\beta}$ cannot be sampled, SNIS \eqref{eq:snis} realizes
+it by reweighting draws from the fixed $p_{\phi_0}$: the sampler never moves,
+and the entire tilt is carried by the weights $\hat w_i\propto e^{\beta g_i}$.
+
+\paragraph{Section~\ref{sec:shaping} takes $\mathcal C=\{p_\phi:\phi\in\Phi\}$,
+the reachable family.} Now \eqref{eq:innermax} ranges only over distributions
+the generator can actually emit, a strict subset
+$\{p_\phi\}\subsetneq\mathcal P$, and this is exactly \eqref{eq:shapingobj}.
+The restriction is the single change that destroys the closed form: the
+unconstrained maximizer $\tilde p^{\,\beta}$ is a reweighting of \emph{every}
+dataset and need not coincide with any setting of depth, noise-scale, and
+activation knobs, so generically $\tilde p^{\,\beta}\notin\{p_\phi\}$ and
+Varadhan's formula \eqref{eq:sec4value} is no longer attained. What survives
+is the exact decomposition of the constrained value. For any $q$ one has the
+elementary regrouping
+$\E_q[g_\theta]-\tfrac1\beta\KL(q\|p_{\phi_0})
+=\tfrac1\beta\log\E_{p_{\phi_0}}[e^{\beta g_\theta}]-\tfrac1\beta\KL(q\|\tilde p^{\,\beta})$
+(add and subtract $\tfrac1\beta\log Z(\beta)$ with
+$Z(\beta)=\E_{p_{\phi_0}}[e^{\beta g_\theta}]$; the leftover terms collect into
+$\KL(q\|\tilde p^{\,\beta})$). Maximizing the left side over $\{p_\phi\}$
+therefore \emph{minimizes} the KL to the tilt on the right,
+\begin{equation}\label{eq:sec5value}
+V_\beta(\theta;\{p_\phi\})
+=\underbrace{\tfrac1\beta\log\E_{p_{\phi_0}}\!\big[e^{\beta g_\theta}\big]}_{V_\beta(\theta;\mathcal P),\ \text{the Section~\ref{sec:is} value}}
+\;-\;\tfrac1\beta\underbrace{\min_{\phi}\KL\big(p_\phi\,\big\|\,\tilde p^{\,\beta}\big)}_{\text{projection gap}\ \ge 0},
+\end{equation}
+attained at the information projection of the tilt onto the family,
+\begin{equation}\label{eq:iproj}
+\phi^\star\;=\;\arg\min_{\phi}\ \KL\big(p_\phi\,\big\|\,\tilde p^{\,\beta}\big).
+\end{equation}
+So Varadhan does not vanish between the sections; it reappears as the first
+term of \eqref{eq:sec5value}, and the whole content of
+Section~\ref{sec:shaping} is the second term --- the projection gap that no
+closed form removes and that the score-function and pathwise estimators of the
+next two subsections descend. Equality with the unrestricted value
+\eqref{eq:sec4value} holds iff the tilt is reachable, in which case the gap
+is zero and reshaping alone recovers Section~\ref{sec:is}.
+
+\paragraph{Update, not replacement; and where the KL goes.} The two
+mechanisms compose rather than compete, and \eqref{eq:iproj} says exactly how.
+Setting $\phi\equiv\phi_0$ (no reshaping) makes the projection trivial,
+$p_{\phi^\star}=p_{\phi_0}$, and the residual tilt is carried entirely by the
+SNIS weights of \eqref{eq:snis}: \emph{Section~\ref{sec:is} is the special case
+of \eqref{eq:shapingobj} with the $\phi$-step skipped.} Turning the
+$\phi$-player on moves the sampler from $p_{\phi_0}$ toward $\tilde p^{\,\beta}$,
+shrinking the residual the weights must carry and lifting the effective sample
+size that Lemma~\ref{lem:ess} shows collapses when the tilt sits far from the
+sampler. Reshaping supplies \emph{reach} (a sampler that natively emits hard
+datasets); reweighting supplies \emph{exactness} (the tilt of whatever sampler
+it is handed, by Proposition~\ref{prop:tilt} with that sampler in the reference
+slot). Neither is redundant, and SNIS is retained, not discarded. The
+relocation of the KL is the visible signature of this ownership change: in
+\eqref{eq:sec4value} the adversary owns a free measure that is optimized out,
+and the KL is absorbed into the softmax temperature $\beta$; in
+\eqref{eq:shapingobj} a trainable player owns $\phi$ and takes gradient steps,
+so the same KL cannot be optimized away and survives as the explicit penalty
+$-\tfrac1\beta\KL(p_\phi\|p_{\phi_0})$ (without which $\phi$ runs to
+degeneracy). In Section~\ref{sec:post}, when $\phi$ is frozen, that penalty
+becomes constant in the trainable parameters and drops. Where the KL appears
+is dictated by who owns the variable: temperature when it is optimized out,
+penalty when it is descended, constant when it is frozen.
+
+\paragraph{How the two combine: one target, two factors.} It is worth stating
+plainly why running both mechanisms is not doing the same job twice. There is a
+single adversary target, the tilt $\tilde p^{\,\beta}$, and reshaping and
+reweighting split it multiplicatively. For any sampler $p_\phi$,
+\begin{equation}\label{eq:factorization}
+\tilde p^{\,\beta}(D)
+=\underbrace{p_\phi(D)}_{\text{reshaping moves this}}\ \cdot\
+\underbrace{\frac{\tilde p^{\,\beta}(D)}{p_\phi(D)}}_{\text{weights carry this}},
+\end{equation}
+an identity, so mass moved into the first factor leaves the second. The learner
+always trains against the product, which is $\tilde p^{\,\beta}$ regardless of the
+split; the two players merely divide the work. Reshaping (slow, across steps)
+pushes the \emph{sampling} distribution toward the target as far as the family
+reaches; reweighting (exact, within a batch) covers the residual on the samples
+that emerge. The projection of \eqref{eq:iproj} is precisely the seam: its gap
+$\min_\phi\KL(p_\phi\|\tilde p^{\,\beta})$ is the part of the tilt the family
+\emph{cannot} produce, i.e.\ exactly the work left to the weights. So the
+minimized KL is not a competing objective substituted for ``harder datasets'';
+it is a characterization of the $\phi$-player's best response, and shrinking it
+\emph{is} making the generator natively emit harder datasets. The game as a
+whole remains the min--max of \eqref{eq:game}: the learner still minimizes
+adversarial regret, and only the adversary's move is what the projection
+describes. The efficiency payoff is the reason to keep both: reweighting alone
+can upweight only hard datasets that happen to be drawn, so under a fixed
+$p_{\phi_0}$ its effective sample size collapses (Lemma~\ref{lem:ess}) once the
+tilt is sharp; reshaping refills that tail by making hard datasets common, while
+reweighting supplies the within-family exactness reshaping's finite family and
+noisy score estimator cannot. Two caveats we do not hide: the exact residual
+weight in \eqref{eq:factorization} is $\propto(p_{\phi_0}/p_\phi)\,e^{\beta g}$,
+whose inter-prior density ratio is intractable for the SCM, so in practice we use
+$e^{\beta g}$ --- the tilt of the \emph{current} sampler, which re-anchors the
+trust region at $p_\phi$ rather than $p_{\phi_0}$ each step; and the equality in
+\eqref{eq:factorization} is exact only at a fixed $\theta$, whereas in the game
+$\theta$ and $\phi$ move together on separate timescales.
 
 \subsection{Score-function estimator for the structural prior}
 
