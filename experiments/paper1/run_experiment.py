@@ -22,8 +22,23 @@ def _make_prior(cfg, device: str):
         device: Torch device string.
 
     Returns:
-        A Prior instance (TabICLPrior or LearnableHPPrior).
+        A Prior instance (RealDataPrior, LearnableHPPrior, or TabICLPrior).
     """
+    if cfg.prior == "real":
+        from tabzz.eval.tabarena import build_partition, default_source
+        from tabzz.priors.real_data_prior import RealDataPrior
+
+        source = default_source()
+        specs = source.list_regression_tasks()
+        dev_ids = build_partition([s.task_id for s in specs], held_out_frac=0.4, seed=0)["dev"]
+        return RealDataPrior(
+            source,
+            dev_ids,
+            total_rows=cfg.prior_cfg.max_seq_len,
+            train_frac=0.7,
+            device=device,
+        )
+
     from tabzz.adapters.tabicl_prior import TabICLPrior
 
     prior_cfg = cfg.prior_cfg
@@ -76,6 +91,7 @@ def _run_saddle(cfg, model, prior, loss_fn, baseline, device: str, seed: int) ->
 
     g = torch.Generator()
     g.manual_seed(seed)
+    metrics = {"loss": float("nan")}
     for step in range(cfg.training_cfg.max_steps):
         metrics = scheme.step(generator=g)
         if step % cfg.training_cfg.eval_every == 0:
@@ -85,6 +101,7 @@ def _run_saddle(cfg, model, prior, loss_fn, baseline, device: str, seed: int) ->
                 f"  beta={metrics['beta']:.3f}"
                 f"  ess={metrics['ess_frac']:.3f}"
             )
+    return optimizer, metrics["loss"]
 
 
 def _run_round(cfg, model, prior, loss_fn, baseline, device: str, seed: int) -> None:
@@ -129,6 +146,7 @@ def _run_round(cfg, model, prior, loss_fn, baseline, device: str, seed: int) -> 
 
     g = torch.Generator()
     g.manual_seed(seed)
+    metrics = {"loss": float("nan")}
     for rnd in range(rc.rounds):
         metrics = scheme.run_round(g)
         print(
@@ -137,6 +155,7 @@ def _run_round(cfg, model, prior, loss_fn, baseline, device: str, seed: int) -> 
             f"  beta={metrics['beta']:.3f}"
             f"  ess={metrics['ess_frac']:.3f}"
         )
+    return optimizer, metrics["loss"]
 
 
 def main() -> None:
@@ -163,6 +182,11 @@ def main() -> None:
         "--device",
         default="cuda",
         help="Torch device string",
+    )
+    parser.add_argument(
+        "--out",
+        default=None,
+        help="Path to write the post-trained checkpoint (model+optimizer state).",
     )
     parser.add_argument(
         "--refresh-every",
@@ -214,12 +238,21 @@ def main() -> None:
     baseline = make_baseline(cfg.reward, loss_fn)
 
     if cfg.update == "saddle":
-        _run_saddle(cfg, model, prior, loss_fn, baseline, device, seed)
+        optimizer, last_loss = _run_saddle(cfg, model, prior, loss_fn, baseline, device, seed)
     elif cfg.update == "round":
-        _run_round(cfg, model, prior, loss_fn, baseline, device, seed)
+        optimizer, last_loss = _run_round(cfg, model, prior, loss_fn, baseline, device, seed)
     else:
         print(f"Unknown update scheme: {cfg.update}", file=sys.stderr)
         sys.exit(1)
+
+    if args.out is not None:
+        from pathlib import Path
+
+        from tabzz.utils.checkpoint import save_checkpoint
+
+        Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+        save_checkpoint(model.module, optimizer, epoch=0, loss=float(last_loss), path=args.out)
+        print(f"Saved checkpoint to {args.out}")
 
     print("Done.")
 
