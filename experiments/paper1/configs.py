@@ -231,7 +231,7 @@ def _make_headline(
     # uniform_control: beta=0 gives uniform SNIS weights (no tilt).
     # stage0_smoke: very few rounds for OOM/timing pre-flight.
     if update == "round":
-        beta = 0.0 if "uniform_control" in base_name else 1.0
+        beta = 0.0 if ("uniform_control" in base_name or base_name.endswith("_uniform")) else 1.0
         if "stage0_smoke" in base_name:
             rc = RoundConfig(
                 rounds=2 if tiny else 3, steps_per_round=5 if tiny else 20, beta=beta, gamma=anchor
@@ -405,6 +405,18 @@ _FULL_SPECS: list[dict] = [
         update="saddle",
         anchor=0.0,
     ),
+    # -----------------------------------------------------------------
+    # TabPFN-regret method test — tilt vs uniform on synthetic vs real
+    # (does up-weighting the datasets where TabPFN beats TabICL help?)
+    # -----------------------------------------------------------------
+    dict(name="tabpfn_synth_tilt", prior="tabicl", reward="regret_tabpfn",
+         loss="crps", update="round", anchor=0.0, seeds=[0, 1, 2]),
+    dict(name="tabpfn_synth_uniform", prior="tabicl", reward="regret_tabpfn",
+         loss="crps", update="round", anchor=0.0, seeds=[0, 1, 2]),
+    dict(name="tabpfn_real_tilt", prior="real", reward="regret_tabpfn",
+         loss="crps", update="round", anchor=0.0, seeds=[0, 1, 2]),
+    dict(name="tabpfn_real_uniform", prior="real", reward="regret_tabpfn",
+         loss="crps", update="round", anchor=0.0, seeds=[0, 1, 2]),
 ]
 
 # Build the CONFIGS dict: full + tiny variants
