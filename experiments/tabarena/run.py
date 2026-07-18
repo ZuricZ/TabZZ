@@ -139,8 +139,10 @@ def main() -> None:
         if args.loaded_checkpoint is not None:
             from tabzz.eval.tabarena import LoadedCheckpointPredictor
 
+            # Post-trained round configs start from the released pretrained model
+            # (grouped arch); the eval model must match so the state_dict loads.
             model_cfg = ModelConfig(
-                task="regression", num_quantiles=args.num_quantiles, lora_rank=16
+                task="regression", num_quantiles=args.num_quantiles, lora_rank=16, pretrained=True
             )
             predictor = LoadedCheckpointPredictor(
                 model_cfg, args.loaded_checkpoint, device=args.device
