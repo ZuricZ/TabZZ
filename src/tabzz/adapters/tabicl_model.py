@@ -88,6 +88,10 @@ class TabICLModel(Model):
             ).to(self.device)
             if is_regression and getattr(cfg, "monotone_head", True):
                 install_monotone_head(self.module)
+        # Grouped col-embedder (released model) rejects the per-dataset d tensor;
+        # forward_train then forwards each dataset separately. Non-grouped models
+        # (col_feature_group=False) take the whole batch with d in one pass.
+        self._grouped = bool(getattr(getattr(self.module, "col_embedder", None), "feature_group", False))
         if cfg.lora_rank > 0:
             from tabzz.adapters.lora import apply_lora
 
@@ -130,7 +134,20 @@ class TabICLModel(Model):
         was_training = self.module.training
         self.module.train()
         try:
-            out = self.module._train_forward(X, y_train, d=d)  # (B, test_size, C)
+            if self._grouped:
+                # The released model groups columns and rejects the per-dataset d
+                # tensor. Datasets in a batch have different real feature counts
+                # (padded to a common H), so forward each on its own real features
+                # (d=None) and stack — a B-way loop, but B is small.
+                outs = [
+                    self.module._train_forward(
+                        X[i : i + 1, :, : int(d[i].item())], y_train[i : i + 1], d=None
+                    )
+                    for i in range(X.shape[0])
+                ]
+                out = torch.cat(outs, dim=0)  # (B, test_size, C)
+            else:
+                out = self.module._train_forward(X, y_train, d=d)  # (B, test_size, C)
         finally:
             if not was_training:
                 self.module.eval()
