@@ -27,6 +27,9 @@ class RealDataPrior(Prior):
         train_frac: Fraction of the T rows used as in-context train rows.
         device: Torch device string.
         min_rows: Minimum raw rows a task must have to be eligible.
+        batch_size: Default number of datasets per batch. Read by
+            RoundBasedScheme (which expects the prior to expose ``batch_size``);
+            ``sample`` still honors its explicit ``batch_size`` argument.
     """
 
     def __init__(
@@ -38,6 +41,7 @@ class RealDataPrior(Prior):
         train_frac: float = 0.7,
         device: str = "cpu",
         min_rows: int = 32,
+        batch_size: int = 4,
     ) -> None:
         self.source = source
         self.task_ids = list(task_ids)
@@ -45,7 +49,9 @@ class RealDataPrior(Prior):
         self.train_frac = train_frac
         self.device = device
         self.min_rows = max(min_rows, total_rows)
+        self.batch_size = batch_size
         self._cache: dict[int, object] = {}
+        self._eligible: list[int] | None = None
 
     def _load(self, task_id: int):
         if task_id not in self._cache:
@@ -64,7 +70,11 @@ class RealDataPrior(Prior):
 
     def sample(self, batch_size: int, *, generator: torch.Generator) -> SyntheticBatch:
         """Sample a batch of real datasets (see class docstring)."""
-        eligible = [t for t in self.task_ids if self._load(t).X.shape[0] >= self.min_rows]
+        if self._eligible is None:
+            self._eligible = [
+                t for t in self.task_ids if self._load(t).X.shape[0] >= self.min_rows
+            ]
+        eligible = self._eligible
         if not eligible:
             raise ValueError("No eligible tasks meet min_rows for RealDataPrior.")
         pick = [

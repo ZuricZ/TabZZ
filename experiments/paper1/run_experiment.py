@@ -37,6 +37,7 @@ def _make_prior(cfg, device: str):
             total_rows=cfg.prior_cfg.max_seq_len,
             train_frac=0.7,
             device=device,
+            batch_size=cfg.prior_cfg.batch_size,
         )
 
     from tabzz.adapters.tabicl_prior import TabICLPrior
