@@ -156,3 +156,58 @@ column dropped from features.)*
   generation) — not byte-identical to BeyondArena's official folds.
 - suite 335 numbers use a capped FM context; the reconstructed BeyondArena IID
   splits are leak-safe but not leaderboard-identical.
+
+---
+
+## Stage — TabPFN-regret tilt vs uniform, method test (2026-07-18)
+
+**Question.** Does post-training with the **TabPFN-v3-regret** tilt (up-weight the
+datasets where TabICL loses to the TabPFN foundation model) beat a compute-matched
+β=0 uniform control, on **real held-out data**? First run of the tilt as a *method*,
+not just a diagnostic.
+
+### Setup
+- Configs `tabpfn_{synth,real}_{tilt,uniform}` (reward `regret_tabpfn`, CRPS, round/LoRA-16),
+  seed 0, Kaggle T4 (~11 min/train). `RealDataPrior` streams the OpenML dev pool; the
+  synthetic arm uses `TabICLPrior`. Checkpoints scored on held-out **BeyondArena-IID**
+  (`--reward tabpfn`, `--loaded-checkpoint`), paired over 21 splits / 7 tasks.
+
+### Result — NULL (tilt did not help)
+| Comparison | mean CRPS diff | reading |
+|---|---|---|
+| real **tilt − uniform** | **+0.0008 ± 0.0004** | tilt marginally *worse* (~0.14%), wrong direction |
+| tilted-region slice | +0.0008 ± 0.0004 | identical (held-out win-rate vs TabPFN was 0) |
+| synth tilt − uniform (control) | +0.0003 ± ~0 | ≈0 → true null, not masked |
+
+The tilt reweighting *fired* (training regret excess: real 0.16–0.43 > synth 0.07–0.13),
+but held-out CRPS was unchanged vs uniform.
+
+### Root cause: the base is RANDOM (same-path baseline, important)
+`TabICLModel.__init__` constructs `TabICL(...)` with **random weights** (no
+`load_state_dict`/download); with `lora_rank>0`, `apply_lora` **freezes that random base**
+and trains only LoRA A/B. So the paper1 post-training trains **LoRA on a frozen
+randomly-initialized base** — it never loads the released TabICL checkpoint. Same-path
+held-out CRPS (`LoadedCheckpointPredictor`, BeyondArena-IID, TabPFN ref = 0.2514):
+
+| model | CRPS |
+|---|---|
+| untrained baseline (random base + zero LoRA) | **0.7307** |
+| real_tilt / real_uniform | 0.5786 / 0.5778 |
+| synth_tilt / synth_uniform | 0.5780 / 0.5778 |
+
+### Interpretation (three clean conclusions)
+1. **LoRA post-training works**: 0.7307 → ~0.578 (~21%) — the scheme *does* improve the
+   model, so the machinery is sound.
+2. **The tilt adds nothing over uniform**: all four post-trained arms sit at 0.578 within
+   ±0.0008. Same random base + compute; same-path comparison ⇒ the null is clean.
+3. **Everything is far from released quality (~0.37) and TabPFN (0.25) because the base is
+   random.** The harness, as configured, does **not** test "post-train the *released*
+   TabICL" — the training model must be initialized from the released pretrained weights
+   before `apply_lora` for that claim. This is the single change that would make the
+   experiment test the intended hypothesis.
+
+### Caveats
+- Single seed (0); small held-out (7 tasks / 21 splits).
+- Absolute CRPS also carries an eval-**path** difference (`LoadedCheckpointPredictor` uses
+  `forward_train` + our preprocessing vs the baseline sklearn wrapper + ensembling), so
+  cross-path absolute comparisons are not apples-to-apples; the tilt-vs-uniform diff is same-path.
