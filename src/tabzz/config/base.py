@@ -8,6 +8,9 @@ class ModelConfig:
     max_classes: int = 10
     task: str = "classification"  # "classification" | "regression"
     num_quantiles: int = 999  # used only when task == "regression"
+    pretrained: bool = False  # load released tabicl-regressor-v2 weights (post-training
+    # the real model). When True the architecture comes from the released checkpoint's
+    # config — the embed_dim/*_blocks/*_nhead fields below and monotone_head are ignored.
     monotone_head: bool = True  # D2: non-crossing head (False = TabICL's
     # independent-quantile decoder, crossing possible) — for head ablations.
     lora_rank: int = 0  # 0 = disabled; {4, 16, 64} for LoRA

@@ -65,17 +65,19 @@ class ExperimentConfig:
     learnable_hp_cfg: LearnableHPConfig | None = None
 
 
-def _full_model(lora_rank: int = 0) -> ModelConfig:
+def _full_model(lora_rank: int = 0, pretrained: bool = False) -> ModelConfig:
     """Return the default full-size model config (cloud H100 runs).
 
     Args:
         lora_rank: LoRA rank. 0 disables LoRA (pre-training); >0 enables it
             (post-training via RoundBasedScheme).
+        pretrained: Load the released tabicl-regressor-v2 weights (post-training
+            the real model). When True the released architecture is used.
 
     Returns:
         ModelConfig with default (full) dimensions.
     """
-    return ModelConfig(task="regression", lora_rank=lora_rank)
+    return ModelConfig(task="regression", lora_rank=lora_rank, pretrained=pretrained)
 
 
 def _tiny_model(lora_rank: int = 0) -> ModelConfig:
@@ -222,7 +224,11 @@ def _make_headline(
     else:
         lora_rank = 0
 
-    model_cfg = _tiny_model(lora_rank) if tiny else _full_model(lora_rank)
+    # Round-based post-training starts from the released pretrained model (the whole
+    # point of "post-training"); tiny smoke variants stay random (released model is
+    # full-size). Saddle/pretraining configs keep the from-scratch model.
+    pretrained = update == "round"
+    model_cfg = _tiny_model(lora_rank) if tiny else _full_model(lora_rank, pretrained=pretrained)
     prior_cfg = _tiny_prior() if tiny else _full_prior()
     training_cfg = _tiny_training(seeds[0]) if tiny else _full_training(seeds[0])
 
