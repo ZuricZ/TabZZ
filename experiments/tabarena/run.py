@@ -51,6 +51,12 @@ def main() -> None:
     )
     p.add_argument("--device", default="cpu")
     p.add_argument("--checkpoint", default=None, help="Path to a local TabICL checkpoint.")
+    p.add_argument(
+        "--loaded-checkpoint",
+        default=None,
+        help="Path to a post-trained checkpoint (save_checkpoint format). Scored via "
+        "LoadedCheckpointPredictor with the paper1 full model_cfg (lora_rank=16).",
+    )
     p.add_argument("--n-estimators", type=int, default=2)
     p.add_argument("--allow-held-out", action="store_true")
     p.add_argument(
@@ -130,16 +136,26 @@ def main() -> None:
         reference = RegretBaseline(loss_fn, num_quantiles=args.num_quantiles, metric=args.reward)
 
     if args.mode == "in_context":
-        from tabzz.adapters.tabicl_regressor import RealTabICLRegressor
+        if args.loaded_checkpoint is not None:
+            from tabzz.eval.tabarena import LoadedCheckpointPredictor
 
-        reg_kwargs = {"model_path": args.checkpoint} if args.checkpoint else {}
-        regressor = RealTabICLRegressor(
-            device=args.device,
-            n_estimators=args.n_estimators,
-            num_quantiles=args.num_quantiles,
-            **reg_kwargs,
-        )
-        predictor = InContextPredictor(regressor, max_context=args.max_context)
+            model_cfg = ModelConfig(
+                task="regression", num_quantiles=args.num_quantiles, lora_rank=16
+            )
+            predictor = LoadedCheckpointPredictor(
+                model_cfg, args.loaded_checkpoint, device=args.device
+            )
+        else:
+            from tabzz.adapters.tabicl_regressor import RealTabICLRegressor
+
+            reg_kwargs = {"model_path": args.checkpoint} if args.checkpoint else {}
+            regressor = RealTabICLRegressor(
+                device=args.device,
+                n_estimators=args.n_estimators,
+                num_quantiles=args.num_quantiles,
+                **reg_kwargs,
+            )
+            predictor = InContextPredictor(regressor, max_context=args.max_context)
     else:
         model_cfg = ModelConfig(task="regression", num_quantiles=args.num_quantiles)
         predictor = FinetunePredictor(model_cfg, device=args.device)

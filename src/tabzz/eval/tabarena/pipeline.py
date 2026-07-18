@@ -372,3 +372,36 @@ class FinetunePredictor:
         with torch.no_grad():
             q = model.forward_train(test_batch)  # (1, n_test, m)
         return q[0].detach().cpu().numpy()
+
+
+class LoadedCheckpointPredictor:
+    """Load a post-trained TabICL checkpoint and predict in-context.
+
+    Rebuilds a TabICLModel from the given config (must match training, including
+    lora_rank), loads the saved module state_dict, and predicts test quantiles
+    via forward_train — the same path FinetunePredictor uses after finetuning.
+    This avoids converting to TabICL's native checkpoint format.
+
+    Args:
+        model_cfg: Model config identical to the training config (arch + lora_rank).
+        ckpt_path: Checkpoint written by save_checkpoint (model.module state).
+        device: Torch device string.
+    """
+
+    def __init__(self, model_cfg: ModelConfig, ckpt_path: str, device: str = "cpu") -> None:
+        self.model = TabICLModel(replace(model_cfg, task="regression"), device=device)
+        state = torch.load(ckpt_path, map_location=device, weights_only=True)
+        self.model.module.load_state_dict(state["model_state_dict"])
+        self.model.eval()
+
+    def predict(
+        self,
+        X_num: np.ndarray,
+        y_std: np.ndarray,
+        split: Split,
+        test_batch: SyntheticBatch,
+    ) -> np.ndarray:
+        """Predict test quantiles for one split."""
+        with torch.no_grad():
+            q = self.model.forward_train(test_batch)  # (1, n_test, m)
+        return q[0].detach().cpu().numpy()
