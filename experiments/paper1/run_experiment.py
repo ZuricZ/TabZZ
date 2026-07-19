@@ -95,12 +95,14 @@ def _run_saddle(cfg, model, prior, loss_fn, baseline, device: str, seed: int) ->
     metrics = {"loss": float("nan")}
     for step in range(cfg.training_cfg.max_steps):
         metrics = scheme.step(generator=g)
-        if step % cfg.training_cfg.eval_every == 0:
+        last_step = step == cfg.training_cfg.max_steps - 1
+        if step % cfg.training_cfg.eval_every == 0 or last_step:
             print(
                 f"  step={step:5d}  loss={metrics['loss']:.4f}"
                 f"  excess={metrics['mean_excess']:.4f}"
                 f"  beta={metrics['beta']:.3f}"
                 f"  ess={metrics['ess_frac']:.3f}"
+                f"  kl_phi={metrics['kl_phi']:.4f}"
             )
     return optimizer, metrics["loss"]
 
