@@ -211,3 +211,43 @@ held-out CRPS (`LoadedCheckpointPredictor`, BeyondArena-IID, TabPFN ref = 0.2514
 - Absolute CRPS also carries an eval-**path** difference (`LoadedCheckpointPredictor` uses
   `forward_train` + our preprocessing vs the baseline sklearn wrapper + ensembling), so
   cross-path absolute comparisons are not apples-to-apples; the tilt-vs-uniform diff is same-path.
+
+---
+
+## Stage — TabPFN-regret tilt, PRETRAINED base (2026-07-19)
+
+After fixing the random-init bug (`ModelConfig.pretrained` loads the released
+tabicl-regressor-v2; grouped models forward per-dataset), the method test was re-run
+from the **actual released model**. Same protocol (BeyondArena-IID held-out, `--reward
+tabpfn`, seed 0, 21 splits). TabPFN ref = 0.2514.
+
+| model | held-out CRPS |
+|---|---|
+| **baseline (untrained lora16 = released)** | **0.2562** |
+| real_tilt / real_uniform | 0.4591 / 0.4322 |
+| synth_tilt / synth_uniform | 0.4595 / 0.4522 |
+
+Paired tilt − uniform (negative = tilt helped): **real +0.0269 ± 0.0130** (tilt WORSE,
+~2 SE); synth +0.0073 ± 0.0116 (worse, within noise).
+
+### Two findings
+1. **The regret-tilt does not help — it slightly hurts** (real +0.027 CRPS, ~2 SE;
+   synth within noise). Clean negative, same base + compute + eval path.
+2. **The LoRA post-training recipe itself catastrophically degrades the released model:
+   0.256 → 0.43–0.46** (~70% worse), across *all four* arms (tilt/uniform, real/synth).
+   The released TabICL is already ~TabPFN-level on this held-out (0.256 vs 0.254); the
+   post-training moves it well off that optimum. **This is the headline: the recipe wrecks
+   a near-SOTA model, so the tilt can't be fairly tested until post-training at least
+   preserves baseline quality.**
+
+### Likely causes of the degradation (to investigate)
+- Distribution shift: post-training on the OpenML dev pool / synthetic prior, evaluated on
+  BeyondArena — the model adapts to a different distribution and generalizes worse.
+- LoRA hyperparameters (lr, 10 rounds × 100 steps, rank 16, stages icl+head) over-move the
+  weights; no anchor (γ=0) to the released model.
+- Anti-forgetting: the `headline_anchor` (γ=0.1 distillation) config exists — worth trying
+  as the first mitigation.
+
+### Caveats
+Single seed (0); 7 tasks / 21 splits; the eval `forward_train` path lacks the released
+wrapper's ensembling, but it is identical across all rows here so the comparisons hold.
