@@ -200,6 +200,13 @@ def main() -> None:
         "steps and reuse it in between, instead of every step. No effect on "
         "round configs (frozen-regret scheme already amortizes per round).",
     )
+    parser.add_argument(
+        "--max-steps",
+        type=int,
+        default=None,
+        help="Override training_cfg.max_steps (saddle) — cap the run to a feasible "
+        "step budget. No effect on round configs (which use round_cfg.rounds).",
+    )
     args = parser.parse_args()
 
     from experiments.paper1.configs import CONFIGS
@@ -214,6 +221,9 @@ def main() -> None:
     cfg = CONFIGS[args.config]
     seed = args.seed if args.seed is not None else cfg.seeds[0]
     device = args.device
+
+    if args.max_steps is not None:
+        cfg.training_cfg.max_steps = args.max_steps
 
     if args.refresh_every is not None:
         if cfg.tilt_cfg is not None:
