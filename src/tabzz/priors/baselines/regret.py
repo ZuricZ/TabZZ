@@ -26,6 +26,11 @@ try:
 except ImportError:  # pragma: no cover - exercised only where catboost is absent
     _HAS_CATBOOST = False
 
+# Below this train-target std, CatBoost's MultiQuantile fit raises
+# "All train targets are equal" — treat as unfittable and fall back to the
+# Gaussian floor rather than crash on a degenerate (e.g. tilted-prior) draw.
+_MIN_TARGET_STD = 1e-9
+
 
 class RegretBaseline(Baseline):
     """GBDT reference baseline for regression regret (paper, "Setup": the competitor reference).
@@ -201,17 +206,20 @@ class RegretBaseline(Baseline):
             Mean reference CRPS over the test rows.
         """
         y_te = y_np[train_size:]
+        y_tr = y_np[:train_size]
+        cannot_fit = train_size < self.min_train_rows or float(np.std(y_tr)) < _MIN_TARGET_STD
         if self.metric == "rmse":
-            if train_size < self.min_train_rows:
-                pred = np.full(len(y_te), float(np.mean(y_np[:train_size])) if train_size else 0.0)
+            if cannot_fit:
+                pred = np.full(len(y_te), float(np.mean(y_tr)) if train_size else 0.0)
             else:
-                pred = self._predict_point(X_np[:train_size], y_np[:train_size], X_np[train_size:])
+                pred = self._predict_point(X_np[:train_size], y_tr, X_np[train_size:])
             return float(np.sqrt(np.mean((y_te - pred) ** 2)))
-        if train_size < self.min_train_rows:
-            # Too few train rows to fit the GBDT — feature-agnostic Gaussian floor.
-            q = self._trivial_quantiles(y_np[:train_size], len(y_te))
+        if cannot_fit:
+            # Too few train rows, or a (near-)constant train target — CatBoost's
+            # MultiQuantile fit cannot handle either — feature-agnostic Gaussian floor.
+            q = self._trivial_quantiles(y_tr, len(y_te))
         else:
-            q = self._predict_quantiles(X_np[:train_size], y_np[:train_size], X_np[train_size:])
+            q = self._predict_quantiles(X_np[:train_size], y_tr, X_np[train_size:])
         return float(crps_scorer(q, y_te, self._tau).mean())
 
     def _predict_point(self, X_tr, y_tr, X_te):

@@ -86,6 +86,29 @@ def test_regret_baseline_histgbr_backend_explicit():
     assert torch.isfinite(out).all() and (out >= 0).all()
 
 
+def test_regret_baseline_constant_train_target_does_not_crash():
+    """A dataset with a constant train target must not crash CatBoost's
+    MultiQuantile fit ("All train targets are equal"); it should fall back
+    to the feature-agnostic Gaussian floor instead."""
+    torch.manual_seed(0)
+    B, T, H, train_n = 3, 32, 5, 24
+    y = torch.randn(B, T)
+    y[0, :train_n] = 3.0  # constant train target for dataset 0
+    batch = SyntheticBatch(
+        X=torch.randn(B, T, H),
+        y=y,
+        d=torch.full((B,), H, dtype=torch.long),
+        seq_lens=torch.full((B,), T, dtype=torch.long),
+        train_sizes=torch.full((B,), train_n, dtype=torch.long),
+        task="regression",
+    )
+    rb = RegretBaseline(CRPSLoss(num_quantiles=99), num_quantiles=99)
+    out = rb(batch)
+    assert out.shape == (B,)
+    assert torch.isfinite(out).all()
+    assert (out >= 0).all()
+
+
 def test_regret_baseline_parallel_matches_sequential():
     """The joblib per-dataset parallel path (B >= 8) gives identical scores to
     the sequential path — each fit stays single-threaded, so results don't change."""
