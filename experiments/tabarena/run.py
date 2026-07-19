@@ -57,6 +57,12 @@ def main() -> None:
         help="Path to a post-trained checkpoint (save_checkpoint format). Scored via "
         "LoadedCheckpointPredictor with the paper1 full model_cfg (lora_rank=16).",
     )
+    p.add_argument(
+        "--loaded-config",
+        default=None,
+        help="paper1 config name whose model_cfg built the --loaded-checkpoint. "
+        "Guarantees the eval arch matches training (lora_rank, pretrained, head).",
+    )
     p.add_argument("--n-estimators", type=int, default=2)
     p.add_argument("--allow-held-out", action="store_true")
     p.add_argument(
@@ -139,11 +145,16 @@ def main() -> None:
         if args.loaded_checkpoint is not None:
             from tabzz.eval.tabarena import LoadedCheckpointPredictor
 
-            # Post-trained round configs start from the released pretrained model
-            # (grouped arch); the eval model must match so the state_dict loads.
-            model_cfg = ModelConfig(
-                task="regression", num_quantiles=args.num_quantiles, lora_rank=16, pretrained=True
-            )
+            if args.loaded_config is not None:
+                from experiments.paper1.configs import CONFIGS
+
+                model_cfg = CONFIGS[args.loaded_config].model_cfg
+            else:
+                # Fallback: the post-training arch (grouped pretrained + LoRA-16).
+                model_cfg = ModelConfig(
+                    task="regression", num_quantiles=args.num_quantiles,
+                    lora_rank=16, pretrained=True,
+                )
             predictor = LoadedCheckpointPredictor(
                 model_cfg, args.loaded_checkpoint, device=args.device
             )
