@@ -212,14 +212,22 @@ class RegretBaseline(Baseline):
             if cannot_fit:
                 pred = np.full(len(y_te), float(np.mean(y_tr)) if train_size else 0.0)
             else:
-                pred = self._predict_point(X_np[:train_size], y_tr, X_np[train_size:])
+                try:
+                    pred = self._predict_point(X_np[:train_size], y_tr, X_np[train_size:])
+                except Exception:  # noqa: BLE001 — degenerate fit → mean floor (see below)
+                    pred = np.full(len(y_te), float(np.mean(y_tr)))
             return float(np.sqrt(np.mean((y_te - pred) ** 2)))
         if cannot_fit:
             # Too few train rows, or a (near-)constant train target — CatBoost's
             # MultiQuantile fit cannot handle either — feature-agnostic Gaussian floor.
             q = self._trivial_quantiles(y_tr, len(y_te))
         else:
-            q = self._predict_quantiles(X_np[:train_size], y_tr, X_np[train_size:])
+            try:
+                q = self._predict_quantiles(X_np[:train_size], y_tr, X_np[train_size:])
+            except Exception:  # noqa: BLE001 — any degenerate GBDT fit that slips past
+                # the std guard (e.g. CatBoost "All train targets are equal" on values
+                # whose std exceeds _MIN_TARGET_STD only by float noise) → Gaussian floor.
+                q = self._trivial_quantiles(y_tr, len(y_te))
         return float(crps_scorer(q, y_te, self._tau).mean())
 
     def _predict_point(self, X_tr, y_tr, X_te):
