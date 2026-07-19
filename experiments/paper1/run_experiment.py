@@ -215,6 +215,13 @@ def main() -> None:
         "--refresh-every so printed steps land on refresh steps (kl_phi is only "
         "recomputed on refresh steps; non-refresh steps log kl_phi=0 by default).",
     )
+    parser.add_argument(
+        "--phi-lr",
+        type=float,
+        default=None,
+        help="Override learnable_hp_cfg.phi_lr (the φ-player learning rate). "
+        "Higher = faster prior reshaping. No effect unless prior='learnable'.",
+    )
     args = parser.parse_args()
 
     from experiments.paper1.configs import CONFIGS
@@ -234,6 +241,8 @@ def main() -> None:
         cfg.training_cfg.max_steps = args.max_steps
     if args.eval_every is not None:
         cfg.training_cfg.eval_every = args.eval_every
+    if args.phi_lr is not None and cfg.learnable_hp_cfg is not None:
+        cfg.learnable_hp_cfg.phi_lr = args.phi_lr
 
     if args.refresh_every is not None:
         if cfg.tilt_cfg is not None:
