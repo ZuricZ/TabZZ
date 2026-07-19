@@ -114,7 +114,8 @@ class LearnableHPConfig:
     """Learnable HP prior hyperparameters."""
 
     phi_lr: float = 1e-3
-    kl_weight: float = 0.1
+    kl_scale: float = 1.0  # multiplier on 1/beta for the trust-region KL penalty
+    # (shapingobj coefficient is 1/beta; kl_scale=1.0 gives it exactly)
     entropy_weight: float = 0.1
     min_entropy: float = 0.3  # nats; entropy floor for discrete HP distributions
     reparam: bool = False  # Phase B gate — set True to activate DifferentiableMLPSCM

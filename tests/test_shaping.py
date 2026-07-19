@@ -92,3 +92,46 @@ def test_variance_reduction_lowers_gradient_variance():
     # Baseline version should have lower expected squared gradient (= lower variance
     # since both have same mean)
     assert sum(var_with_baseline) < sum(var_without_baseline)
+
+
+def test_reinforce_grad_mean_is_batch_size_invariant():
+    """The correct (mean) reduction gives a batch-size-invariant phi gradient;
+    replicating the batch leaves the mean gradient unchanged."""
+    z = torch.tensor([-1.0, 0.0, 1.0, 2.0])
+    phi = torch.tensor(0.0, requires_grad=True)
+    log_probs = -0.5 * (z - phi) ** 2
+    reinforce_grad(log_probs, z.clone()).mean().backward()
+    g1 = phi.grad.clone()
+
+    phi2 = torch.tensor(0.0, requires_grad=True)
+    z2 = z.repeat(3)  # 3x the batch, same distribution
+    log_probs2 = -0.5 * (z2 - phi2) ** 2
+    reinforce_grad(log_probs2, z2.clone()).mean().backward()
+    assert torch.isclose(phi2.grad, g1, atol=1e-5)
+
+
+def test_guard_penalty_kl_scales_as_inverse_beta():
+    """The trust-region KL term's phi-gradient scales as 1/effective_beta."""
+    from tabzz.config.base import LearnableHPConfig, PriorConfig
+    from tabzz.priors.learnable_hp_prior import LearnableHPPrior
+    from tabzz.training.scheme.alternating import _guard_penalty
+
+    prior = LearnableHPPrior(cfg=LearnableHPConfig(), prior_cfg=PriorConfig(task="regression"),
+                             device="cpu")
+    # Nudge phi off phi_0 so KL>0; zero the entropy term so only KL contributes.
+    guard = LearnableHPConfig(kl_scale=1.0, entropy_weight=0.0)
+    key = next(iter(prior.phi))
+    with torch.no_grad():
+        prior.phi[key] += 0.5
+
+    def kl_grad_norm(beta):
+        for p in prior.phi.values():
+            if p.grad is not None:
+                p.grad = None
+        penalty, _ = _guard_penalty(prior.phi, prior.phi_0, guard, beta)
+        penalty.backward()
+        return sum(p.grad.norm().item() for p in prior.phi.values() if p.grad is not None)
+
+    g1 = kl_grad_norm(1.0)
+    g2 = kl_grad_norm(2.0)
+    assert g1 > 0 and abs(g2 - g1 / 2.0) < 1e-4 * g1

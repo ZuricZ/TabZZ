@@ -17,6 +17,30 @@ from tabzz.priors.tilted_prior import TiltedPrior
 from tabzz.training.reweight import reweight_loss
 
 
+def _guard_penalty(phi, phi_0, guard_cfg, effective_beta):
+    """Trust-region penalty for the phi update.
+
+    The KL coefficient is 1/effective_beta (times kl_scale), so the trust region
+    tracks the tilt temperature exactly as the paper's shapingobj specifies. The
+    entropy floor is a separate rail (not part of shapingobj).
+
+    Args:
+        phi: Current prior meta-parameters (dict of tensors).
+        phi_0: Initial meta-parameters.
+        guard_cfg: LearnableHPConfig with kl_scale, entropy_weight, min_entropy.
+        effective_beta: The tilt temperature this step.
+
+    Returns:
+        Tuple (penalty, kl) — the scalar penalty to add to phi_loss, and KL(phi||phi_0).
+    """
+    from tabzz.priors.hp_guards import entropy_floor, kl_from_init
+
+    kl = kl_from_init(phi, phi_0)
+    ent = entropy_floor(phi, guard_cfg.min_entropy)
+    penalty = (guard_cfg.kl_scale / effective_beta) * kl + guard_cfg.entropy_weight * ent
+    return penalty, kl
+
+
 class AlternatingScheme:
     """Alternating saddle-point optimization (paper, "From Hard Mining to a Game").
 
@@ -167,21 +191,15 @@ class AlternatingScheme:
                 pseudo_loss = reinforce_grad(log_probs, phi_excess)
                 # Negate: gradient descent on -pseudo_loss = gradient ascent on
                 # E_phi[g_theta(D)], shifting the prior toward harder datasets.
-                phi_loss = -pseudo_loss.sum()
+                phi_loss = -pseudo_loss.mean()
 
                 if self.guard_cfg is not None and self.phi_optimizer is not None:
-                    from tabzz.priors.hp_guards import entropy_floor, kl_from_init
-
                     if hasattr(base, "phi") and hasattr(base, "phi_0"):
-                        kl = kl_from_init(base.phi, base.phi_0)
-                        ent = entropy_floor(base.phi, self.guard_cfg.min_entropy)
-                        phi_loss = (
-                            phi_loss
-                            + self.guard_cfg.kl_weight * kl
-                            + self.guard_cfg.entropy_weight * ent
+                        penalty, kl = _guard_penalty(
+                            base.phi, base.phi_0, self.guard_cfg, effective_beta
                         )
+                        phi_loss = phi_loss + penalty
                         kl_phi_val = kl.item()
-                        # Mean entropy across discrete HPs
                         entropies = []
                         for key in base.phi:
                             if key.endswith("_logits"):
