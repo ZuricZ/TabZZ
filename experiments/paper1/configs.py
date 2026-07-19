@@ -193,6 +193,7 @@ def _make_headline(
     anchor: float = 0.0,
     seeds: list[int] | None = None,
     tiny: bool = False,
+    phi_lr: float = 1e-3,
 ) -> ExperimentConfig:
     """Build one experiment config with sensible defaults.
 
@@ -205,6 +206,8 @@ def _make_headline(
         anchor: Distillation weight γ.
         seeds: List of random seeds; defaults to [0] for tiny, [0, 1, 2] for full.
         tiny: If True, use tiny model/prior/training/round configs.
+        phi_lr: Learning rate for the learnable prior's φ-player (only used
+            when prior == "learnable").
 
     Returns:
         ExperimentConfig for the specified grid cell.
@@ -253,7 +256,7 @@ def _make_headline(
         round_cfg = None
 
     learnable_hp_cfg: LearnableHPConfig | None = (
-        LearnableHPConfig() if prior == "learnable" else None
+        LearnableHPConfig(phi_lr=phi_lr) if prior == "learnable" else None
     )
 
     return ExperimentConfig(
@@ -423,6 +426,13 @@ _FULL_SPECS: list[dict] = [
          loss="crps", update="round", anchor=0.0, seeds=[0, 1, 2]),
     dict(name="tabpfn_real_uniform", prior="real", reward="regret_tabpfn",
          loss="crps", update="round", anchor=0.0, seeds=[0, 1, 2]),
+    # -----------------------------------------------------------------
+    # D1 reshaping ablation — phi-player on vs frozen (Section 5)
+    # -----------------------------------------------------------------
+    dict(name="reshaping_on", prior="learnable", reward="regret", loss="crps",
+         update="saddle", anchor=0.0, seeds=[0, 1, 2], phi_lr=1e-3),
+    dict(name="reshaping_off", prior="learnable", reward="regret", loss="crps",
+         update="saddle", anchor=0.0, seeds=[0, 1, 2], phi_lr=0.0),
 ]
 
 # Build the CONFIGS dict: full + tiny variants
