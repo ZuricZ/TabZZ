@@ -207,6 +207,14 @@ def main() -> None:
         help="Override training_cfg.max_steps (saddle) — cap the run to a feasible "
         "step budget. No effect on round configs (which use round_cfg.rounds).",
     )
+    parser.add_argument(
+        "--eval-every",
+        type=int,
+        default=None,
+        help="Override training_cfg.eval_every (saddle logging cadence). Align to "
+        "--refresh-every so printed steps land on refresh steps (kl_phi is only "
+        "recomputed on refresh steps; non-refresh steps log kl_phi=0 by default).",
+    )
     args = parser.parse_args()
 
     from experiments.paper1.configs import CONFIGS
@@ -224,6 +232,8 @@ def main() -> None:
 
     if args.max_steps is not None:
         cfg.training_cfg.max_steps = args.max_steps
+    if args.eval_every is not None:
+        cfg.training_cfg.eval_every = args.eval_every
 
     if args.refresh_every is not None:
         if cfg.tilt_cfg is not None:
