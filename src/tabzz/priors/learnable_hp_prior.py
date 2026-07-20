@@ -264,6 +264,15 @@ class LearnableHPPrior(nn.Module, Prior):
         X = torch.stack(list(X_list)).to(self.device)  # (B, T, H)
         y = torch.stack(list(y_list)).to(self.device)  # (B, T)
         d = torch.stack(list(d_list)).to(self.device)  # (B,)
+
+        # φ can drift to HP values that make the MLPSCM explode to inf/NaN in the
+        # generated data. Sanitize to finite so the reference and the model never
+        # see non-finite values (mirrors DifferentiableMLPSCM's NaN guard). A
+        # dataset that collapses to a (near-)constant target here is then routed
+        # to the reference's Gaussian floor. log_probs stay aligned — only the
+        # generated data is cleaned, not which HP was drawn.
+        X = torch.nan_to_num(X, nan=0.0, posinf=0.0, neginf=0.0)
+        y = torch.nan_to_num(y, nan=0.0, posinf=0.0, neginf=0.0)
         train_sizes = torch.full((batch_size,), train_size, dtype=torch.long, device=self.device)
         seq_lens = torch.full((batch_size,), seq_len, dtype=torch.long, device=self.device)
         log_probs = torch.stack(log_probs_list)  # (B,)
