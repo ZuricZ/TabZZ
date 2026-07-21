@@ -251,3 +251,47 @@ Paired tilt − uniform (negative = tilt helped): **real +0.0269 ± 0.0130** (ti
 ### Caveats
 Single seed (0); 7 tasks / 21 splits; the eval `forward_train` path lacks the released
 wrapper's ensembling, but it is identical across all rows here so the comparisons hold.
+
+---
+
+## Stage — D1 φ-reshaping ablation (Section 5), pretraining-time (2026-07-21)
+
+**Question.** After fixing the φ-player fidelity (KL coeff = 1/β, score term ÷N), does
+running the φ-player (reshaping the prior) beat an identical-compute frozen-φ control, on
+held-out real data? Model = from-scratch regression TabICL (CRPS + monotone head, the D2
+substrate); the ablation varies only the D1 reshaping axis.
+
+### Setup
+- `reshaping_on` (phi_lr=1e-2) vs `reshaping_off` (phi_lr=0), saddle scheme, seed 0,
+  400 steps, `--refresh-every 4` (GBDT regret reference amortized), Kaggle T4.
+- Held-out eval on BeyondArena-IID, `--reward crps`, `--loaded-config` (exact from-scratch
+  arch), paired over 21 splits / 7 tasks.
+
+### Diagnostics (does φ move?)
+Fidelity fix works: `kl_phi` grows on `on` (0 → ~0.005, wandering) and is exactly 0 on `off`.
+But `ess` stays 0.95–1.0 throughout both arms — the tilt never sharpens. At 100× phi_lr the
+tilt still didn't sharpen (ess flat), so the weak signal is **structural** to the synthetic
+prior, not a tuning artifact. When φ *is* pushed hard it drifts toward degenerate datasets
+(constant targets, NaN y — three distinct full-scale crashes, each now floored/sanitized),
+i.e. "harder" collapses to "pathological", not "harder-but-learnable".
+
+### Result — favorable trend, null by the 2σ bar
+| arm | held-out CRPS |
+|---|---|
+| reshaping_on (φ live) | **0.4693** |
+| reshaping_off (φ frozen) | 0.4886 |
+
+Paired `on − off = −0.0192 ± 0.0125` (n=21). Reshaping is ~4% better but only ~1.5σ — does
+NOT clear the preregistered |diff| > 2·SE bar → **null**. Notably the *sign is favorable*
+(unlike the post-training TabPFN-regret tilt, which was worse). Underpowered: n=21, single
+seed, and φ barely moved. A real small effect and noise are both consistent.
+
+### Robustness fixes bundled (surfaced only at full scale with φ moving)
+- `RegretBaseline`: constant-target datasets crash CatBoost MultiQuantile → std guard +
+  try/except Gaussian floor.
+- `LearnableHPPrior`: φ drift can explode the MLPSCM to inf/NaN → sanitize generated data.
+
+### Caveats
+Single seed; 7 tasks / 21 splits; φ movement tiny (kl_phi ~0.005). The eval `forward_train`
+path differs from the released wrapper's ensembling, but is identical across both arms, so
+the paired comparison holds.
