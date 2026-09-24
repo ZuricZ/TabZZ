@@ -114,7 +114,7 @@ def test_guard_penalty_kl_scales_as_inverse_beta():
     """The trust-region KL term's phi-gradient scales as 1/effective_beta."""
     from tabzz.config.base import LearnableHPConfig, PriorConfig
     from tabzz.priors.learnable_hp_prior import LearnableHPPrior
-    from tabzz.training.scheme.alternating import _guard_penalty
+    from tabzz.training.scheme.adversaries import guard_penalty
 
     prior = LearnableHPPrior(cfg=LearnableHPConfig(), prior_cfg=PriorConfig(task="regression"),
                              device="cpu")
@@ -128,7 +128,7 @@ def test_guard_penalty_kl_scales_as_inverse_beta():
         for p in prior.phi.values():
             if p.grad is not None:
                 p.grad = None
-        penalty, _ = _guard_penalty(prior.phi, prior.phi_0, guard, beta)
+        penalty, _ = guard_penalty(prior.phi, prior.phi_0, guard, beta)
         penalty.backward()
         return sum(p.grad.norm().item() for p in prior.phi.values() if p.grad is not None)
 

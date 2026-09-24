@@ -1,6 +1,6 @@
 """Local wire-check: train tiny tilt + uniform on real data, save, load, predict.
 
-Not a credible result — proves RealDataPrior -> TiltedPrior -> RoundBasedScheme
+Not a credible result — proves RealDataPrior -> TiltedPrior -> TrainingScheme
 -> save_checkpoint -> LoadedCheckpointPredictor -> forward runs end to end.
 Requires the local TabPFN weights cache (see the kaggle-tabpfn-weights-dataset
 memory) so the regret_tabpfn reference loads, and openml for the real datasets.

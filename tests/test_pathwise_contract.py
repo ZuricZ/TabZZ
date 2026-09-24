@@ -98,3 +98,26 @@ def test_reset_restores_initial_weights():
 def test_pathwise_with_gbdt_style_regret_rejected():
     with pytest.raises(ValueError, match="not differentiable"):
         _scheme(reward_kind="regret")
+
+
+def test_reshape_hp_reparam_pathwise_reaches_init_std_phi():
+    """The real pathwise path: LearnableHPPrior(reparam) + RawLossReward through the loop."""
+    from tabzz.config.base import LearnableHPConfig, PriorConfig, SchemeConfig
+    from tabzz.priors.learnable_hp_prior import LearnableHPPrior
+    from tabzz.training.scheme import build_scheme
+
+    torch.manual_seed(0)
+    prior = LearnableHPPrior(
+        LearnableHPConfig(entropy_weight=0.0, kl_scale=0.0),
+        PriorConfig(task="regression", batch_size=2, max_seq_len=32, max_features=5),
+        reparam=True,
+    )
+    s = build_scheme(
+        SchemeConfig(init="scratch", adversary="reshape_hp", cross_fit=False),
+        model=tiny_regression_model(), prior=prior, loss_fn=make_loss("crps", num_quantiles=999),
+        baseline=None, lr=1e-3, learnable_hp_cfg=LearnableHPConfig(entropy_weight=0.0, kl_scale=0.0),
+    )
+    assert s.adversary.mode == "pathwise"
+    before = prior.phi["init_std_log_mean"].detach().clone()
+    s.step(torch.Generator().manual_seed(0))
+    assert not torch.equal(prior.phi["init_std_log_mean"].detach(), before)

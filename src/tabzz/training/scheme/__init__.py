@@ -6,9 +6,7 @@
     build        build_scheme(SchemeConfig, ...) -> TrainingScheme
 """
 
-from .alternating import AlternatingScheme
 from .build import build_scheme
-from .round_based import RoundBasedScheme
 from .unified import TrainingScheme
 
-__all__ = ["AlternatingScheme", "RoundBasedScheme", "TrainingScheme", "build_scheme"]
+__all__ = ["TrainingScheme", "build_scheme"]

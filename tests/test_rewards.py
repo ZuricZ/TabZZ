@@ -58,7 +58,7 @@ def test_raw_loss_reward_objective_has_grad_to_data():
     every residual block is the identity at t=0), so RowInteraction's CLS
     cross-attention output is data-independent before the first optimizer step —
     the same reason the reparam pathwise gradient is only picked up after a
-    theta step in AlternatingScheme.step(). One warm-up step (any data) breaks
+    theta step in TrainingScheme.step(). One warm-up step (any data) breaks
     that symmetry, matching how the schemes always warm up theta before any
     pathwise use.
     """

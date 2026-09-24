@@ -79,34 +79,6 @@ class TrainingConfig:
     device: str = "cuda"
 
 
-@dataclass
-class TiltConfig:
-    """Direction 1 adversarial tilt hyperparameters."""
-
-    beta: float = 1.0
-    baseline: str = "surrogate"  # "surrogate" | "progress" | "regret" | "oracle"
-    phi_steps_per_theta_step: int = 1
-    kl_budget: float | None = None  # if set, beta is solved from epsilon
-    beta_mode: str = "fixed"  # "fixed" | "ess" — how beta is determined each step
-    ess_target_frac: float = 0.5  # target ESS / B when beta_mode == "ess"
-    stop_grad: bool = True  # if False, phi sees fresh theta gradient during phi step
-    reference_refresh_every: int = 1  # resample batch + recompute the (expensive)
-    # reference/weights every N steps; reuse the cached weighted batch in between.
-    # 1 = recompute every step. Ignored (forced to 1) when the prior is in reparam
-    # mode, since the pathwise graph cannot be reused across steps.
-
-
-@dataclass
-class RoundConfig:
-    """Round-based post-training scheme hyperparameters."""
-
-    rounds: int = 10
-    steps_per_round: int = 100
-    beta: float = 1.0
-    beta_mode: str = "fixed"  # "fixed" | "ess"
-    ess_target_frac: float = 0.5
-    gamma: float = 0.0  # distillation anchor weight (0 = disabled)
-    refresh_reference: bool = False  # if True, reset θ₀ checkpoint each round
 
 
 _ADVERSARIES = ("none", "reweight", "reshape_hp", "reshape_family")
