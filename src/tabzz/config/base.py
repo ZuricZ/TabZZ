@@ -79,8 +79,6 @@ class TrainingConfig:
     device: str = "cuda"
 
 
-
-
 _ADVERSARIES = ("none", "reweight", "reshape_hp", "reshape_family")
 
 

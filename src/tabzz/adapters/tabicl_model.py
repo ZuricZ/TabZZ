@@ -167,7 +167,7 @@ class TabICLModel(Model):
         This is the correct way to get LoRA-only parameters after apply_lora():
         apply_lora() freezes all base weights and sets requires_grad=False on them,
         leaving only the LoRA A/B matrices trainable. Use this for the optimizer
-        in RoundBasedScheme (post-training).
+        in the unified training scheme.
 
         Always use this to build the optimizer — it correctly handles both cases:
         - LoRA applied (lora_rank > 0): returns only A/B matrices; base weights frozen.

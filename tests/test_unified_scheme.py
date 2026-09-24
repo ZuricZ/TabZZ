@@ -152,3 +152,10 @@ def test_validate_combination_rejects_reinforce_without_log_prob():
     reward = RegretReward(loss_fn, OracleBaseline(loss_fn))
     with pytest.raises(ValueError, match="log_prob"):
         validate_combination(adversary, reward, SchemeConfig(init="scratch"))
+
+
+def test_fixed_beta_reported_exactly():
+    """Fixed-mode beta is reported exactly as configured, not solved."""
+    s = _scheme(beta_mode="fixed", beta=2.5)
+    m = s.step(torch.Generator().manual_seed(0))
+    assert m["beta"] == 2.5

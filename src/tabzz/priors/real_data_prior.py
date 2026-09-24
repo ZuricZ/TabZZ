@@ -1,6 +1,6 @@
 """Prior that streams real regression datasets as SyntheticBatches.
 
-Lets the D1 tilt / RoundBasedScheme post-train on real data (the dev task pool)
+Lets the D1 tilt / TrainingScheme post-train on real data (the dev task pool)
 instead of the synthetic TabICL prior. Satisfies the Prior seam, so TiltedPrior
 and the training schemes consume it unchanged. Each batch fixes a common row
 count T (datasets with fewer rows are skipped) and zero-pads features to the
@@ -28,7 +28,7 @@ class RealDataPrior(Prior):
         device: Torch device string.
         min_rows: Minimum raw rows a task must have to be eligible.
         batch_size: Default number of datasets per batch. Read by
-            RoundBasedScheme (which expects the prior to expose ``batch_size``);
+            the unified training scheme (which expects the prior to expose ``batch_size``);
             ``sample`` still honors its explicit ``batch_size`` argument.
     """
 

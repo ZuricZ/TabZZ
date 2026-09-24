@@ -20,7 +20,7 @@ ablation: same everything, only the tilt temperature differs.
 | Backbone dims | `embed_dim=128`; col: 3 blocks / 4 heads / 128 inds; row: 3 blocks / 8 heads / 4 cls; **ICL: 12 blocks / 4 heads**; `ff_factor=2`, `norm_first=True` |
 | **Adapter** | **LoRA** `rank=16`, `alpha=16` (scale=α/r=1.0), stages = `["icl", "head"]`; backbone frozen |
 | **Prior** | `mix_scm` (tree + MLP SCM); `batch_size=16`, `batch_size_per_gp=4`; features ∈ [2, 20]; `max_seq_len=256`; train fraction ∈ [0.1, 0.9] |
-| **Scheme** | `RoundBasedScheme` (frozen-regret post-training); **10 rounds × 100 steps/round**; `beta_mode="fixed"`; anchor γ=0.0 |
+| **Scheme** | `TrainingScheme` (frozen-regret post-training); **10 rounds × 100 steps/round**; `beta_mode="fixed"`; anchor γ=0.0 |
 | **Tilt β** | **headline: β=1.0** · **uniform_control: β=0.0** (only difference) |
 | **Reward** | GBDT **regret** = CRPS(model) − CRPS(reference), clamped ≥ 0, cached once/round |
 | **Reference** | CatBoost **MultiQuantile** (49 anchor α), `iterations=200`, `thread_count=1`, per-dataset fits parallelized over cores; `min_train_rows=8` (else Gaussian floor) |

@@ -77,3 +77,13 @@ def test_ess_fraction_uniform_is_one():
     from tabzz.priors.tilt import ess_fraction
 
     assert abs(ess_fraction(torch.full((10,), 0.1)) - 1.0) < 1e-6
+
+
+def test_solve_beta_monotone_in_target():
+    """For fixed non-constant g, solve_beta_for_ess is monotone decreasing in target_frac."""
+    from tabzz.priors.tilt import solve_beta_for_ess
+
+    g = torch.tensor([0.0, 0.1, 0.2, 1.0])
+    beta_high = solve_beta_for_ess(g, target_frac=0.8)
+    beta_low = solve_beta_for_ess(g, target_frac=0.5)
+    assert beta_high <= beta_low
