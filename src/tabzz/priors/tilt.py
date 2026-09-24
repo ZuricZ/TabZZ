@@ -82,39 +82,58 @@ def beta_from_kl_budget(excess_losses: Tensor, target_kl: float) -> float:
     return (lo + hi) / 2
 
 
+def ess_fraction(weights: Tensor) -> float:
+    """Effective-sample-size fraction ESS / B for normalized weights.
+
+    Args:
+        weights: (B,) non-negative weights summing to 1.
+
+    Returns:
+        (1 / Σ wᵢ²) / B, in (0, 1].
+    """
+    w = weights.detach().float()
+    return float(1.0 / (w**2).sum().item()) / w.numel()
+
+
 def solve_beta_for_ess(
     g: Tensor,
     target_frac: float,
     beta_min: float = 0.0,
-    beta_max: float = 20.0,
-    n_iter: int = 50,
+    beta_max: float = 1e4,
+    n_iter: int = 60,
 ) -> float:
-    """Find β such that ESS(β) / B ≈ target_frac via bisection.
+    """Find β such that ESS(β) / B ≈ target_frac.
 
-    ESS(β) = (Σ wᵢ)² / Σ wᵢ²  where wᵢ = exp(β·gᵢ) (log-sum-exp stable).
-    ESS is monotone non-increasing in β (higher β concentrates weights → lower ESS).
+    The upper bracket doubles from 1 until ESS drops below the target (or
+    beta_max is hit), then bisects. The old fixed cap of 20 could not reach the
+    target when g is in CRPS units (~0.03) — audit F4. If the target is still
+    not reached at beta_max, beta_max is returned; callers log that as saturation.
 
     Args:
-        g: Per-dataset excess losses (B,), no gradient required.
-        target_frac: Target ESS / B in (0, 1). E.g. 0.5 = half the batch effective.
-        beta_min: Lower bound for bisection. Defaults to 0.0 (uniform weights).
-        beta_max: Upper bound for bisection. Defaults to 20.0.
-        n_iter: Number of bisection iterations. Defaults to 50.
+        g: Per-dataset rewards (B,), no gradient required.
+        target_frac: Target ESS / B in (0, 1).
+        beta_min: Lower bound. Defaults to 0.0 (uniform weights).
+        beta_max: Upper bound for the doubling bracket. Defaults to 1e4.
+        n_iter: Bisection iterations. Defaults to 60.
 
     Returns:
-        β (float) such that ESS(β) / B ≈ target_frac.
+        β (float). 0.0 when g is constant or B < 2.
     """
     g = g.detach().float()
     B = g.shape[0]
+    if B < 2 or float(g.max() - g.min()) < 1e-12:
+        return float(beta_min)
     target_ess = target_frac * B
 
     def ess(beta: float) -> float:
         log_w = beta * g
-        log_w = log_w - log_w.max()  # numerical stability
-        w = log_w.exp()
+        w = (log_w - log_w.max()).exp()
         return float((w.sum() ** 2) / (w**2).sum())
 
-    lo, hi = beta_min, beta_max
+    hi = max(beta_min, 1.0)
+    while ess(hi) > target_ess and hi < beta_max:
+        hi = min(hi * 2.0, beta_max)
+    lo = beta_min
     for _ in range(n_iter):
         mid = (lo + hi) / 2.0
         if ess(mid) > target_ess:
