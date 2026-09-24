@@ -48,6 +48,26 @@ def test_tabpfn_trivial_floor_on_small_train(monkeypatch):
     assert out.shape == (3,) and torch.isfinite(out).all() and (out > 0).all()
 
 
+def test_tabpfn_baseline_last_valid(monkeypatch):
+    """F7: a constant-train-target dataset is marked invalid, not scored as a
+    (near-)perfect TabPFN reference."""
+    monkeypatch.setattr(TabPFNRegretBaseline, "_predict_quantiles", _fake_predict)
+    B, T, H, train_n = 2, 32, 5, 24
+    y = torch.randn(B, T)
+    y[0, :train_n] = 3.0  # constant train target -> floor dataset
+    batch = SyntheticBatch(
+        X=torch.randn(B, T, H),
+        y=y,
+        d=torch.full((B,), H, dtype=torch.long),
+        seq_lens=torch.full((B,), T, dtype=torch.long),
+        train_sizes=torch.full((B,), train_n, dtype=torch.long),
+        task="regression",
+    )
+    rb = TabPFNRegretBaseline(CRPSLoss(99), num_quantiles=99)
+    rb(batch)
+    assert rb.last_valid.tolist() == [False, True]
+
+
 def test_factory_regret_tabpfn():
     rb = make_baseline("regret_tabpfn", CRPSLoss(99))
     assert isinstance(rb, TabPFNRegretBaseline) and rb.requires_proper_loss is True

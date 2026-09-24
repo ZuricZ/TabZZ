@@ -28,21 +28,21 @@ def test_regret_baseline_is_baseline():
 
 
 def test_regret_baseline_output_shape():
-    rb = RegretBaseline(CRPSLoss(num_quantiles=99), num_quantiles=99)
+    rb = RegretBaseline(CRPSLoss(num_quantiles=99), num_quantiles=99, num_ref_quantiles=49)
     batch = _reg_batch()
     out = rb(batch)
     assert out.shape == (3,)
 
 
 def test_regret_baseline_nonneg():
-    rb = RegretBaseline(CRPSLoss(num_quantiles=99), num_quantiles=99)
+    rb = RegretBaseline(CRPSLoss(num_quantiles=99), num_quantiles=99, num_ref_quantiles=49)
     batch = _reg_batch()
     out = rb(batch)
     assert (out >= 0).all()
 
 
 def test_regret_baseline_finite():
-    rb = RegretBaseline(CRPSLoss(num_quantiles=99), num_quantiles=99)
+    rb = RegretBaseline(CRPSLoss(num_quantiles=99), num_quantiles=99, num_ref_quantiles=49)
     batch = _reg_batch()
     out = rb(batch)
     assert torch.isfinite(out).all()
@@ -51,7 +51,7 @@ def test_regret_baseline_finite():
 def test_regret_baseline_lower_than_random_model():
     """GBDT score should be lower than a uniformly-random quantile forecast."""
     torch.manual_seed(0)
-    rb = RegretBaseline(CRPSLoss(num_quantiles=99), num_quantiles=99)
+    rb = RegretBaseline(CRPSLoss(num_quantiles=99), num_quantiles=99, num_ref_quantiles=49)
     batch = _reg_batch(B=4, T=64, H=3, train_n=48)
     ref_score = rb(batch).mean().item()
     # Random quantile forecast: random sorted values over wide range
@@ -63,7 +63,9 @@ def test_regret_baseline_min_train_uses_trivial_floor():
     """Too-few-train datasets fall back to a feature-agnostic Gaussian floor
     (positive, finite) — NOT 0.0, which would claim a perfect reference and bias
     the tilt toward under-identified datasets."""
-    rb = RegretBaseline(CRPSLoss(num_quantiles=99), num_quantiles=99, min_train_rows=100)
+    rb = RegretBaseline(
+        CRPSLoss(num_quantiles=99), num_quantiles=99, num_ref_quantiles=49, min_train_rows=100
+    )
     batch = _reg_batch(train_n=10)  # 10 < 100 -> trivial floor
     out = rb(batch)
     assert out.shape == (3,)
@@ -80,9 +82,13 @@ def test_regret_baseline_default_backend_is_catboost_when_available():
 
 def test_regret_baseline_histgbr_backend_explicit():
     """The HistGBR fallback still produces valid finite, non-negative scores."""
-    rb = RegretBaseline(CRPSLoss(num_quantiles=99), num_quantiles=99, backend="histgbr")
-    out = rb(_reg_batch())
-    assert out.shape == (3,)
+    rb = RegretBaseline(
+        CRPSLoss(num_quantiles=99), num_quantiles=99, num_ref_quantiles=49, backend="histgbr"
+    )
+    # Shape/finiteness/sign don't depend on dataset size — kept small (histgbr's
+    # OOF cross_val_predict makes each fit k× more expensive, audit F18).
+    out = rb(_reg_batch(B=2, T=16, H=3, train_n=10))
+    assert out.shape == (2,)
     assert torch.isfinite(out).all() and (out >= 0).all()
 
 
@@ -102,7 +108,7 @@ def test_regret_baseline_constant_train_target_does_not_crash():
         train_sizes=torch.full((B,), train_n, dtype=torch.long),
         task="regression",
     )
-    rb = RegretBaseline(CRPSLoss(num_quantiles=99), num_quantiles=99)
+    rb = RegretBaseline(CRPSLoss(num_quantiles=99), num_quantiles=99, num_ref_quantiles=49)
     out = rb(batch)
     assert out.shape == (B,)
     assert torch.isfinite(out).all()
@@ -112,9 +118,13 @@ def test_regret_baseline_constant_train_target_does_not_crash():
 def test_regret_baseline_parallel_matches_sequential():
     """The joblib per-dataset parallel path (B >= 8) gives identical scores to
     the sequential path — each fit stays single-threaded, so results don't change."""
-    batch = _reg_batch(B=8, T=48, H=4, train_n=32)  # B >= _min_parallel_batch
-    seq = RegretBaseline(CRPSLoss(99), num_quantiles=99, backend="histgbr", n_jobs=1)(batch)
-    par = RegretBaseline(CRPSLoss(99), num_quantiles=99, backend="histgbr", n_jobs=2)(batch)
+    # B must stay >= _min_parallel_batch (8) to exercise the parallel branch;
+    # T/train_n are shrunk since the equivalence assertion doesn't depend on
+    # dataset size (histgbr's OOF cross_val_predict makes each fit k× more
+    # expensive, audit F18, and this test fits it twice — seq and par).
+    batch = _reg_batch(B=8, T=24, H=3, train_n=16)
+    seq = RegretBaseline(CRPSLoss(99), num_quantiles=99, num_ref_quantiles=49, backend="histgbr", n_jobs=1)(batch)
+    par = RegretBaseline(CRPSLoss(99), num_quantiles=99, num_ref_quantiles=49, backend="histgbr", n_jobs=2)(batch)
     assert torch.allclose(seq, par)
 
 
@@ -127,7 +137,7 @@ def test_floor_path_marks_invalid():
     from tests.helpers import RegressionMockPrior
 
     loss_fn = make_loss("crps", num_quantiles=999)
-    rb = RegretBaseline(loss_fn, backend="histgbr", n_jobs=1)
+    rb = RegretBaseline(loss_fn, num_ref_quantiles=49, backend="histgbr", n_jobs=1)
     b = RegressionMockPrior(batch_size=2).sample(2, generator=torch.Generator().manual_seed(0))
     b.y[0] = 0.0
     rb(b)

@@ -38,6 +38,8 @@ def interp_extrap(tau: np.ndarray, alphas: np.ndarray, q: np.ndarray) -> np.ndar
     Flat clamping beyond the outermost anchors understates tail spread and
     inflates the reference CRPS; linear extension from the two outermost
     anchors keeps the tails monotone (q is sorted) and assumption-light.
+    Known limitation: linear tails still understate genuinely heavy tails
+    (e.g. Student-t df=2 at τ=0.001 gives ≈-12.3 vs the true ≈-22.3).
 
     Args:
         tau: Target levels (m,).
@@ -169,12 +171,20 @@ class RegretBaseline(Baseline):
         # train residual — an in-sample σ is biased low by the GBDT fitting its own
         # train targets, which understates the reference's predictive spread and
         # inflates its CRPS score (audit F18's sibling bug for the HistGBR path).
+        if len(y_tr) < 2:
+            # No k-fold split is possible with fewer than 2 rows — a caller
+            # configuring min_train_rows < 2 could otherwise reach cross_val_predict
+            # with an invalid cv. Not a scorable reference either way, so raise and
+            # let _score_one's except-block fall back to the trivial floor
+            # (valid=False) instead of crashing.
+            raise ValueError("HistGBR OOF sigma requires at least 2 training rows")
         from sklearn.model_selection import cross_val_predict
 
         gbdt = HistGradientBoostingRegressor(loss="squared_error")
         gbdt.fit(X_tr, y_tr)
         mu = gbdt.predict(X_te)
         k = max(2, min(5, len(y_tr) // 4))
+        k = min(k, len(y_tr))  # guard: never ask cross_val_predict for more folds than rows
         oof = cross_val_predict(HistGradientBoostingRegressor(loss="squared_error"), X_tr, y_tr, cv=k)
         sigma = max(float((y_tr - oof).std()), 1e-6)
         return mu[:, None] + sigma * scipy_norm.ppf(self._tau)[None, :]

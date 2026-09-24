@@ -23,7 +23,7 @@ from tabzz.interfaces.scoring import ScoringRule
 from tabzz.losses.crps import crps_scorer
 
 from .base import Baseline
-from .regret import interp_extrap
+from .regret import _MIN_TARGET_STD, interp_extrap
 
 
 class TabPFNRegretBaseline(Baseline):
@@ -125,7 +125,7 @@ class TabPFNRegretBaseline(Baseline):
             return 0.0, False
         y_te = y_np[train_size:]
         y_tr = y_np[:train_size]
-        cannot_fit = train_size < self.min_train_rows or float(np.std(y_tr)) < 1e-9
+        cannot_fit = train_size < self.min_train_rows or float(np.std(y_tr)) < _MIN_TARGET_STD
         if cannot_fit:
             q = self._trivial_quantiles(y_tr, len(y_te))
             valid = False
