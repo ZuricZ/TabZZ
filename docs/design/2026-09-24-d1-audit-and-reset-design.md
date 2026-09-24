@@ -537,6 +537,23 @@ Theory is in `docs/theory/2026-06-20-decoupled-regret-theory.tex` and `-pfn-regr
 - Cross-fitted regret tilt vs uniform, with a permuted-weights control.
 - Tilt at the family/source level as well as the dataset level.
 
+### 6.2b Future direction: APT-style trainable SCM adversary (not scheduled)
+
+Make the generator itself trainable, a neural or SCM-weight adversary as in APT (Wu & Bergman 2025),
+updated by pathwise gradient ascent through the generated data. F0's `pathwise` adversary contract
+already admits it. What it additionally needs:
+- **A differentiable reward.** GBDT regret has no gradient with respect to generator weights. The
+  candidates: regret against a frozen released θ₀, regret against a closed-form ridge/GP fitted on the
+  context, or the denoised signal regret (§4.7 S1).
+- **A trust region in weight or data space**, since the KL between neural generators is
+  intractable. The candidates: L2 to the initial weights, MMD against the base prior, or APT-style
+  resets.
+- **A fix for the weak pathwise signal** under feature standardization.
+
+Research question: does a *regret*-driven trainable adversary avoid APT's need for resets? That is
+our anti-collapse argument, made testable. Arms: APT (raw loss + resets) vs regret-pathwise (no
+resets) vs regret-pathwise + resets, with the aleatoric-share diagnostic (§4.7 S2).
+
 ### 6.3 Evaluation protocol (applies to Phase 2 and all later phases)
 
 - **Tasks:** all BeyondArena regression tasks, IID and non-IID (temporal, grouped) and large-n,
@@ -574,8 +591,28 @@ Theory is in `docs/theory/2026-06-20-decoupled-regret-theory.tex` and `-pfn-regr
    Kaggle)? Proposal: CatBoost as the primary reference, TabPFN as a robustness check.
 2. **Upstream TabICL v2 prior:** does the vendored `DEFAULT_SAMPLED_HP` match the prior v2 was
    actually trained on? This matters for F6 and for the claim that the released model "covers" it.
-3. **Compute:** Phase 3's arms × seeds need an estimate once G2 fixes the per-run cost. H100 access
-   may be needed.
+3. **Compute:** measured 2026-09-24 on the local RTX 3050 Ti. Full fine-tuning of released v2,
+   bf16 autocast, forward + backward + AdamW:
+
+   | Datasets (B) | Rows (T) | Features (H) | Peak memory |
+   |---|---|---|---|
+   | 1 | 256 | 20 | 0.56 GiB |
+   | 1 | 1024 | 20 | 1.29 GiB |
+   | 1 | 2048 | 20 | 2.11 GiB |
+   | 1 | 1024 | 50 | 2.06 GiB |
+   | 2 | 1024 | 20 | 2.19 GiB |
+   | 4 | 256 | 20 | 1.57 GiB |
+
+   - The model has 28.5M parameters, so memory scales with B·T·H, roughly linearly in B because
+     the grouped model runs a per-dataset forward.
+   - **A 24 GB GPU (RTX 4090 / L4 / A10G) is enough for everything planned.** Per-step regret is
+     computed under no_grad, so SNIS or resampling works with gradient accumulation at any B.
+   - 48 GB (L40S / A6000) is only needed for B≥16 at T≥1k and H≥50 without accumulation, or for
+     long contexts (≥8k rows) plus a pathwise adversary. An H100 buys throughput, not feasibility.
+   - **The likely bottleneck is the CPU, not the GPU:** CatBoost reference fits and SCM generation
+     are CPU-bound. Rent 16–32 vCPUs and ≥64 GB RAM with the GPU.
+   - Re-measure throughput (steps/s including reference fits) in the G2 run before sizing the
+     Phase-3 matrix (9 arms × 5 seeds).
 4. **Paper scope:** keep φ-reshaping over continuous HPs as a secondary ablation, or drop it in
    favour of the family-level tilt? Proposal: keep it as an ablation behind F5–F7 and F10–F12.
 5. **Decoupled heads (§4.7 S3):** park them entirely, or keep them as an appendix / second paper?
