@@ -89,3 +89,36 @@ def apply_lora(
         if hasattr(decoder, "trunk"):  # MonotoneQuantileHead
             decoder.trunk[0] = LoRALinear(decoder.trunk[0], rank, alpha)
             decoder.proj = LoRALinear(decoder.proj, rank, alpha)
+        elif isinstance(decoder, nn.Sequential):  # released model's native decoder
+            for i, layer in enumerate(decoder):
+                if isinstance(layer, nn.Linear):
+                    decoder[i] = LoRALinear(layer, rank, alpha)
+
+
+def _is_lora_param(name: str) -> bool:
+    parts = name.split(".")
+    return len(parts) >= 2 and parts[-2] in ("A", "B") and parts[-1] == "weight"
+
+
+def set_trainable(module: nn.Module, mode: str) -> None:
+    """Set requires_grad on every parameter according to ``mode`` (audit F2).
+
+    Args:
+        module: The TabICL nn.Module.
+        mode: "lora" (only LoRA A/B), "full" (everything) or "head"
+            (only icl_predictor.decoder).
+
+    Raises:
+        ValueError: If mode is unknown, or "lora" finds no LoRA layers.
+    """
+    if mode not in ("lora", "full", "head"):
+        raise ValueError(f"trainable mode must be lora/full/head, got {mode!r}")
+    for name, p in module.named_parameters():
+        if mode == "full":
+            p.requires_grad = True
+        elif mode == "lora":
+            p.requires_grad = _is_lora_param(name)
+        else:
+            p.requires_grad = name.startswith("icl_predictor.decoder.")
+    if mode == "lora" and not any(p.requires_grad for p in module.parameters()):
+        raise ValueError("trainable='lora' but the module has no LoRA layers (lora_rank=0?)")

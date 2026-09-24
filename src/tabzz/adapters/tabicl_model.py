@@ -98,6 +98,13 @@ class TabICLModel(Model):
             apply_lora(self.module, cfg.lora_rank, cfg.lora_alpha, cfg.lora_stages)
             self.module.to(self.device)  # LoRA A/B matrices are new; move them to device
 
+        from tabzz.adapters.lora import set_trainable
+
+        mode = cfg.trainable if getattr(cfg, "trainable", "auto") != "auto" else (
+            "lora" if cfg.lora_rank > 0 else "full"
+        )
+        set_trainable(self.module, mode)
+
     def forward_train(self, batch: SyntheticBatch) -> Tensor:
         """Forward pass returning test logits (B, test_size, max_classes).
 
