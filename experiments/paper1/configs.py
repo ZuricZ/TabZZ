@@ -36,8 +36,9 @@ class ExperimentConfig:
         reward: Reward signal — "progress" (ProgressBaseline), "regret"
             (RegretBaseline / GBDT reference), or "oracle" (OracleBaseline).
         loss: Loss name passed to ``make_loss`` — "nll" or "crps".
-        update: Training scheme — "saddle" (AlternatingScheme) or "round"
-            (RoundBasedScheme).
+        update: Preset label ("saddle" or "round") consumed by
+            ``_make_headline`` to derive ``scheme_cfg`` — not itself a scheme
+            class; the unified ``TrainingScheme`` runs every preset.
         anchor: Distillation weight γ (0.0 = disabled).
         seeds: List of random seeds to run for this config.
         model_cfg: Model architecture hyperparameters.
@@ -67,7 +68,7 @@ def _full_model(lora_rank: int = 0, pretrained: bool = False) -> ModelConfig:
 
     Args:
         lora_rank: LoRA rank. 0 disables LoRA (pre-training); >0 enables it
-            (post-training via RoundBasedScheme).
+            (post-training under the "round" preset).
         pretrained: Load the released tabicl-regressor-v2 weights (post-training
             the real model). When True the released architecture is used.
 
@@ -219,7 +220,7 @@ def _make_headline(
     else:
         steps = training_cfg.max_steps
         refresh = 1
-    training_cfg.max_steps = max_steps if max_steps is not None else steps
+    training_cfg.max_steps = max_steps if (max_steps is not None and not tiny) else steps
     if lr is not None:
         training_cfg.lr = lr
 

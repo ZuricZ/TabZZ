@@ -69,3 +69,80 @@ def test_released_init_decoupled_from_update():
         if c.name.endswith("_tiny"):
             assert c.scheme_cfg.init == "scratch"
         assert c.model_cfg.pretrained == (c.scheme_cfg.init == "released")
+
+
+def test_gate_tiny_variant_stays_a_smoke_run():
+    """g2's max_steps=2000 override must not leak into the _tiny smoke variant."""
+    assert CONFIGS["g2_uniform_full"].training_cfg.max_steps == 2000
+    assert CONFIGS["g2_uniform_full_tiny"].training_cfg.max_steps == 20
+
+
+def test_reshape_hp_rejects_non_learnable_prior():
+    """adversary='reshape_hp' needs a prior with .phi; a plain prior must raise."""
+    with pytest.raises(ValueError):
+        _build("reshape_hp", prior=RegressionMockPrior(batch_size=4))
+
+
+def test_reshape_hp_rejects_missing_learnable_hp_cfg():
+    """adversary='reshape_hp' needs learnable_hp_cfg even with a real LearnableHPPrior."""
+    from tabzz.config.base import PriorConfig
+    from tabzz.priors.learnable_hp_prior import LearnableHPPrior
+
+    prior = LearnableHPPrior(LearnableHPConfig(), PriorConfig(task="regression", batch_size=2, max_seq_len=32))
+    loss_fn = make_loss("crps", num_quantiles=999)
+    with pytest.raises(ValueError):
+        build_scheme(
+            SchemeConfig(init="scratch", adversary="reshape_hp"),
+            model=tiny_regression_model(), prior=prior,
+            loss_fn=loss_fn, baseline=OracleBaseline(loss_fn), lr=1e-3,
+            learnable_hp_cfg=None,
+        )
+
+
+def test_reshape_family_rejects_non_family_mixture_prior():
+    """adversary='reshape_family' needs a FamilyMixturePrior; a plain prior must raise."""
+    with pytest.raises(ValueError):
+        _build("reshape_family")
+
+
+def test_anchor_l2sp_and_distill_build_the_right_anchor_type():
+    from tabzz.training.scheme.anchors import DistillAnchor, L2SPAnchor
+
+    assert isinstance(_build("none", anchor="l2sp", gamma=0.1).anchor, L2SPAnchor)
+    assert isinstance(_build("none", anchor="distill", gamma=0.1).anchor, DistillAnchor)
+
+
+def test_baseline_none_uses_raw_loss_reward():
+    from tabzz.priors.rewards import RawLossReward
+
+    loss_fn = make_loss("crps", num_quantiles=999)
+    s = build_scheme(
+        SchemeConfig(init="scratch", adversary="none"),
+        model=tiny_regression_model(), prior=RegressionMockPrior(batch_size=4),
+        loss_fn=loss_fn, baseline=None, lr=1e-3,
+    )
+    assert isinstance(s.reward, RawLossReward)
+
+
+def test_headline_rmse_reward_scores_model_side_with_rmse_metric():
+    """The old _run_round scored the model side with RMSEMetric when
+    baseline.metric == 'rmse' (headline_rmse / regret_rmse); build_scheme must
+    reproduce this — training loss stays CRPS, only the reward's scorer changes.
+    """
+    from tabzz.losses.rmse import RMSEMetric
+    from tabzz.priors.baselines import make_baseline
+    from tabzz.priors.rewards import RegretReward
+
+    cfg = CONFIGS["headline_rmse_tiny"]
+    loss_fn = make_loss(cfg.loss, num_quantiles=cfg.model_cfg.num_quantiles)
+    # Construction only (no CatBoost/HistGBR fit happens until the baseline is
+    # called), so this is cheap even though RegretBaseline is normally heavy.
+    baseline = make_baseline(cfg.reward, loss_fn)
+    assert baseline.metric == "rmse"
+    s = build_scheme(
+        cfg.scheme_cfg, model=tiny_regression_model(), prior=RegressionMockPrior(batch_size=4),
+        loss_fn=loss_fn, baseline=baseline, lr=1e-3, learnable_hp_cfg=cfg.learnable_hp_cfg,
+    )
+    assert isinstance(s.reward, RegretReward)
+    assert isinstance(s.reward.loss_fn, RMSEMetric)
+    assert s.loss_fn is loss_fn  # training still backprops CRPS, not RMSE

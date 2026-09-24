@@ -64,18 +64,20 @@ def test_tiny_variants_have_small_training():
     assert cfg.training_cfg.batch_size <= 2
 
 
-def test_round_update_has_scheme_cfg():
-    """All configs with update='round' must carry a SchemeConfig."""
+def test_round_preset_scheme_cfg_values():
+    """Round presets: init tracks tiny/full; refresh_every follows the round cadence."""
     for name, cfg in CONFIGS.items():
         if cfg.update == "round":
-            assert cfg.scheme_cfg is not None, f"{name}: update='round' but scheme_cfg is None"
+            tiny = name.endswith("_tiny")
+            assert cfg.scheme_cfg.reward_refresh_every == (4 if tiny else 8), name
+            assert cfg.scheme_cfg.init == ("scratch" if tiny else "released"), name
 
 
-def test_saddle_update_has_scheme_cfg():
-    """All configs with update='saddle' must carry a SchemeConfig."""
+def test_saddle_preset_scheme_cfg_values():
+    """Saddle presets refresh (and adversary-step) every batch."""
     for name, cfg in CONFIGS.items():
         if cfg.update == "saddle":
-            assert cfg.scheme_cfg is not None, f"{name}: update='saddle' but scheme_cfg is None"
+            assert cfg.scheme_cfg.reward_refresh_every == 1, name
 
 
 def test_learnable_prior_has_learnable_hp_cfg():

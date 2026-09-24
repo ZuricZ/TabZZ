@@ -34,7 +34,10 @@ def build_scheme(
         model: The ICL model.
         prior: The prior the adversary controls.
         loss_fn: Training scoring rule.
-        baseline: Reference floor; None selects RawLossReward.
+        baseline: Reference floor; None selects RawLossReward. When
+            ``baseline.metric == "rmse"`` (the heuristic RMSE-regret ablation),
+            the reward scores the model side with ``RMSEMetric`` instead of
+            ``loss_fn`` — training still backprops ``loss_fn`` (CRPS).
         lr: θ learning rate.
         grad_clip: θ gradient clip norm.
         learnable_hp_cfg: Required for adversary="reshape_hp".
@@ -45,7 +48,15 @@ def build_scheme(
     Raises:
         ValueError: On an adversary/prior mismatch.
     """
-    reward = RawLossReward(loss_fn) if baseline is None else RegretReward(loss_fn, baseline)
+    if baseline is None:
+        reward = RawLossReward(loss_fn)
+    else:
+        scorer = loss_fn
+        if getattr(baseline, "metric", "crps") == "rmse":
+            from tabzz.losses.rmse import RMSEMetric
+
+            scorer = RMSEMetric(num_quantiles=getattr(loss_fn, "num_quantiles", 999))
+        reward = RegretReward(scorer, baseline)
     if cfg.adversary == "none":
         adversary = NoAdversary(prior)
     elif cfg.adversary == "reweight":
