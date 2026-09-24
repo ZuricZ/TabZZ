@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import torch
 from torch import Tensor
@@ -7,111 +7,156 @@ from tabzz.interfaces.dataset import SyntheticBatch
 from tabzz.interfaces.loss import Loss
 from tabzz.interfaces.model import Model
 from tabzz.interfaces.prior import Prior
-from tabzz.interfaces.scoring import ScoringRule
-from tabzz.priors.baselines import Baseline
-from tabzz.priors.tilt import snis_weights
+from tabzz.priors.rewards import RegretReward, Reward
+from tabzz.priors.tilt import ess_fraction, snis_weights, solve_beta_for_ess
+from tabzz.utils.batch_rows import split_query_rows
 
 
 @dataclass
 class WeightedBatch:
-    """SyntheticBatch annotated with SNIS IS weights.
+    """A sampled batch annotated with its tilt.
 
     Attributes:
-        batch: The underlying SyntheticBatch of synthetic datasets.
-        weights: (B,) softmax weights w_i = exp(beta*g_i) / Z.
-        excess: (B,) g_theta(D_i) = l_theta(D_i) - l_star(D_i), clamped >= 0.
+        batch: The batch as sampled (may carry grad to prior params under pathwise).
+        weights: (B,) SNIS weights summing to 1, no grad.
+        excess: (B,) reward g (0 where invalid).
+        loss_batch: Rows the θ loss is computed on (all rows unless cross-fitting).
+        score_batch: Rows the reward was computed on.
+        valid: (B,) bool mask of scorable datasets.
+        beta: Inverse temperature used for ``weights``.
+        beta_saturated: True if the ESS target was not reachable within beta_max.
+        log_prob: (B,) log p_φ(D) captured right after sampling, or None.
+        meta: Extra sampling info, e.g. {"family": name} under a family mixture.
     """
 
     batch: SyntheticBatch
-    weights: Tensor  # (B,)
-    excess: Tensor  # (B,)
+    weights: Tensor
+    excess: Tensor
+    loss_batch: SyntheticBatch | None = None
+    score_batch: SyntheticBatch | None = None
+    valid: Tensor | None = None
+    beta: float = 0.0
+    beta_saturated: bool = False
+    log_prob: Tensor | None = None
+    meta: dict = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if self.loss_batch is None:
+            self.loss_batch = self.batch
+        if self.score_batch is None:
+            self.score_batch = self.batch
+        if self.valid is None:
+            self.valid = torch.ones_like(self.excess, dtype=torch.bool)
 
 
 class TiltedPrior(Prior):
-    """Decorator: wraps a base Prior with IS-tilt (paper, "Importance Sampling").
+    """Decorator: wraps a base Prior with the SNIS tilt (paper, "Importance Sampling").
 
-    On each sample() call:
-      1. Draw a batch from the base prior.
-      2. Compute per-dataset model loss l_theta(D_i) via a stop-grad forward pass.
-      3. Compute baseline l_star(D_i) via the Baseline estimator.
-      4. Compute excess g_theta(D_i) = l_theta(D_i) - l_star(D_i), clamped >= 0.
-      5. Return SNIS weights w_i = softmax(beta * g_i).
+    On each sample() call: draw a batch from the base prior, capture its
+    log-prob (if the prior has one), optionally split the query rows into
+    score/loss halves (cross-fitting, audit F8), score the reward on the score
+    half with a stop-grad forward, solve β from *this* batch's g when
+    beta_mode == "ess" (audit F13), and return SNIS weights.
 
-    Collapse safeguard: pure-noise datasets have small g_theta (model is near-
-    optimal given the noise floor) and receive small weight (Remark 2 in paper).
-    The KL anchor to phi_0 is enforced by keeping beta fixed.
+    ``TiltedPrior(base, model, baseline, loss_fn, beta)`` (legacy form) is
+    shorthand for ``reward=RegretReward(loss_fn, baseline)``.
+
+    Args:
+        base: Base prior p_φ(D).
+        model: ICL model providing ℓ_θ.
+        baseline: Legacy — reference floor (with ``loss_fn``).
+        loss_fn: Legacy — training scoring rule (with ``baseline``).
+        beta: Fixed inverse temperature (used when beta_mode == "fixed").
+        reward: The Reward strategy (preferred over baseline/loss_fn).
+        beta_mode: "fixed" or "ess".
+        ess_target_frac: Target ESS / B in ESS mode.
+        beta_max: Cap for the ESS solver's bracket.
+        cross_fit: Score and train on disjoint query rows.
+
+    Raises:
+        TypeError: If neither ``reward`` nor ``(baseline, loss_fn)`` is given.
     """
 
     def __init__(
         self,
         base: Prior,
         model: Model,
-        baseline: Baseline,
-        loss_fn: Loss,
+        baseline=None,
+        loss_fn: Loss | None = None,
         beta: float = 1.0,
+        *,
+        reward: Reward | None = None,
+        beta_mode: str = "fixed",
+        ess_target_frac: float = 0.5,
+        beta_max: float = 1e4,
+        cross_fit: bool = False,
     ) -> None:
-        """Initializes TiltedPrior.
-
-        Args:
-            base: Base prior p_phi(D) used to draw dataset batches.
-            model: In-context learning model providing l_theta(D).
-            baseline: Estimator providing l_star(D) (attainable loss floor).
-            loss_fn: Loss function mapping logits + batch to per-dataset losses.
-            beta: Inverse temperature >= 0. Dual to KL budget epsilon.
-                beta=0 recovers uniform (plain training). Defaults to 1.0.
-        """
-        if getattr(baseline, "requires_proper_loss", False):
-            if not (isinstance(loss_fn, ScoringRule) and loss_fn.is_strictly_proper):
-                raise TypeError(
-                    f"{type(baseline).__name__} requires a strictly proper scoring "
-                    f"rule as loss_fn (D1×D2 composability contract). "
-                    f"Got {type(loss_fn).__name__}. "
-                    "Use CRPSLoss, or switch to ProgressBaseline for non-proper losses."
-                )
+        if reward is None:
+            if baseline is None or loss_fn is None:
+                raise TypeError("TiltedPrior needs reward= or both baseline and loss_fn")
+            reward = RegretReward(loss_fn, baseline)
         self.base = base
         self.model = model
+        self.reward = reward
         self.baseline = baseline
         self.loss_fn = loss_fn
         self.beta = beta
+        self.beta_mode = beta_mode
+        self.ess_target_frac = ess_target_frac
+        self.beta_max = beta_max
+        self.cross_fit = cross_fit
 
     def sample(self, batch_size: int, *, generator: torch.Generator) -> WeightedBatch:
-        """Sample a batch of datasets annotated with SNIS IS weights.
+        """Sample a batch annotated with SNIS weights (see class docstring).
 
         Args:
-            batch_size: Number of datasets to sample.
-            generator: PyTorch random number generator for reproducibility.
+            batch_size: Number of datasets.
+            generator: Torch RNG (also drives the cross-fit row permutation).
 
         Returns:
-            A WeightedBatch containing the raw SyntheticBatch, SNIS weights
-            of shape (B,) summing to 1, and excess losses of shape (B,).
+            A WeightedBatch.
         """
         batch = self.base.sample(batch_size, generator=generator)
+        try:
+            log_prob = self.base.log_prob(batch)
+        except NotImplementedError:
+            log_prob = None
+        meta = {"family": getattr(self.base, "last_family", None)}
 
-        # l_theta and l_star are stop-grad by design. Under Phase B the base prior
-        # returns a grad-carrying batch (X/y attached to phi); use a detached view
-        # internally so baselines that go through numpy don't error, while the
-        # grad-carrying batch is still returned for the scheme's pathwise phi step.
-        eval_batch = batch
-        if batch.X.requires_grad or batch.y.requires_grad:
-            from dataclasses import replace
+        if self.cross_fit:
+            score_batch, loss_batch = split_query_rows(batch, generator)
+        else:
+            score_batch = loss_batch = batch
 
-            eval_batch = replace(batch, X=batch.X.detach(), y=batch.y.detach())
-
-        # Stop-grad forward: compute l_theta without touching the training graph.
-        # Save and restore the underlying nn.Module's training flag.
+        # Stop-grad scoring. Save/restore the underlying nn.Module's training
+        # flag: TabICLModel is not itself an nn.Module (CLAUDE.md invariant).
         was_training = self.model.module.training
         self.model.eval()
-        with torch.no_grad():
-            logits = self.model.forward_train(eval_batch)  # (B, test_size, C)
-            per_dataset_loss = self.loss_fn(logits, eval_batch)  # (B,)
-        if was_training:
-            self.model.train()
+        try:
+            out = self.reward(self.model, score_batch)
+        finally:
+            if was_training:
+                self.model.train()
 
-        # Baseline l_star — no gradient.
-        baseline_vals = self.baseline(eval_batch).to(per_dataset_loss.device)  # (B,)
-
-        # Excess: clamp >= 0 (model cannot be better than the floor by definition).
-        excess = (per_dataset_loss - baseline_vals).clamp(min=0.0)  # (B,)
-
-        weights = snis_weights(excess, self.beta)  # (B,)
-        return WeightedBatch(batch=batch, weights=weights, excess=excess)
+        saturated = False
+        if self.beta_mode == "ess":
+            g_valid = out.g[out.valid]
+            beta = solve_beta_for_ess(g_valid, self.ess_target_frac, beta_max=self.beta_max)
+            self.beta = beta
+            if g_valid.numel() >= 2 and float(g_valid.max() - g_valid.min()) >= 1e-12:
+                saturated = ess_fraction(snis_weights(g_valid, beta)) > self.ess_target_frac + 0.05
+        else:
+            beta = self.beta
+        weights = snis_weights(out.g, beta)
+        return WeightedBatch(
+            batch=batch,
+            weights=weights,
+            excess=out.g,
+            loss_batch=loss_batch,
+            score_batch=score_batch,
+            valid=out.valid,
+            beta=float(beta),
+            beta_saturated=saturated,
+            log_prob=log_prob,
+            meta=meta,
+        )
