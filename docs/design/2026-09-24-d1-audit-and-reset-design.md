@@ -1,6 +1,6 @@
 # D1 audit, fixes and repositioning: design
 
-Date: 2026-09-24 · Status: **draft for review** · Goal agreed with the user: **a publishable paper**.
+Date: 2026-09-24 · Status: **approved 2026-09-24** · Goal agreed with the user: **a publishable paper**.
 
 Companion docs:
 - `docs/research/2026-09-24-literature-comparison.md` (every citation checked against its source)

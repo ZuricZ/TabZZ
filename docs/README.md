@@ -31,7 +31,7 @@ Status meanings:
 
 | Doc | Status | Notes |
 |---|---|---|
-| [2026-09-24-d1-audit-and-reset-design](design/2026-09-24-d1-audit-and-reset-design.md) | **current** (draft for review) | Audit findings F1–F19, conceptual issues, family-mixture repositioning, eval protocol |
+| [2026-09-24-d1-audit-and-reset-design](design/2026-09-24-d1-audit-and-reset-design.md) | **current** (approved 2026-09-24) | Audit findings F1–F19, conceptual issues, family-mixture repositioning, eval protocol |
 | [2026-06-04-tabzz-design](design/2026-06-04-tabzz-design.md) | reference | Original D1/D2 architecture and seams. The D1 claims are superseded by the audit |
 | [2026-06-04-learnable-hp-prior-design](design/2026-06-04-learnable-hp-prior-design.md) | historical | φ prior. Has the log_std init bug (audit F5) |
 | [2026-06-20-decoupled-icl-design](design/2026-06-20-decoupled-icl-design.md) | historical | Signal/noise heads plus signal regret. Its "exact anti-collapse" claim is refuted (audit §4.7) |
@@ -40,10 +40,11 @@ Status meanings:
 
 ### plans/
 
-All plans are **historical**. Each executes the spec with the same topic.
+Every plan except the first is **historical**. Each executes the spec with the same topic.
 
 | Doc | Executes |
 |---|---|
+| [2026-09-24-d1-audit-phase1-plan](plans/2026-09-24-d1-audit-phase1-plan.md) | d1-audit-and-reset-design, Phase 1 (**current**) |
 | [2026-06-04-foundation-direction1-plan](plans/2026-06-04-foundation-direction1-plan.md) | tabzz-design (foundation + D1) |
 | [2026-06-04-learnable-hp-prior-plan](plans/2026-06-04-learnable-hp-prior-plan.md) | learnable-hp-prior-design |
 | [2026-06-09-plan-code](plans/2026-06-09-plan-code.md) | Paper-1 code pipeline (v1; superseded by v2) |
