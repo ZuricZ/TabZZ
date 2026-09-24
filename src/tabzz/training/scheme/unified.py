@@ -1,0 +1,185 @@
+"""One training loop for every D1 arm (spec F0).
+
+Per step: if the queue of pre-scored batches is empty, sample
+``reward_refresh_every`` fresh batches, score each with the current θ
+(frozen snapshot) and run the adversary's refresh-time update. Then pop one
+batch, take one θ step on its (detached) loss rows, and — for a pathwise
+adversary — run the adversary on the graph-attached batch with θ frozen.
+Each batch trains exactly once (audit F1).
+"""
+
+from contextlib import contextmanager
+
+import torch
+import torch.nn as nn
+
+from tabzz.config.base import SchemeConfig
+from tabzz.interfaces.loss import Loss
+from tabzz.interfaces.prior import Prior
+from tabzz.priors.rewards import Reward
+from tabzz.priors.tilt import ess_fraction
+from tabzz.priors.tilted_prior import TiltedPrior, WeightedBatch
+from tabzz.training.reweight import reweight_loss
+from tabzz.training.scheme.adversaries import Adversary, AdversaryContext
+from tabzz.training.scheme.anchors import Anchor
+from tabzz.utils.batch_rows import detach_batch
+
+
+def validate_combination(adversary: Adversary, reward: Reward, cfg: SchemeConfig) -> None:
+    """Reject adversary/reward/config combinations that cannot work.
+
+    Args:
+        adversary: The adversary strategy.
+        reward: The reward strategy.
+        cfg: Scheme settings.
+
+    Raises:
+        ValueError: pathwise without a differentiable reward (generalizes audit
+            F10), or reinforce on a prior without log_prob.
+    """
+    if adversary.mode == "pathwise" and not reward.differentiable:
+        raise ValueError(
+            f"{type(adversary).__name__} is pathwise but {type(reward).__name__} is not "
+            "differentiable (GBDT/TabPFN regret has no gradient w.r.t. generated data). "
+            "Use a differentiable reward (e.g. RawLossReward)."
+        )
+    if adversary.mode == "reinforce" and type(adversary.prior).log_prob is Prior.log_prob:
+        raise ValueError(f"{type(adversary.prior).__name__} has no log_prob; REINFORCE needs one")
+
+
+@contextmanager
+def _frozen(params: list[nn.Parameter]):
+    """Temporarily set requires_grad=False on ``params``."""
+    flags = [p.requires_grad for p in params]
+    for p in params:
+        p.requires_grad = False
+    try:
+        yield
+    finally:
+        for p, f in zip(params, flags, strict=True):
+            p.requires_grad = f
+
+
+class TrainingScheme:
+    """The unified D1 loop (see module docstring).
+
+    Args:
+        model: ICL model.
+        adversary: Adversary strategy (owns the prior).
+        reward: Reward strategy.
+        loss_fn: Training scoring rule, (B,) unreduced.
+        optimizer: θ optimizer over ``model.trainable_parameters()``.
+        cfg: SchemeConfig.
+        anchor: Optional anti-forgetting anchor.
+        grad_clip: Max θ gradient norm.
+
+    Raises:
+        ValueError: From ``validate_combination``.
+    """
+
+    def __init__(
+        self,
+        model,
+        adversary: Adversary,
+        reward: Reward,
+        loss_fn: Loss,
+        optimizer: torch.optim.Optimizer,
+        cfg: SchemeConfig,
+        anchor: Anchor | None = None,
+        grad_clip: float = 1.0,
+    ) -> None:
+        validate_combination(adversary, reward, cfg)
+        self.model = model
+        self.adversary = adversary
+        self.reward = reward
+        self.loss_fn = loss_fn
+        self.optimizer = optimizer
+        self.cfg = cfg
+        self.anchor = anchor
+        self.grad_clip = grad_clip
+        tilt = adversary.within_batch_tilt
+        self.tilted = TiltedPrior(
+            adversary.prior,
+            model,
+            reward=reward,
+            beta=cfg.beta if tilt else 0.0,
+            beta_mode=cfg.beta_mode if tilt else "fixed",
+            ess_target_frac=cfg.ess_target_frac,
+            beta_max=cfg.beta_max,
+            cross_fit=cfg.cross_fit,
+        )
+        self._theta_params = list(model.trainable_parameters())
+        self._queue: list[WeightedBatch] = []
+        self._last: WeightedBatch | None = None
+        self._step = 0
+
+    @property
+    def batch_size(self) -> int:
+        """Datasets per batch, read from the controlled prior."""
+        return int(getattr(self.adversary.prior, "batch_size"))
+
+    def _refresh(self, generator: torch.Generator) -> dict:
+        k = 1 if self.adversary.mode == "pathwise" else self.cfg.reward_refresh_every
+        self._queue = [self.tilted.sample(self.batch_size, generator=generator) for _ in range(k)]
+        if self.adversary.mode == "pathwise":
+            return {}
+        with _frozen(self._theta_params):
+            return self.adversary.step(AdversaryContext(self.model, self.reward, list(self._queue), self._step))
+
+    def _aggregate(self, per_loss: torch.Tensor, weights: torch.Tensor, generator: torch.Generator):
+        if self.cfg.weighting == "resample":
+            idx = torch.multinomial(weights.detach().cpu().float(), per_loss.shape[0], replacement=True, generator=generator)
+            return per_loss[idx.to(per_loss.device)].mean()
+        return reweight_loss(per_loss, weights)
+
+    def step(self, generator: torch.Generator) -> dict:
+        """One θ step (plus refresh/adversary work when due).
+
+        Args:
+            generator: Torch RNG for sampling, cross-fitting and resampling.
+
+        Returns:
+            Metrics dict.
+        """
+        refreshed = not self._queue
+        adv_metrics = self._refresh(generator) if refreshed else {}
+        wb = self._queue.pop(0)
+        self._last = wb
+
+        theta_batch = detach_batch(wb.loss_batch)
+        self.model.train()
+        self.optimizer.zero_grad(set_to_none=True)
+        per_loss = self.loss_fn(self.model.forward_train(theta_batch), theta_batch)
+        loss = self._aggregate(per_loss, wb.weights, generator)
+        total = loss
+        anchor_val = 0.0
+        if self.anchor is not None:
+            pen = self.anchor.penalty(self.model, theta_batch)
+            anchor_val = float(pen.item())
+            total = total + pen
+        total.backward()
+        nn.utils.clip_grad_norm_(self._theta_params, self.grad_clip)
+        self.optimizer.step()
+        self.reward.observe(float(per_loss.detach().mean().item()))
+
+        if self.adversary.mode == "pathwise":
+            with _frozen(self._theta_params):
+                adv_metrics = self.adversary.step(AdversaryContext(self.model, self.reward, [wb], self._step))
+
+        self._step += 1
+        if self.cfg.adversary_reset_every and self._step % self.cfg.adversary_reset_every == 0:
+            self.adversary.reset()
+        if self.anchor is not None and self.cfg.anchor_refresh_every and self._step % self.cfg.anchor_refresh_every == 0:
+            self.anchor.refresh(self.model)
+
+        return {
+            "loss": float(loss.item()),
+            "mean_excess": float(wb.excess.mean().item()),
+            "beta": wb.beta,
+            "beta_saturated": wb.beta_saturated,
+            "ess_frac": ess_fraction(wb.weights),
+            "valid_frac": float(wb.valid.float().mean().item()),
+            "anchor": anchor_val,
+            "refreshed": refreshed,
+            **adv_metrics,
+        }

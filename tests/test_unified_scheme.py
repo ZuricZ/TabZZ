@@ -1,0 +1,132 @@
+import pytest
+import torch
+
+from tabzz.config.base import LearnableHPConfig, SchemeConfig
+from tabzz.losses.registry import make_loss
+from tabzz.priors.baselines import OracleBaseline, ProgressBaseline
+from tabzz.priors.rewards import RegretReward
+from tabzz.training.scheme.adversaries import NoAdversary, ReinforceHPAdversary, ReweightAdversary
+from tabzz.training.scheme.unified import TrainingScheme
+from tests.helpers import RegressionMockPrior, tiny_regression_model
+
+
+def _scheme(adversary_cls=ReweightAdversary, prior=None, baseline=None, **cfg_kw):
+    torch.manual_seed(0)
+    model = tiny_regression_model()
+    loss_fn = make_loss("crps", num_quantiles=999)
+    prior = prior or RegressionMockPrior(batch_size=4)
+    reward = RegretReward(loss_fn, baseline or OracleBaseline(loss_fn))
+    opt = torch.optim.AdamW(model.trainable_parameters(), lr=1e-3, weight_decay=0.0)
+    cfg = SchemeConfig(init="scratch", **cfg_kw)
+    return TrainingScheme(model, adversary_cls(prior), reward, loss_fn, opt, cfg)
+
+
+def test_each_batch_trains_exactly_once():
+    """F1: k batches are scored per refresh, each trains once; no reuse."""
+    prior = RegressionMockPrior(batch_size=4)
+    s = _scheme(prior=prior, reward_refresh_every=3)
+    g = torch.Generator().manual_seed(0)
+    seen = []
+    for _ in range(6):
+        m = s.step(g)
+        seen.append(m["refreshed"])
+    assert prior.calls == 6
+    assert seen == [True, False, False, True, False, False]
+
+
+def test_none_adversary_uniform_weights():
+    s = _scheme(adversary_cls=NoAdversary)
+    s.step(torch.Generator().manual_seed(0))
+    assert s._last.weights.allclose(torch.full((4,), 0.25))
+
+
+def test_resample_weighting_runs():
+    s = _scheme(weighting="resample")
+    m = s.step(torch.Generator().manual_seed(0))
+    assert torch.isfinite(torch.tensor(m["loss"]))
+
+
+def test_scheme_reports_beta_saturation():
+    m = _scheme().step(torch.Generator().manual_seed(0))
+    for k in ("loss", "mean_excess", "beta", "beta_saturated", "ess_frac", "valid_frac", "refreshed"):
+        assert k in m
+
+
+def test_scheme_all_invalid_batch_trains():
+    """Review focus 1: every dataset unscorable -> uniform weights, finite loss."""
+
+    class AllInvalid(OracleBaseline):
+        def __call__(self, batch):
+            out = super().__call__(batch)
+            self.last_valid = torch.zeros(out.shape[0], dtype=torch.bool)
+            return out
+
+    loss_fn = make_loss("crps", num_quantiles=999)
+    s = _scheme(baseline=AllInvalid(loss_fn))
+    m = s.step(torch.Generator().manual_seed(0))
+    assert m["valid_frac"] == 0.0 and torch.isfinite(torch.tensor(m["loss"]))
+    assert s._last.weights.allclose(torch.full((4,), 0.25))
+
+
+def test_progress_baseline_is_driven():
+    """F9: ProgressBaseline gets update() every step via Reward.observe."""
+    loss_fn = make_loss("crps", num_quantiles=999)
+    base = ProgressBaseline()
+    s = _scheme(baseline=base)
+    s.step(torch.Generator().manual_seed(0))
+    assert base._ema is not None
+
+
+class _LearnablePhiPrior(RegressionMockPrior, torch.nn.Module):
+    def __init__(self):
+        torch.nn.Module.__init__(self)  # Module first: its __setattr__ needs _parameters
+        RegressionMockPrior.__init__(self, batch_size=4)
+        self.phi = torch.nn.ParameterDict({"a_logits": torch.nn.Parameter(torch.zeros(3))})
+        self.phi_0 = {"a_logits": torch.zeros(3)}
+        self.reparam = False
+
+    def log_prob(self, batch):
+        idx = torch.randint(0, 3, (batch.X.shape[0],))
+        return torch.log_softmax(self.phi["a_logits"], 0)[idx]
+
+
+def test_reshape_hp_phi_moves_only_on_refresh():
+    """Review focus 5: φ steps only at refresh (fresh log-prob graphs)."""
+    prior = _LearnablePhiPrior()
+    opt_phi = torch.optim.Adam(prior.parameters(), lr=0.05, weight_decay=0.0)
+
+    def make_adv(p):
+        return ReinforceHPAdversary(p, opt_phi, LearnableHPConfig(entropy_weight=0.0))
+
+    s = _scheme(adversary_cls=make_adv, prior=prior, reward_refresh_every=3, cross_fit=False)
+    g = torch.Generator().manual_seed(0)
+    snaps = []
+    for _ in range(6):
+        s.step(g)
+        snaps.append(prior.phi["a_logits"].detach().clone())
+    assert torch.equal(snaps[0], snaps[1]) and torch.equal(snaps[1], snaps[2])
+    assert torch.equal(snaps[3], snaps[4]) and torch.equal(snaps[4], snaps[5])
+
+
+def test_theta_frozen_during_refresh_adversary_step():
+    prior = _LearnablePhiPrior()
+    opt_phi = torch.optim.Adam(prior.parameters(), lr=0.05, weight_decay=0.0)
+    seen = {}
+
+    class Spy(ReinforceHPAdversary):
+        def step(self, ctx):
+            seen["frozen"] = all(not p.requires_grad for p in ctx.model.trainable_parameters_all())
+            return super().step(ctx)
+
+    s = _scheme(adversary_cls=lambda p: Spy(p, opt_phi, LearnableHPConfig(entropy_weight=0.0)),
+                prior=prior, cross_fit=False)
+    s.model.trainable_parameters_all = lambda: list(s._theta_params)
+    s.step(torch.Generator().manual_seed(0))
+    assert seen["frozen"] is True
+    assert all(p.requires_grad for p in s._theta_params)
+
+
+def test_cross_fit_requires_two_query_rows():
+    s = _scheme(prior=RegressionMockPrior(batch_size=4, seq_len=32, train_frac=0.97))
+    with pytest.raises(ValueError, match="query rows"):
+        s.step(torch.Generator().manual_seed(0))

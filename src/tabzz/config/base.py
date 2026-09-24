@@ -109,6 +109,64 @@ class RoundConfig:
     refresh_reference: bool = False  # if True, reset θ₀ checkpoint each round
 
 
+_ADVERSARIES = ("none", "reweight", "reshape_hp", "reshape_family")
+
+
+@dataclass
+class SchemeConfig:
+    """Unified training scheme settings (spec F0): three independent axes + loop knobs.
+
+    Attributes:
+        init: "scratch" | "released" — starting weights.
+        data: "synthetic" | "real".
+        adversary: "none" | "reweight" | "reshape_hp" | "reshape_family".
+        reward_refresh_every: Fresh batches scored per refresh with a frozen θ
+            snapshot; each trains exactly once (audit F1). Forced to 1 for pathwise.
+        beta_mode: "ess" (default) | "fixed".
+        beta: Inverse temperature when beta_mode == "fixed".
+        ess_target_frac: Target ESS / B.
+        beta_max: Cap for the ESS β solver.
+        weighting: "loss" (weighted mean) | "resample" (draw ∝ w, plain mean).
+        cross_fit: Score reward and loss on disjoint query rows (audit F8).
+        anchor: "none" | "l2sp" | "distill".
+        gamma: Anchor weight.
+        anchor_refresh_every: Re-snapshot θ₀ every N steps (0 = never).
+        adversary_reset_every: Adversary.reset() every N steps (0 = never; APT-style).
+        family_ema: EMA weight for FamilyMixtureAdversary.
+    """
+
+    init: str = "released"
+    data: str = "synthetic"
+    adversary: str = "reweight"
+    reward_refresh_every: int = 8
+    beta_mode: str = "ess"
+    beta: float = 1.0
+    ess_target_frac: float = 0.5
+    beta_max: float = 1e4
+    weighting: str = "loss"
+    cross_fit: bool = True
+    anchor: str = "none"
+    gamma: float = 0.0
+    anchor_refresh_every: int = 0
+    adversary_reset_every: int = 0
+    family_ema: float = 0.1
+
+    def __post_init__(self) -> None:
+        checks = {
+            "init": ("scratch", "released"),
+            "data": ("synthetic", "real"),
+            "adversary": _ADVERSARIES,
+            "beta_mode": ("ess", "fixed"),
+            "weighting": ("loss", "resample"),
+            "anchor": ("none", "l2sp", "distill"),
+        }
+        for name, allowed in checks.items():
+            if getattr(self, name) not in allowed:
+                raise ValueError(f"SchemeConfig.{name}={getattr(self, name)!r}; allowed: {allowed}")
+        if self.reward_refresh_every < 1:
+            raise ValueError("reward_refresh_every must be >= 1")
+
+
 @dataclass
 class LearnableHPConfig:
     """Learnable HP prior hyperparameters."""
