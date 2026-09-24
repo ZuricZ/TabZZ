@@ -102,8 +102,41 @@ One loop, each step:
 
 The fixes F1, F3, F4, F7, F8, F9, F12 and F13 are implemented once, in this loop. Constraints:
 
-- `adversary` is a Strategy with an `Adversary` interface (`update(g, batch_meta) -> None`,
-  `tilt_weights(g) -> Tensor`), which follows the repo's Strategy-seam pattern.
+- **The reward and the adversary are two separate Strategies**, following the repo's Strategy-seam
+  pattern. The interface must admit an **APT-style trainable SCM adversary** later without another
+  refactor (decided 2026-09-24).
+  - `Reward`: `__call__(model_out, batch, reference) -> Tensor (B,)`, plus a `differentiable: bool`
+    declaration.
+    - GBDT or TabPFN regret: not differentiable.
+    - Raw loss, regret against a frozen θ₀ copy, or regret against a closed-form ridge/GP
+      reference fitted on the context: differentiable in (X, y).
+  - `Adversary`: `mode: "closed_form" | "reinforce" | "pathwise"`, with `sample(n, gen) -> Batch`,
+    `tilt_weights(g) -> Tensor`, `step(ctx) -> dict`, `reset()` and `state_dict()`.
+    - `none` and `reweight` are closed_form.
+    - `reshape_family` is closed_form (exponential weights).
+    - `reshape_hp` is reinforce, or pathwise with `reparam=True` (the existing `DifferentiableMLPSCM`).
+    - A future **APT-style neural/SCM-weight adversary** is pathwise.
+  - **The pathwise contract** (the loop enforces it):
+    - Draw a fresh, graph-attached batch every step; reward caching is off.
+    - The θ step uses a **detached** copy of the batch.
+    - `ctx` carries the attached batch and a model-forward callable. The adversary computes and
+      *ascends* its own objective with θ frozen for that step.
+    - The generator never receives θ-step gradients, and θ never receives adversary gradients.
+  - **Build-time validation** (this generalizes F10):
+    - `pathwise` requires `reward.differentiable`.
+    - `reinforce` requires a `log_prob`.
+    - An invalid combination raises `ValueError`.
+  - `reset()` supports APT-style periodic reinitialization (`adversary_reset_every`, default off).
+- **What does not carry over to a pathwise neural adversary** (record for later):
+  - The data-space KL/ESS trust region: the KL between two neural generators is intractable. The
+    substitutes are a weight-space anchor (L2 to the initial weights), a data-space MMD penalty,
+    or resets.
+  - The GBDT-regret reward: not differentiable. Use a differentiable reference or the denoised
+    signal regret (§4.7 S1).
+  - A known risk: the pathwise gradient is weak under feature standardization (see memory
+    `reparam-phase-b-not-wired`).
+- The APT adversary itself is **out of scope for Phase 1**. Only the interface and the insurance
+  test are built.
 - `TiltedPrior` stays the D1 Decorator. The CLAUDE.md invariant on
   `TiltedPrior.sample`/`module.training` is kept.
 - The old `update="round"` and `update="saddle"` configs become **named presets** that map onto the
@@ -119,6 +152,13 @@ The fixes F1, F3, F4, F7, F8, F9, F12 and F13 are implemented once, in this loop
 - **Independent settings:** `init=released` with `adversary=reshape_hp` builds and takes a step.
 - **Uniform is uniform:** `adversary=none` gives weights that are exactly uniform.
 - **Frozen φ:** under `reweight`, φ does not change after N steps.
+- **Pathwise insurance test.** A toy linear SCM with learnable weights, run as a `pathwise`
+  adversary with a differentiable reward, must satisfy three checks:
+  - the generator gets a nonzero *ascent* gradient;
+  - θ gets no gradient through the generator, and the generator gets no gradient from the θ step;
+  - `reset()` restores the initial weights.
+- **Real pathwise path:** `reshape_hp` with `reparam=True` runs through the same pathwise contract.
+- **Validation:** `pathwise` combined with GBDT regret raises `ValueError`.
 
 ### A: invalidates results
 
