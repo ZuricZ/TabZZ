@@ -23,6 +23,7 @@ from tabzz.interfaces.scoring import ScoringRule
 from tabzz.losses.crps import crps_scorer
 
 from .base import Baseline
+from .regret import interp_extrap
 
 
 class TabPFNRegretBaseline(Baseline):
@@ -103,7 +104,7 @@ class TabPFNRegretBaseline(Baseline):
             qa = qa.T
         qa = np.sort(qa, axis=1)  # enforce non-crossing
         return np.stack(
-            [np.interp(self._tau, self._ref_alphas, qa[r]) for r in range(qa.shape[0])], axis=0
+            [interp_extrap(self._tau, self._ref_alphas, qa[r]) for r in range(qa.shape[0])], axis=0
         )
 
     def _trivial_quantiles(self, y_tr, n_test):
@@ -112,17 +113,32 @@ class TabPFNRegretBaseline(Baseline):
         sd = max(float(np.std(y_tr)) if len(y_tr) > 1 else 1.0, 1e-6)
         return np.tile(mu + sd * scipy_norm.ppf(self._tau), (n_test, 1))
 
-    def _score_one(self, X_np: np.ndarray, y_np: np.ndarray, train_size: int) -> float:
-        """Mean CRPS of the TabPFN reference for one dataset."""
+    def _score_one(self, X_np: np.ndarray, y_np: np.ndarray, train_size: int) -> tuple[float, bool]:
+        """Mean CRPS of the TabPFN reference for one dataset.
+
+        Returns:
+            (score, valid): valid is False when the dataset fell back to the
+            feature-agnostic Gaussian floor (too few train rows, or a constant
+            train target) — audit F7, matching RegretBaseline._score_one.
+        """
+        if not np.isfinite(y_np).all():
+            return 0.0, False
         y_te = y_np[train_size:]
-        if train_size < self.min_train_rows:
-            q = self._trivial_quantiles(y_np[:train_size], len(y_te))
+        y_tr = y_np[:train_size]
+        cannot_fit = train_size < self.min_train_rows or float(np.std(y_tr)) < 1e-9
+        if cannot_fit:
+            q = self._trivial_quantiles(y_tr, len(y_te))
+            valid = False
         else:
-            q = self._predict_quantiles(X_np[:train_size], y_np[:train_size], X_np[train_size:])
-        return float(crps_scorer(q, y_te, self._tau).mean())
+            q = self._predict_quantiles(X_np[:train_size], y_tr, X_np[train_size:])
+            valid = True
+        return float(crps_scorer(q, y_te, self._tau).mean()), valid
 
     def __call__(self, batch: SyntheticBatch) -> Tensor:
         """Per-dataset TabPFN CRPS. Serial (TabPFN batches on-device internally).
+
+        Also sets ``self.last_valid`` (B,) bool: False for any dataset that fell
+        back to the feature-agnostic floor (audit F7).
 
         Args:
             batch: SyntheticBatch with X (B, T, H), y (B, T), train_sizes (B,).
@@ -131,10 +147,12 @@ class TabPFNRegretBaseline(Baseline):
             Per-dataset CRPS of shape (B,). No gradient.
         """
         train_size = int(batch.train_sizes.min().item())
-        scores = [
+        results = [
             self._score_one(
                 batch.X[i].detach().cpu().numpy(), batch.y[i].detach().cpu().numpy(), train_size
             )
             for i in range(batch.X.shape[0])
         ]
+        scores, valids = zip(*results, strict=True)
+        self.last_valid = torch.tensor(valids, dtype=torch.bool)
         return torch.tensor(scores, dtype=torch.float32)

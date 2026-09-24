@@ -32,6 +32,30 @@ except ImportError:  # pragma: no cover - exercised only where catboost is absen
 _MIN_TARGET_STD = 1e-9
 
 
+def interp_extrap(tau: np.ndarray, alphas: np.ndarray, q: np.ndarray) -> np.ndarray:
+    """Interpolate quantiles q(alphas) onto tau; extend both tails linearly (audit F18).
+
+    Flat clamping beyond the outermost anchors understates tail spread and
+    inflates the reference CRPS; linear extension from the two outermost
+    anchors keeps the tails monotone (q is sorted) and assumption-light.
+
+    Args:
+        tau: Target levels (m,).
+        alphas: Anchor levels (K,), ascending, K >= 2.
+        q: Anchor quantiles (K,), non-decreasing.
+
+    Returns:
+        (m,) quantiles.
+    """
+    out = np.interp(tau, alphas, q)
+    lo, hi = tau < alphas[0], tau > alphas[-1]
+    s_lo = (q[1] - q[0]) / (alphas[1] - alphas[0])
+    s_hi = (q[-1] - q[-2]) / (alphas[-1] - alphas[-2])
+    out[lo] = q[0] + s_lo * (tau[lo] - alphas[0])
+    out[hi] = q[-1] + s_hi * (tau[hi] - alphas[-1])
+    return out
+
+
 class RegretBaseline(Baseline):
     """GBDT reference baseline for regression regret (paper, "Setup": the competitor reference).
 
@@ -59,9 +83,11 @@ class RegretBaseline(Baseline):
             "histgbr".
         iterations: Boosting iterations for the CatBoost backend.
         num_ref_quantiles: Number of MultiQuantile anchor levels the CatBoost
-            reference fits (interpolated up to num_quantiles for scoring). Coarse
-            is fine — CRPS is smooth in τ — and avoids fitting 999 quantile heads
-            per tiny dataset.
+            reference fits (interpolated up to num_quantiles for scoring, with
+            linear tail extrapolation beyond the outermost anchors — audit
+            F18). Default 199: dense enough that the tails are close to the
+            true extremes, while still far cheaper than fitting 999 quantile
+            heads per tiny dataset.
         n_jobs: Worker processes for the per-dataset fits (they are independent).
             -1 = all cores (default); 1 = sequential. Each fit stays single-
             threaded, so results are identical and deterministic regardless.
@@ -86,7 +112,7 @@ class RegretBaseline(Baseline):
         min_train_rows: int = 8,
         backend: str = "auto",
         iterations: int = 200,
-        num_ref_quantiles: int = 49,
+        num_ref_quantiles: int = 199,
         n_jobs: int = -1,
         metric: str = "crps",
     ) -> None:
@@ -129,19 +155,28 @@ class RegretBaseline(Baseline):
             model.fit(X_tr, y_tr)
             qa = np.atleast_2d(np.asarray(model.predict(X_te)))  # (test_size, K)
             qa = np.sort(qa, axis=1)  # enforce non-crossing
-            # Interpolate each row from K anchors up to the full τ grid. np.interp
-            # clamps the extreme <α_min / >α_max tails flat — deliberate: extreme
-            # quantiles are unidentifiable on tiny data, and this is assumption-free.
+            # Interpolate each row from K anchors up to the full τ grid, extending
+            # the <α_min / >α_max tails linearly rather than clamping them flat
+            # (audit F18 — flat tails understate spread and inflate the reference
+            # CRPS).
             q = np.stack(
-                [np.interp(self._tau, self._ref_alphas, qa[r]) for r in range(qa.shape[0])], axis=0
+                [interp_extrap(self._tau, self._ref_alphas, qa[r]) for r in range(qa.shape[0])], axis=0
             )
             return q
 
         # HistGBR fallback: point predictor -> Gaussian from global residual σ.
+        # σ is the out-of-fold residual std (cross_val_predict), not the in-sample
+        # train residual — an in-sample σ is biased low by the GBDT fitting its own
+        # train targets, which understates the reference's predictive spread and
+        # inflates its CRPS score (audit F18's sibling bug for the HistGBR path).
+        from sklearn.model_selection import cross_val_predict
+
         gbdt = HistGradientBoostingRegressor(loss="squared_error")
         gbdt.fit(X_tr, y_tr)
         mu = gbdt.predict(X_te)
-        sigma = max(float((y_tr - gbdt.predict(X_tr)).std()), 1e-6)
+        k = max(2, min(5, len(y_tr) // 4))
+        oof = cross_val_predict(HistGradientBoostingRegressor(loss="squared_error"), X_tr, y_tr, cv=k)
+        sigma = max(float((y_tr - oof).std()), 1e-6)
         return mu[:, None] + sigma * scipy_norm.ppf(self._tau)[None, :]
 
     def _trivial_quantiles(self, y_tr, n_test):
@@ -163,7 +198,10 @@ class RegretBaseline(Baseline):
         For each dataset: fits the GBDT on the train split, predicts test-split
         quantiles (MultiQuantile for CatBoost; Gaussian for the HistGBR fallback),
         and scores them with crps_scorer. Uses train_sizes.min() to split
-        (CLAUDE.md invariant).
+        (CLAUDE.md invariant). Also sets ``self.last_valid`` (B,) bool: False for
+        any dataset that fell back to the feature-agnostic floor (audit F7), so
+        callers (RegretReward) can zero the regret instead of treating the floor
+        as a scorable reference.
 
         Args:
             batch: SyntheticBatch with X (B, T, H), y (B, T), train_sizes (B,).
@@ -182,20 +220,23 @@ class RegretBaseline(Baseline):
         if self.n_jobs != 1 and B >= self._min_parallel_batch:
             from joblib import Parallel, delayed
 
-            scores = Parallel(n_jobs=self.n_jobs, backend="loky")(
+            results = Parallel(n_jobs=self.n_jobs, backend="loky")(
                 delayed(self._score_one)(*it) for it in items
             )
         else:
-            scores = [self._score_one(*it) for it in items]
+            results = [self._score_one(*it) for it in items]
+        scores, valids = zip(*results, strict=True)
+        self.last_valid = torch.tensor(valids, dtype=torch.bool)
         return torch.tensor(scores, dtype=torch.float32)
 
-    def _score_one(self, X_np: np.ndarray, y_np: np.ndarray, train_size: int) -> float:
+    def _score_one(self, X_np: np.ndarray, y_np: np.ndarray, train_size: int) -> tuple[float, bool]:
         """Reference score for one dataset — the single hook for the reward form.
 
         Fits the GBDT reference on the train split, predicts test quantiles, and
         returns their mean CRPS. This is the one place to change the reward: e.g.
         collapsing CRPS to MAE would fit a single median predictor here and return
-        mean ``|y − median|`` (the τ=0.5 pinball) instead of the 49-quantile CRPS.
+        mean ``|y − median|`` (the τ=0.5 pinball) instead of the CRPS over the
+        MultiQuantile anchors.
 
         Args:
             X_np: Full-sequence features (T, H).
@@ -203,32 +244,42 @@ class RegretBaseline(Baseline):
             train_size: Number of leading rows used as the train split.
 
         Returns:
-            Mean reference CRPS over the test rows.
+            (score, valid): mean reference CRPS (or RMSE) over the test rows, and
+            whether the reference could actually be fit (audit F7 — a floor path
+            is not a scorable reference and must not silently masquerade as one).
         """
+        if not np.isfinite(y_np).all():
+            return 0.0, False
         y_te = y_np[train_size:]
         y_tr = y_np[:train_size]
         cannot_fit = train_size < self.min_train_rows or float(np.std(y_tr)) < _MIN_TARGET_STD
         if self.metric == "rmse":
             if cannot_fit:
                 pred = np.full(len(y_te), float(np.mean(y_tr)) if train_size else 0.0)
+                valid = False
             else:
                 try:
                     pred = self._predict_point(X_np[:train_size], y_tr, X_np[train_size:])
+                    valid = True
                 except Exception:  # noqa: BLE001 — degenerate fit → mean floor (see below)
                     pred = np.full(len(y_te), float(np.mean(y_tr)))
-            return float(np.sqrt(np.mean((y_te - pred) ** 2)))
+                    valid = False
+            return float(np.sqrt(np.mean((y_te - pred) ** 2))), valid
         if cannot_fit:
             # Too few train rows, or a (near-)constant train target — CatBoost's
             # MultiQuantile fit cannot handle either — feature-agnostic Gaussian floor.
             q = self._trivial_quantiles(y_tr, len(y_te))
+            valid = False
         else:
             try:
                 q = self._predict_quantiles(X_np[:train_size], y_tr, X_np[train_size:])
+                valid = True
             except Exception:  # noqa: BLE001 — any degenerate GBDT fit that slips past
                 # the std guard (e.g. CatBoost "All train targets are equal" on values
                 # whose std exceeds _MIN_TARGET_STD only by float noise) → Gaussian floor.
                 q = self._trivial_quantiles(y_tr, len(y_te))
-        return float(crps_scorer(q, y_te, self._tau).mean())
+                valid = False
+        return float(crps_scorer(q, y_te, self._tau).mean()), valid
 
     def _predict_point(self, X_tr, y_tr, X_te):
         """Fit a single MSE GBDT and return the point (mean) prediction on X_te.

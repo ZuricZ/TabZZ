@@ -116,3 +116,37 @@ def test_regret_baseline_parallel_matches_sequential():
     seq = RegretBaseline(CRPSLoss(99), num_quantiles=99, backend="histgbr", n_jobs=1)(batch)
     par = RegretBaseline(CRPSLoss(99), num_quantiles=99, backend="histgbr", n_jobs=2)(batch)
     assert torch.allclose(seq, par)
+
+
+def test_floor_path_marks_invalid():
+    """F7: a constant-target dataset is unscorable, not a near-perfect reference."""
+    import torch
+
+    from tabzz.losses.registry import make_loss
+    from tabzz.priors.baselines import RegretBaseline
+    from tests.helpers import RegressionMockPrior
+
+    loss_fn = make_loss("crps", num_quantiles=999)
+    rb = RegretBaseline(loss_fn, backend="histgbr", n_jobs=1)
+    b = RegressionMockPrior(batch_size=2).sample(2, generator=torch.Generator().manual_seed(0))
+    b.y[0] = 0.0
+    rb(b)
+    assert rb.last_valid.tolist() == [False, True]
+
+
+def test_interp_extrap_extends_tails_linearly():
+    import numpy as np
+
+    from tabzz.priors.baselines.regret import interp_extrap
+
+    alphas = np.array([0.1, 0.5, 0.9])
+    q = np.array([-1.0, 0.0, 1.0])
+    out = interp_extrap(np.array([0.05, 0.5, 0.95]), alphas, q)
+    assert np.allclose(out, [-1.125, 0.0, 1.125])
+
+
+def test_default_ref_quantiles_is_199():
+    from tabzz.losses.registry import make_loss
+    from tabzz.priors.baselines import RegretBaseline
+
+    assert RegretBaseline(make_loss("crps", num_quantiles=999), backend="histgbr").num_ref_quantiles == 199

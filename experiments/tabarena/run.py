@@ -66,6 +66,11 @@ def main() -> None:
     p.add_argument("--n-estimators", type=int, default=2)
     p.add_argument("--allow-held-out", action="store_true")
     p.add_argument(
+        "--allow-ensemble-mismatch",
+        action="store_true",
+        help="Skip the predictor/TabPFN-reference ensembling-parity check (audit F18).",
+    )
+    p.add_argument(
         "--benchmark",
         choices=["openml_suite", "beyondarena"],
         default="openml_suite",
@@ -172,6 +177,16 @@ def main() -> None:
     else:
         model_cfg = ModelConfig(task="regression", num_quantiles=args.num_quantiles)
         predictor = FinetunePredictor(model_cfg, device=args.device)
+
+    pred_ens = 1 if args.loaded_checkpoint is not None or args.mode == "finetune" else args.n_estimators
+    ref_ens = args.n_estimators if args.reward == "tabpfn" else 1
+    if args.reward == "tabpfn" and pred_ens != ref_ens and not args.allow_ensemble_mismatch:
+        raise SystemExit(
+            f"Ensembling mismatch: predictor n_estimators={pred_ens}, TabPFN reference={ref_ens}. "
+            "Regret would include a constant ensembling gap (audit F18). Pass --n-estimators "
+            f"{pred_ens} or --allow-ensemble-mismatch."
+        )
+    print(f"ensembling: predictor={pred_ens} reference={ref_ens}")
 
     result = run_tabarena(
         source,
