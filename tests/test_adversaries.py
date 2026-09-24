@@ -71,6 +71,16 @@ def test_reinforce_all_invalid_is_noop():
     assert m["n_valid"] == 0
 
 
+def test_reinforce_empty_context_is_noop():
+    prior = _PhiPrior()
+    before = prior.phi["a_logits"].detach().clone()
+    opt = torch.optim.Adam(prior.parameters(), lr=0.1, weight_decay=0.0)
+    adv = ReinforceHPAdversary(prior, opt, LearnableHPConfig(entropy_weight=0.0))
+    m = adv.step(AdversaryContext(None, None, [], 0))
+    assert torch.equal(prior.phi["a_logits"].detach(), before)
+    assert m["n_valid"] == 0
+
+
 def test_family_adversary_upweights_high_regret_family():
     fams = {"a": RegressionMockPrior(batch_size=4), "b": RegressionMockPrior(batch_size=4)}
     prior = FamilyMixturePrior(fams)

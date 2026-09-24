@@ -132,6 +132,8 @@ class ReinforceHPAdversary(Adversary):
 
     def step(self, ctx: AdversaryContext) -> dict:
         """One φ update from the batches in ``ctx`` (valid datasets only)."""
+        if not ctx.weighted:
+            return {"kl_phi": 0.0, "n_valid": 0}
         lps, gs, betas = [], [], []
         for wb in ctx.weighted:
             if wb.log_prob is None:
