@@ -230,16 +230,31 @@ Every fix gets a failing test first (TDD, `tests/test_<module>.py`).
   - "no tilted region" in `no-tilted-region-on-synthetic-prior`;
   - the "signal regret selects learnable" note.
 
-### Branch consolidation (the prerequisite for Phase 1)
+### Branch layout (no consolidation needed)
 
-| Branch | Position vs master | What it holds | Plan |
-|---|---|---|---|
-| `feat/reshaping-fidelity` | 26 ahead / 0 behind | Latest D1 code: fidelity fixes, degenerate guards, `--max-steps` etc. | Base of `fix/d1-audit` |
-| `tabpfn-reference` | 14 ahead / 0 behind | Pretrained loading, `RealDataPrior`, `LoadedCheckpointPredictor`, Kaggle weights pipeline, pretrained-grouped `forward_train` | Merge in |
-| `decoupled-icl` | 49 ahead / 23 behind | Signal/noise heads, privileged labels, `SignalRegretBaseline`, truncation fix `2c15f3c` | **Not merged.** Port only `2c15f3c`'s intent via F5 now. Port the privileged-label adapter + `f_signal` + `informativeness.py` in Phase 3 (§4.7) |
+The branches are **stacked, not parallel**: `feat/reshaping-fidelity` was branched from the tip of
+`tabpfn-reference` (`f581bbf`), so it already contains every `tabpfn-reference` commit
+(`git merge-base --is-ancestor` confirms).
 
-- Create `fix/d1-audit` off master, merge in the first two branches and resolve conflicts, then
-  apply F1–F19 as separate commits.
+```
+master ── tabpfn-reference (f581bbf) ── feat/reshaping-fidelity (tip)
+   └── (23 commits behind) ── decoupled-icl
+```
+
+| Branch | What it holds | Plan |
+|---|---|---|
+| `feat/reshaping-fidelity` | Everything below, plus the φ-reshaping fidelity fixes, degenerate-data guards, `--max-steps` etc. | Base of `fix/d1-audit` |
+| `tabpfn-reference` | Pretrained loading, `RealDataPrior`, `LoadedCheckpointPredictor`, Kaggle weights pipeline, grouped `forward_train` for the pretrained model | Already included in the branch above; nothing to merge |
+| `decoupled-icl` | Signal/noise heads, privileged labels, `SignalRegretBaseline`, truncation fix `2c15f3c` | **Not merged.** Port only `2c15f3c`'s intent via F5 now. Port the privileged-label adapter + `f_signal` + `informativeness.py` in Phase 3 (§4.7) |
+
+**Why one codebase, even though the experiments differ.** Post-training on released weights and
+from-scratch φ-reshaping are different *experiments*, but not competing *code*. Each adds configs,
+priors and arms without altering the other's path, and they are selected per run by config. Phase 1
+fixes touch both (F1/F2/F3 the post-training path; F5/F6/F10–F12 the φ path). Both must be re-run on
+the same fixed code so that the arms are comparable. Which approach works is decided by the §6.3
+experiments, not by branch.
+
+- Create `fix/d1-audit` from `feat/reshaping-fidelity` and apply F1–F19 as separate commits.
 - The uncommitted `paper/` changes on the current branch are the user's; commit or stash them first.
 - Stale branches `feat/post-training`, `feat/pretrain-shaping` and `rmse-regret` are 0 ahead of
   master and can be deleted.
