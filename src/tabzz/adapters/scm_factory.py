@@ -6,6 +6,7 @@ from tabicl.prior._dataset import Prior
 
 # vendored TabICL imports — only adapters/ may import from third_party
 from tabicl.prior._mlp_scm import MLPSCM
+from tabicl.prior._prior_config import DEFAULT_SAMPLED_HP  # re-export for tests
 from tabicl.prior._reg2cls import Reg2Cls
 from tabicl.prior._tree_scm import TreeSCM
 from torch import Tensor
@@ -30,6 +31,9 @@ def _sample_prior_type(allow_tree: bool, reparam: bool, mix_probas: tuple[float,
     if reparam or not allow_tree:
         return "mlp_scm"
     return str(np.random.choice(["mlp_scm", "tree_scm"], p=list(mix_probas)))
+
+
+sample_prior_type = _sample_prior_type
 
 
 def _build_scm(
@@ -105,6 +109,7 @@ def generate_scm_dataset(
     allow_tree: bool = True,
     reparam: bool = False,
     mix_probas: tuple[float, float] = (0.7, 0.3),
+    prior_type: str | None = None,
 ) -> tuple[Tensor, Tensor, Tensor]:
     """Generate one (X, y, d) dataset triple via an MLP/Tree SCM + Reg2Cls.
 
@@ -124,6 +129,8 @@ def generate_scm_dataset(
         reparam: If True, force MLPSCM (TreeSCM is non-differentiable). Phase B
             pathwise gradients require the MLP route.
         mix_probas: (p_mlp, p_tree) probabilities when tree is allowed.
+        prior_type: Force "mlp_scm" or "tree_scm" (the learnable prior decides
+            it up front so it can mask the log-prob, audit F12). None samples it.
 
     Returns:
         X: (seq_len, max_features) float tensor, zero-padded to max_features.
@@ -150,12 +157,12 @@ def generate_scm_dataset(
     }
 
     for _ in range(10):  # retry loop for sanity check
-        prior_type = _sample_prior_type(allow_tree, reparam, mix_probas)
+        ptype = prior_type or _sample_prior_type(allow_tree, reparam, mix_probas)
         # TreeSCM fits sklearn trees with MultiOutputRegressor(n_jobs=-1); the
         # loky backend spawns one process per output, which on Windows costs
         # seconds per tiny fit. Force the threading backend to keep it in-process.
         with torch.no_grad(), joblib.parallel_config(backend="threading"):
-            scm = _build_scm(prior_type, hp_dict, seq_len, num_features, device)
+            scm = _build_scm(ptype, hp_dict, seq_len, num_features, device)
             X_raw, y_raw = scm()
         X_raw, y_raw = Reg2Cls(params)(X_raw, y_raw)
 

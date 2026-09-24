@@ -6,19 +6,52 @@ import numpy as np
 import torch
 import torch.nn as nn
 from tabicl.prior._activations import get_activations
-from tabicl.prior._prior_config import DEFAULT_SAMPLED_HP
 from torch import Tensor
 
-from tabzz.adapters.scm_factory import generate_scm_dataset
+from tabzz.adapters.scm_factory import (
+    DEFAULT_SAMPLED_HP,
+    generate_scm_dataset,
+    sample_prior_type,
+)
 from tabzz.config.base import LearnableHPConfig, PriorConfig
 from tabzz.interfaces.dataset import SyntheticBatch
 from tabzz.interfaces.prior import Prior
+from tabzz.priors.degenerate import is_degenerate
 from tabzz.utils.seed import seed_globals_from
 
 # Continuous scale HPs that DifferentiableMLPSCM consumes pathwise in Phase B.
 # In reparam mode these are drawn with rsample and EXCLUDED from log_prob: using
 # both a pathwise and a score-function term for the same variable double-counts.
 _REPARAM_HPS = ("init_std", "noise_std")
+
+# HPs a TreeSCM never reads, and HPs regression never reads (audit F12).
+_MLP_ONLY_HPS = frozenset(
+    {"mlp_activations", "block_wise_dropout", "mlp_dropout_prob", "num_layers", "hidden_dim", "init_std", "is_causal"}
+)
+_CLASSIFICATION_ONLY_HPS = frozenset({"multiclass_type"})
+
+
+def _trunc_normal_sample(dist: torch.distributions.Normal, a: float, b: float) -> tuple[Tensor, Tensor]:
+    """Inverse-CDF sample from Normal truncated to [a, b] and its truncated log-prob.
+
+    Args:
+        dist: Normal in log-space (grad flows through loc/scale into log_prob).
+        a: Lower bound (may be -inf).
+        b: Upper bound.
+
+    Returns:
+        (value detached, log_prob with grad to the distribution parameters).
+    """
+    lo = dist.cdf(torch.tensor(a))
+    hi = dist.cdf(torch.tensor(b))
+    mass = (hi - lo).clamp(min=1e-12)
+    with torch.no_grad():
+        u = lo + (hi - lo) * torch.rand(())
+        u = u.clamp(1e-7, 1 - 1e-7)
+        x = dist.icdf(u).clamp(max=b)
+        if a > float("-inf"):
+            x = x.clamp(min=a)
+    return x, dist.log_prob(x) - mass.log()
 
 
 @dataclass
@@ -61,6 +94,8 @@ class LearnableHPPrior(nn.Module, Prior):
         self.reparam = reparam
         self.batch_size = prior_cfg.batch_size
         self._last_sample: HPSample | None = None
+        self.last_rejection_rate = 0.0
+        self.last_prior_types: list[str] = []
 
         # Activation choice list for mlp_activations (meta_choice_mixed).
         self._activation_choices: list = get_activations(random=True, scale=True, diverse=True)
@@ -73,7 +108,7 @@ class LearnableHPPrior(nn.Module, Prior):
                 lo = math.log(hp_cfg["min_mean"])
                 hi = math.log(hp_cfg["max_mean"])
                 phi_init[f"{hp_name}_log_mean"] = torch.tensor((lo + hi) / 2.0)
-                phi_init[f"{hp_name}_log_std"] = torch.tensor((hi - lo) / 4.0)
+                phi_init[f"{hp_name}_log_std"] = torch.tensor(math.log((hi - lo) / 4.0))
             elif dist == "meta_beta":
                 mid = (hp_cfg["min"] + hp_cfg["max"]) / 2.0
                 phi_init[f"{hp_name}_log_b"] = torch.tensor(math.log(mid))
@@ -116,7 +151,16 @@ class LearnableHPPrior(nn.Module, Prior):
         # keep the graph alive). See plan silly-wishing-wind.md.
         self.reparam = True
 
-    def _sample_hp_values(self) -> tuple[dict, Tensor, dict]:
+    def _used_hps(self, prior_type: str) -> frozenset[str]:
+        """HP names that actually shape a dataset of this SCM type and task (F12)."""
+        unused = set()
+        if prior_type == "tree_scm":
+            unused |= _MLP_ONLY_HPS
+        if self.prior_cfg.task == "regression":
+            unused |= _CLASSIFICATION_ONLY_HPS
+        return frozenset(k for k in DEFAULT_SAMPLED_HP if k not in unused)
+
+    def _sample_hp_values(self, used: frozenset[str] | None = None) -> tuple[dict, Tensor, dict]:
         """Sample one HP dict from phi.
 
         Phase A: every HP is drawn with sample() and contributes a score-function
@@ -125,6 +169,10 @@ class LearnableHPPrior(nn.Module, Prior):
         Phase B (reparam): the continuous scale HPs in _REPARAM_HPS are instead
         drawn with rsample(), kept as grad-carrying tensors, and EXCLUDED from
         log_prob so they contribute only a pathwise gradient (no double-counting).
+
+        Args:
+            used: HP names that should contribute to log_prob (F12: masks out
+                HPs the chosen SCM type / task never reads). None means all HPs.
 
         Returns:
             hp_dict: Python-scalar / object values ready for MLPSCM construction.
@@ -138,6 +186,7 @@ class LearnableHPPrior(nn.Module, Prior):
 
         for hp_name, hp_cfg in DEFAULT_SAMPLED_HP.items():
             dist_name = hp_cfg["distribution"]
+            score = used is None or hp_name in used
 
             if dist_name == "meta_trunc_norm_log_scaled":
                 log_mean = self.phi[f"{hp_name}_log_mean"]
@@ -152,8 +201,12 @@ class LearnableHPPrior(nn.Module, Prior):
                     reparam_tensors[hp_name] = raw_t
                     hp_dict[hp_name] = raw_t.item()
                     continue
-                log_val = dist.sample()  # no grad through sample
-                log_prob = log_prob + dist.log_prob(log_val)  # grad through phi
+                lower = float(hp_cfg.get("lower_bound", 0.0))
+                a = math.log(lower) if lower > 0 else float("-inf")
+                b = math.log(hp_cfg["max_mean"])
+                log_val, lp = _trunc_normal_sample(dist, a, b)
+                if score:
+                    log_prob = log_prob + lp
                 raw = log_val.exp().item()
                 raw = max(raw, float(hp_cfg.get("lower_bound", 0.0)))
                 if hp_cfg.get("round", False):
@@ -166,14 +219,16 @@ class LearnableHPPrior(nn.Module, Prior):
                 k = self.phi[f"{hp_name}_log_k"].exp()
                 dist = torch.distributions.Beta(b.clamp(min=1e-3), k.clamp(min=1e-3))
                 val = dist.sample()
-                log_prob = log_prob + dist.log_prob(val.clamp(1e-6, 1.0 - 1e-6))
+                if score:
+                    log_prob = log_prob + dist.log_prob(val.clamp(1e-6, 1.0 - 1e-6))
                 hp_dict[hp_name] = val.item() * float(hp_cfg.get("scale", 1.0))
 
             elif dist_name in ("meta_choice", "meta_choice_mixed"):
                 logits = self.phi[f"{hp_name}_logits"]
                 choice_values = hp_cfg["choice_values"]
                 idx = torch.distributions.Categorical(logits=logits).sample()
-                log_prob = log_prob + torch.log_softmax(logits, dim=0)[idx]
+                if score:
+                    log_prob = log_prob + torch.log_softmax(logits, dim=0)[idx]
                 hp_dict[hp_name] = choice_values[idx.item()]
 
         return hp_dict, log_prob.squeeze(), reparam_tensors
@@ -196,6 +251,8 @@ class LearnableHPPrior(nn.Module, Prior):
             SyntheticBatch with X (B, T, H), y (B, T), d (B,),
             seq_lens (B,), train_sizes (B,).
         """
+        from tabzz.priors.differentiable_scm import generate_reparam_dataset
+
         seed_globals_from(generator)
 
         cfg = self.prior_cfg
@@ -204,20 +261,20 @@ class LearnableHPPrior(nn.Module, Prior):
         train_size = max(2, int(seq_len * train_frac))
 
         # Phase 1: serial — HP sampling + log_prob (grad-carrying) + RNG draws
-        hp_dicts, log_probs_list, num_features_list, reparam_list = [], [], [], []
+        hp_dicts, log_probs_list, num_features_list, reparam_list, ptypes = [], [], [], [], []
         for _ in range(batch_size):
-            hp_dict, lp, rt = self._sample_hp_values()
+            ptype = sample_prior_type(allow_tree=True, reparam=self.reparam, mix_probas=(0.7, 0.3))
+            hp_dict, lp, rt = self._sample_hp_values(used=self._used_hps(ptype))
             hp_dicts.append(hp_dict)
             log_probs_list.append(lp)
             reparam_list.append(rt)
+            ptypes.append(ptype)
             num_features_list.append(int(np.random.randint(cfg.min_features, cfg.max_features + 1)))
 
         # Phase 2: dataset generation.
         if self.reparam:
             # Phase B: serial, grad-carrying via DifferentiableMLPSCM (no no_grad,
             # no joblib — the autograd graph must stay alive and in-process).
-            from tabzz.priors.differentiable_scm import generate_reparam_dataset
-
             results = [
                 generate_reparam_dataset(
                     hp_dict=h,
@@ -232,7 +289,7 @@ class LearnableHPPrior(nn.Module, Prior):
             ]
         else:
             # Phase A: no grad, parallelisable.
-            def _gen(hp_dict: dict, nf: int) -> tuple:
+            def _gen(hp_dict: dict, nf: int, ptype: str) -> tuple:
                 return generate_scm_dataset(
                     hp_dict=hp_dict,
                     seq_len=seq_len,
@@ -243,6 +300,7 @@ class LearnableHPPrior(nn.Module, Prior):
                     device="cpu",
                     task=cfg.task,
                     reparam=False,
+                    prior_type=ptype,
                 )
 
             n_jobs = self.cfg.n_jobs
@@ -253,11 +311,45 @@ class LearnableHPPrior(nn.Module, Prior):
                     kw["inner_max_num_threads"] = 1
                 with joblib.parallel_config(**kw):
                     results = joblib.Parallel()(
-                        joblib.delayed(_gen)(h, nf)
-                        for h, nf in zip(hp_dicts, num_features_list, strict=True)
+                        joblib.delayed(_gen)(h, nf, pt)
+                        for h, nf, pt in zip(hp_dicts, num_features_list, ptypes, strict=True)
                     )
             else:
-                results = [_gen(h, nf) for h, nf in zip(hp_dicts, num_features_list, strict=True)]
+                results = [
+                    _gen(h, nf, pt)
+                    for h, nf, pt in zip(hp_dicts, num_features_list, ptypes, strict=True)
+                ]
+
+        # F7: reject and resample datasets that are non-finite or (regression)
+        # have a near-constant train target, before sanitizing/averaging them
+        # away silently.
+        rejected = 0
+        results = list(results)
+        for i in range(batch_size):
+            attempts = 0
+            while attempts < cfg.max_resample and is_degenerate(
+                results[i][0], results[i][1], train_size, cfg.min_target_std, cfg.task
+            ):
+                rejected += 1
+                attempts += 1
+                ptype = sample_prior_type(allow_tree=True, reparam=self.reparam, mix_probas=(0.7, 0.3))
+                hp_dict, lp, rt = self._sample_hp_values(used=self._used_hps(ptype))
+                hp_dicts[i], log_probs_list[i], reparam_list[i], ptypes[i] = hp_dict, lp, rt, ptype
+                results[i] = (
+                    generate_reparam_dataset(
+                        hp_dict=hp_dict,
+                        reparam_tensors=rt,
+                        seq_len=seq_len,
+                        num_features=num_features_list[i],
+                        train_size=train_size,
+                        max_features=cfg.max_features,
+                        device=self.device,
+                    )
+                    if self.reparam
+                    else _gen(hp_dict, num_features_list[i], ptype)
+                )
+        self.last_rejection_rate = rejected / max(1, batch_size + rejected)
+        self.last_prior_types = ptypes
 
         X_list, y_list, d_list = zip(*results, strict=True)
 

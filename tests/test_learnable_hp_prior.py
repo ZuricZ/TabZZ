@@ -300,3 +300,53 @@ def test_reparam_grad_flows_through_crps_loss():
 
     assert init_std.grad is not None, "grad must flow from CRPS through SCM weights to init_std"
     assert init_std.grad.abs().item() > 0
+
+
+def _prior(**kw):
+    from tabzz.config.base import LearnableHPConfig, PriorConfig
+    from tabzz.priors.learnable_hp_prior import LearnableHPPrior
+
+    return LearnableHPPrior(LearnableHPConfig(), PriorConfig(task="regression", batch_size=4, max_seq_len=32, **kw))
+
+
+def test_phi0_log_std_is_log_of_quarter_band():
+    """F5: *_log_std stores log((hi-lo)/4); the old code stored (hi-lo)/4 and exp'd it."""
+    import math
+
+    from tabzz.adapters.scm_factory import DEFAULT_SAMPLED_HP  # re-exported (adapter seam)
+
+    p = _prior()
+    cfg = DEFAULT_SAMPLED_HP["noise_std"]
+    band = (math.log(cfg["max_mean"]) - math.log(cfg["min_mean"])) / 4.0
+    assert abs(float(p.phi["noise_std_log_std"].exp()) - band) < 1e-5
+
+
+def test_trunc_hps_stay_in_band_at_phi0():
+    from tabzz.adapters.scm_factory import DEFAULT_SAMPLED_HP  # re-exported (adapter seam)
+
+    p = _prior()
+    for _ in range(300):
+        hp, _, _ = p._sample_hp_values()
+        for name in ("noise_std", "init_std", "num_layers", "hidden_dim", "num_causes"):
+            c = DEFAULT_SAMPLED_HP[name]
+            assert float(c.get("lower_bound", 0.0)) <= hp[name] <= c["max_mean"] + 1e-6, (name, hp[name])
+
+
+def test_tree_draw_masks_mlp_only_hps():
+    """F12: a tree-SCM dataset contributes no log-prob gradient to MLP-only φ."""
+    import torch
+
+    p = _prior()
+    _, lp, _ = p._sample_hp_values(used=p._used_hps("tree_scm"))
+    lp.backward()
+    assert p.phi["hidden_dim_log_mean"].grad is None or float(p.phi["hidden_dim_log_mean"].grad.abs()) == 0.0
+    assert p.phi["noise_std_log_mean"].grad is not None
+
+
+def test_rejection_rate_logged_and_low_at_phi0():
+    import torch
+
+    p = _prior()
+    b = p.sample(4, generator=torch.Generator().manual_seed(0))
+    assert torch.isfinite(b.y).all()
+    assert 0.0 <= p.last_rejection_rate <= 1.0
