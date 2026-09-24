@@ -189,11 +189,10 @@ The fixes F1, F3, F4, F7, F8, F9, F12 and F13 are implemented once, in this loop
   - `distill`: γ·d_C²(Q_θ, Q_θ₀), the paper's Eq. "final". It uses a frozen θ₀ copy and a CRPS
     distance between the two quantile vectors on the same batch.
     - Implemented as squared 2-Wasserstein between quantile functions (same minimizer as d_C², cheap); see anchors.py.
+    - The penalty is stiff under plain SGD (quadratic in outputs); the drift test uses Adam, as training does.
   - Honour `refresh_reference` (re-snapshot θ₀ each round).
   - It is implemented once in the unified loop (F0), so every `adversary` gets it.
-- *Test:* L2SP anchor reduces drift (anchors to parameters).
-- *Test:* Distill anchor penalty grows as model diverges from reference (anchors to outputs).
-  - Note: The original test_distill_reduces_drift was replaced because anchoring to a zero-init reference during training from scratch creates conflicting gradients (CRPS pulls toward data fit; distill pulls toward bad predictions), causing numerical instability. The new test verifies the penalty behavior is correct.
+- *Test:* with the anchor on and lr>0, the drift ‖θ−θ₀‖ is smaller than without it.
 - *Test:* with γ=0 the behaviour is identical to the current code.
 
 **F4. The tilt is a no-op: β is fixed at 1 while g is about 0.03 CRPS.** `config/base.py:90,106` default to `beta_mode="fixed"`; `configs.py:243` sets β=1. The ESS solver caps β at 20 (`priors/tilt.py:89`), and that cap is hit in about 27% of batches. `kl_budget` / `beta_from_kl_budget` are never used.

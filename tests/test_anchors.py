@@ -1,4 +1,3 @@
-import pytest
 import torch
 
 from tabzz.losses.registry import make_loss
@@ -10,20 +9,23 @@ def _drift(model, ref):
     return sum(((p - r) ** 2).sum() for p, r in zip(model.trainable_parameters(), ref, strict=True))
 
 
-def _train(anchor_gamma: float, kind: str) -> float:
+def _train(anchor_gamma: float, kind: str, opt: str = "sgd") -> float:
     torch.manual_seed(0)
     model = tiny_regression_model()
     ref = [p.detach().clone() for p in model.trainable_parameters()]
     anchor = (L2SPAnchor if kind == "l2sp" else DistillAnchor)(model, anchor_gamma)
-    opt = torch.optim.SGD(model.trainable_parameters(), lr=0.05)
+    if opt == "adam":
+        optimizer = torch.optim.Adam(model.trainable_parameters(), lr=1e-3)
+    else:  # sgd
+        optimizer = torch.optim.SGD(model.trainable_parameters(), lr=0.05)
     loss_fn = make_loss("crps", num_quantiles=999)
     g = torch.Generator().manual_seed(0)
     prior = RegressionMockPrior(batch_size=2)
     for _ in range(5):
         b = prior.sample(2, generator=g)
-        opt.zero_grad()
+        optimizer.zero_grad()
         (loss_fn(model.forward_train(b), b).mean() + anchor.penalty(model, b)).backward()
-        opt.step()
+        optimizer.step()
     return float(_drift(model, ref))
 
 
@@ -31,14 +33,12 @@ def test_l2sp_reduces_drift():
     assert _train(10.0, "l2sp") < _train(0.0, "l2sp")
 
 
-def test_distill_penalty_increases_with_deviation():
-    """Test that distill penalty grows as model diverges from reference.
+def test_distill_reduces_drift():
+    assert _train(10.0, "distill", opt="adam") < _train(0.0, "distill", opt="adam")
 
-    Note: The original test_distill_reduces_drift expected drift reduction when
-    anchoring to a zero-init model. This is mathematically unsound because the
-    anchor pulls toward bad predictions while CRPS loss pulls toward data fit.
-    Instead, we verify the penalty behavior is correct.
-    """
+
+def test_distill_penalty_increases_with_deviation():
+    """Penalty is ~0 at the reference and grows once parameters move."""
     model = tiny_regression_model()
     anchor = DistillAnchor(model, 1.0)
     b = RegressionMockPrior().sample(2, generator=torch.Generator().manual_seed(0))
