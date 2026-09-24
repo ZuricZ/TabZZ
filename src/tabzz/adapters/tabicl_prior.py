@@ -5,9 +5,11 @@ import torch
 from tabicl.prior._dataset import PriorDataset
 
 from tabzz.adapters.scm_factory import generate_scm_dataset
+from tabzz.adapters.upstream_hp import sample_upstream_hp_dicts
 from tabzz.config.base import PriorConfig
 from tabzz.interfaces.dataset import SyntheticBatch
 from tabzz.interfaces.prior import Prior
+from tabzz.priors.degenerate import is_degenerate
 from tabzz.utils.seed import seed_globals_from
 
 
@@ -33,6 +35,8 @@ class TabICLPrior(Prior):
         self.device = device
         self.batch_size = cfg.batch_size
         self._dataset: PriorDataset | None = None
+        self.last_hps: list[dict] = []
+        self.last_rejection_rate: float = 0.0
         if cfg.task != "regression":
             self._dataset = PriorDataset(
                 prior_type=cfg.prior_type,
@@ -75,9 +79,13 @@ class TabICLPrior(Prior):
     def _sample_regression(self, batch_size: int, generator: torch.Generator) -> SyntheticBatch:
         """Generate a regression batch via per-dataset generate_scm_dataset.
 
-        TabICLPrior is non-learnable, so every dataset uses default HPs
-        (``hp_dict={}``). One shared (seq_len, train_size) is drawn per batch;
-        feature counts vary per dataset.
+        HPs are sampled as upstream (audit F6): one meta-draw per group of
+        ``cfg.batch_size_per_gp`` datasets, then per-dataset draws from the
+        returned sub-samplers, instead of every dataset using default HPs.
+        Degenerate datasets (near-constant train target, audit F7) are
+        rejected and resampled with a fresh HP draw, up to ``cfg.max_resample``
+        times. One shared (seq_len, train_size) is drawn per batch; feature
+        counts vary per dataset.
 
         Args:
             batch_size: Number of datasets to sample.
@@ -94,23 +102,27 @@ class TabICLPrior(Prior):
         train_frac = np.random.uniform(cfg.min_train_size, cfg.max_train_size)
         train_size = max(2, int(seq_len * train_frac))
 
+        hps = sample_upstream_hp_dicts(batch_size, cfg.batch_size_per_gp, device="cpu")
         X_list, y_list, d_list = [], [], []
-        for _ in range(batch_size):
+        rejected = 0
+        for i in range(batch_size):
             nf = int(np.random.randint(cfg.min_features, cfg.max_features + 1))
-            X, y, d = generate_scm_dataset(
-                hp_dict={},
-                seq_len=seq_len,
-                num_features=nf,
-                train_size=train_size,
-                max_features=cfg.max_features,
-                max_classes=cfg.max_classes,
-                device=self.device,
-                task="regression",
-                allow_tree=True,
-            )
-            X_list.append(X)
-            y_list.append(y)
+            for attempt in range(cfg.max_resample + 1):
+                X, y, d = generate_scm_dataset(
+                    hp_dict=hps[i], seq_len=seq_len, num_features=nf, train_size=train_size,
+                    max_features=cfg.max_features, max_classes=cfg.max_classes,
+                    device=self.device, task="regression", allow_tree=True,
+                )
+                if not is_degenerate(X, y, train_size, cfg.min_target_std, "regression"):
+                    break
+                if attempt < cfg.max_resample:
+                    rejected += 1
+                    hps[i] = sample_upstream_hp_dicts(1, 1)[0]
+            X_list.append(torch.nan_to_num(X))
+            y_list.append(torch.nan_to_num(y))
             d_list.append(d)
+        self.last_hps = hps
+        self.last_rejection_rate = rejected / max(1, batch_size + rejected)
 
         X = torch.stack(X_list).to(self.device)
         y = torch.stack(y_list).to(self.device)
