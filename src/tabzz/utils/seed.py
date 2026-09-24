@@ -41,3 +41,17 @@ def seed_globals_from(generator: torch.Generator) -> None:
     seed32 = seed & 0xFFFFFFFF
     np.random.seed(seed32)
     random.seed(seed32)
+
+
+def seed_all(seed: int) -> None:
+    """Seed python ``random``, numpy and torch global RNGs from one integer.
+
+    Used per dataset inside generation workers so a dataset depends only on its
+    own seed, not on thread scheduling (audit F14).
+
+    Args:
+        seed: Non-negative integer; masked to 32 bits for numpy/random.
+    """
+    torch.manual_seed(seed)
+    np.random.seed(seed & 0xFFFFFFFF)
+    random.seed(seed & 0xFFFFFFFF)

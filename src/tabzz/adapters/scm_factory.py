@@ -97,6 +97,32 @@ def _build_scm(
     raise ValueError(f"Unknown prior_type {prior_type!r}")
 
 
+def _force_serial_tree_fits(scm: nn.Module) -> nn.Module:
+    """Force every tree estimator inside ``scm`` to fit single-threaded (audit F14).
+
+    ``TreeLayer`` (vendored, see ``third_party/tabicl/src/tabicl/prior/_tree_scm.py``)
+    hardcodes ``n_jobs=-1`` for both ``MultiOutputRegressor`` and ``XGBRegressor``,
+    with no hp_dict-driven override and no ``third_party`` edits allowed. Multi-
+    threaded tree/histogram building has scheduling-dependent floating-point
+    reduction order, so identical seeds do not reproduce bit-identical datasets
+    across runs or processes. Setting ``n_jobs=1`` post-construction, via each
+    estimator's public sklearn ``set_params``, removes that source of
+    nondeterminism without touching vendored code. A no-op for MLPSCM, which has
+    no ``.model`` submodules.
+
+    Args:
+        scm: A freshly built MLPSCM or TreeSCM module.
+
+    Returns:
+        The same module, mutated in place.
+    """
+    for module in scm.modules():
+        model = getattr(module, "model", None)
+        if model is not None and hasattr(model, "set_params"):
+            model.set_params(n_jobs=1)
+    return scm
+
+
 def generate_scm_dataset(
     hp_dict: dict,
     seq_len: int,
@@ -162,7 +188,7 @@ def generate_scm_dataset(
         # loky backend spawns one process per output, which on Windows costs
         # seconds per tiny fit. Force the threading backend to keep it in-process.
         with torch.no_grad(), joblib.parallel_config(backend="threading"):
-            scm = _build_scm(ptype, hp_dict, seq_len, num_features, device)
+            scm = _force_serial_tree_fits(_build_scm(ptype, hp_dict, seq_len, num_features, device))
             X_raw, y_raw = scm()
         X_raw, y_raw = Reg2Cls(params)(X_raw, y_raw)
 

@@ -10,7 +10,7 @@ from tabzz.config.base import PriorConfig
 from tabzz.interfaces.dataset import SyntheticBatch
 from tabzz.interfaces.prior import Prior
 from tabzz.priors.degenerate import is_degenerate
-from tabzz.utils.seed import seed_globals_from
+from tabzz.utils.seed import seed_all, seed_globals_from
 
 
 class TabICLPrior(Prior):
@@ -103,11 +103,15 @@ class TabICLPrior(Prior):
         train_size = max(2, int(seq_len * train_frac))
 
         hps = sample_upstream_hp_dicts(batch_size, cfg.batch_size_per_gp, device="cpu")
+        # Per-dataset seeds (audit F14): each dataset (and each rejection-loop
+        # retry) depends only on its own seed, not on generation order.
+        ds_seeds = torch.randint(0, 2**31 - 1, (batch_size,), generator=generator).tolist()
         X_list, y_list, d_list = [], [], []
         rejected = 0
         for i in range(batch_size):
             nf = int(np.random.randint(cfg.min_features, cfg.max_features + 1))
             for attempt in range(cfg.max_resample + 1):
+                seed_all(ds_seeds[i] + 1000 * attempt)
                 X, y, d = generate_scm_dataset(
                     hp_dict=hps[i], seq_len=seq_len, num_features=nf, train_size=train_size,
                     max_features=cfg.max_features, max_classes=cfg.max_classes,

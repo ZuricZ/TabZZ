@@ -1,4 +1,5 @@
 import math
+import threading
 from dataclasses import dataclass
 
 import joblib
@@ -17,7 +18,7 @@ from tabzz.config.base import LearnableHPConfig, PriorConfig
 from tabzz.interfaces.dataset import SyntheticBatch
 from tabzz.interfaces.prior import Prior
 from tabzz.priors.degenerate import is_degenerate
-from tabzz.utils.seed import seed_globals_from
+from tabzz.utils.seed import seed_all, seed_globals_from
 
 # Continuous scale HPs that DifferentiableMLPSCM consumes pathwise in Phase B.
 # In reparam mode these are drawn with rsample and EXCLUDED from log_prob: using
@@ -292,6 +293,11 @@ class LearnableHPPrior(nn.Module, Prior):
             ptypes.append(ptype)
             num_features_list.append(int(np.random.randint(cfg.min_features, cfg.max_features + 1)))
 
+        # Per-dataset seeds (audit F14): each dataset's generation depends only
+        # on its own seed, not on thread scheduling, so batches are bit-identical
+        # across runs and across n_jobs/joblib_backend choices.
+        ds_seeds = torch.randint(0, 2**31 - 1, (batch_size,), generator=generator).tolist()
+
         # Phase 2: dataset generation.
         if self.reparam:
             # Phase B: serial, grad-carrying via DifferentiableMLPSCM (no no_grad,
@@ -310,35 +316,55 @@ class LearnableHPPrior(nn.Module, Prior):
             ]
         else:
             # Phase A: no grad, parallelisable.
-            def _gen(hp_dict: dict, nf: int, ptype: str) -> tuple:
-                return generate_scm_dataset(
-                    hp_dict=hp_dict,
-                    seq_len=seq_len,
-                    num_features=nf,
-                    train_size=train_size,
-                    max_features=cfg.max_features,
-                    max_classes=cfg.max_classes,
-                    device="cpu",
-                    task=cfg.task,
-                    reparam=False,
-                    prior_type=ptype,
-                )
-
             n_jobs = self.cfg.n_jobs
+            backend = self.cfg.joblib_backend if n_jobs != 1 else None
+            # seed_all() + generate_scm_dataset() mutate the process-global
+            # torch/numpy/random RNGs. Under "threading" the workers are real
+            # OS threads sharing that state, so two datasets' seed+draw
+            # sequences can interleave whenever a call releases the GIL,
+            # corrupting both (audit F14). Serialize the whole per-dataset
+            # section in that case. "loky" workers are separate processes with
+            # independent global RNGs, so no lock is needed there.
+            _gen_lock = threading.Lock() if backend == "threading" else None
+
+            def _gen(hp_dict: dict, nf: int, ptype: str, seed: int) -> tuple:
+                def _do() -> tuple:
+                    seed_all(seed)
+                    return generate_scm_dataset(
+                        hp_dict=hp_dict,
+                        seq_len=seq_len,
+                        num_features=nf,
+                        train_size=train_size,
+                        max_features=cfg.max_features,
+                        max_classes=cfg.max_classes,
+                        device="cpu",
+                        task=cfg.task,
+                        reparam=False,
+                        prior_type=ptype,
+                    )
+
+                if _gen_lock is not None:
+                    with _gen_lock:
+                        return _do()
+                return _do()
+
             if n_jobs != 1:
-                backend = self.cfg.joblib_backend
                 kw = {"n_jobs": n_jobs, "backend": backend}
                 if backend == "loky":
                     kw["inner_max_num_threads"] = 1
                 with joblib.parallel_config(**kw):
                     results = joblib.Parallel()(
-                        joblib.delayed(_gen)(h, nf, pt)
-                        for h, nf, pt in zip(hp_dicts, num_features_list, ptypes, strict=True)
+                        joblib.delayed(_gen)(h, nf, pt, s)
+                        for h, nf, pt, s in zip(
+                            hp_dicts, num_features_list, ptypes, ds_seeds, strict=True
+                        )
                     )
             else:
                 results = [
-                    _gen(h, nf, pt)
-                    for h, nf, pt in zip(hp_dicts, num_features_list, ptypes, strict=True)
+                    _gen(h, nf, pt, s)
+                    for h, nf, pt, s in zip(
+                        hp_dicts, num_features_list, ptypes, ds_seeds, strict=True
+                    )
                 ]
 
         # F7: reject and resample datasets that are non-finite or (regression)
@@ -367,7 +393,7 @@ class LearnableHPPrior(nn.Module, Prior):
                         device=self.device,
                     )
                     if self.reparam
-                    else _gen(hp_dict, num_features_list[i], ptype)
+                    else _gen(hp_dict, num_features_list[i], ptype, ds_seeds[i] + 1000 * attempts)
                 )
         self.last_rejection_rate = rejected / max(1, batch_size + rejected)
         self.last_prior_types = ptypes
