@@ -17,6 +17,8 @@ def is_degenerate(X: Tensor, y: Tensor, train_size: int, min_std: float, task: s
     Returns:
         Whether the dataset must be rejected.
     """
+    X = X.detach()
+    y = y.detach()
     if not (torch.isfinite(X).all() and torch.isfinite(y.float()).all()):
         return True
     if task == "regression" and train_size > 1:

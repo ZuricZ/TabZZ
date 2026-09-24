@@ -30,6 +30,9 @@ _MLP_ONLY_HPS = frozenset(
 )
 _CLASSIFICATION_ONLY_HPS = frozenset({"multiclass_type"})
 
+# SCM-type mixture used both for the initial draw and for rejection-loop resampling.
+_MIX_PROBAS: tuple[float, float] = (0.7, 0.3)
+
 
 def _trunc_normal_sample(dist: torch.distributions.Normal, a: float, b: float) -> tuple[Tensor, Tensor]:
     """Inverse-CDF sample from Normal truncated to [a, b] and its truncated log-prob.
@@ -37,13 +40,26 @@ def _trunc_normal_sample(dist: torch.distributions.Normal, a: float, b: float) -
     Args:
         dist: Normal in log-space (grad flows through loc/scale into log_prob).
         a: Lower bound (may be -inf).
-        b: Upper bound.
+        b: Upper bound (may be +inf).
 
     Returns:
         (value detached, log_prob with grad to the distribution parameters).
     """
-    lo = dist.cdf(torch.tensor(a))
-    hi = dist.cdf(torch.tensor(b))
+    dtype, device = dist.loc.dtype, dist.loc.device
+    # At an infinite bound, cdf() is exactly 0 or 1 regardless of loc/scale, but
+    # its *gradient* there is NaN (erf backward: exp(-inf) x d/dscale(inf) form).
+    # Treat the infinite side as a detached constant so no NaN gradient is
+    # created — this also matches the true (zero) derivative of the CDF at +-inf.
+    lo = (
+        dist.cdf(torch.tensor(a, dtype=dtype, device=device))
+        if a > float("-inf")
+        else torch.zeros((), dtype=dtype, device=device)
+    )
+    hi = (
+        dist.cdf(torch.tensor(b, dtype=dtype, device=device))
+        if b < float("inf")
+        else torch.ones((), dtype=dtype, device=device)
+    )
     mass = (hi - lo).clamp(min=1e-12)
     with torch.no_grad():
         u = lo + (hi - lo) * torch.rand(())
@@ -250,6 +266,11 @@ class LearnableHPPrior(nn.Module, Prior):
         Returns:
             SyntheticBatch with X (B, T, H), y (B, T), d (B,),
             seq_lens (B,), train_sizes (B,).
+
+        Note:
+            Rejection resampling (F7) makes the stored log-prob omit the
+            -grad log P_phi(accept) term, a bias that is small when
+            last_rejection_rate is small — which is why that rate is logged.
         """
         from tabzz.priors.differentiable_scm import generate_reparam_dataset
 
@@ -263,7 +284,7 @@ class LearnableHPPrior(nn.Module, Prior):
         # Phase 1: serial — HP sampling + log_prob (grad-carrying) + RNG draws
         hp_dicts, log_probs_list, num_features_list, reparam_list, ptypes = [], [], [], [], []
         for _ in range(batch_size):
-            ptype = sample_prior_type(allow_tree=True, reparam=self.reparam, mix_probas=(0.7, 0.3))
+            ptype = sample_prior_type(allow_tree=True, reparam=self.reparam, mix_probas=_MIX_PROBAS)
             hp_dict, lp, rt = self._sample_hp_values(used=self._used_hps(ptype))
             hp_dicts.append(hp_dict)
             log_probs_list.append(lp)
@@ -332,7 +353,7 @@ class LearnableHPPrior(nn.Module, Prior):
             ):
                 rejected += 1
                 attempts += 1
-                ptype = sample_prior_type(allow_tree=True, reparam=self.reparam, mix_probas=(0.7, 0.3))
+                ptype = sample_prior_type(allow_tree=True, reparam=self.reparam, mix_probas=_MIX_PROBAS)
                 hp_dict, lp, rt = self._sample_hp_values(used=self._used_hps(ptype))
                 hp_dicts[i], log_probs_list[i], reparam_list[i], ptypes[i] = hp_dict, lp, rt, ptype
                 results[i] = (

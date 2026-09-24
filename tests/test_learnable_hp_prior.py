@@ -341,6 +341,7 @@ def test_tree_draw_masks_mlp_only_hps():
     lp.backward()
     assert p.phi["hidden_dim_log_mean"].grad is None or float(p.phi["hidden_dim_log_mean"].grad.abs()) == 0.0
     assert p.phi["noise_std_log_mean"].grad is not None
+    assert all(torch.isfinite(v.grad).all() for v in p.phi.values() if v.grad is not None)
 
 
 def test_rejection_rate_logged_and_low_at_phi0():
@@ -350,3 +351,98 @@ def test_rejection_rate_logged_and_low_at_phi0():
     b = p.sample(4, generator=torch.Generator().manual_seed(0))
     assert torch.isfinite(b.y).all()
     assert 0.0 <= p.last_rejection_rate <= 1.0
+
+
+def test_trunc_normal_sample_neg_inf_bound_finite_grad():
+    """CRITICAL fix: dist.cdf(-inf) has a NaN gradient wrt scale, not just value 0."""
+    import torch
+
+    from tabzz.priors.learnable_hp_prior import _trunc_normal_sample
+
+    loc = torch.tensor(0.0, requires_grad=True)
+    log_std = torch.tensor(0.0, requires_grad=True)
+    dist = torch.distributions.Normal(loc, log_std.exp())
+    _, lp = _trunc_normal_sample(dist, float("-inf"), 1.0)
+    lp.backward()
+    assert loc.grad is not None and torch.isfinite(loc.grad).all()
+    assert log_std.grad is not None and torch.isfinite(log_std.grad).all()
+
+
+def test_phi_finite_after_reinforce_step():
+    """A REINFORCE step (including the -inf-truncated init_std/noise_std HPs) must
+    not corrupt phi with NaN/inf, and a subsequent sample() must still work."""
+    import torch
+
+    p = _prior()
+    g = torch.Generator().manual_seed(0)
+    b = p.sample(4, generator=g)
+    log_probs = p.log_prob(b)
+    pseudo_loss = (-(log_probs * torch.randn(4))).mean()
+
+    opt = torch.optim.Adam(p.parameters(), lr=1e-2)
+    opt.zero_grad()
+    pseudo_loss.backward()
+    opt.step()
+
+    for v in p.phi.values():
+        assert torch.isfinite(v).all(), "phi corrupted by REINFORCE step"
+
+    g2 = torch.Generator().manual_seed(1)
+    b2 = p.sample(4, generator=g2)
+    assert torch.isfinite(b2.y).all()
+
+
+def test_rejection_loop_resamples_degenerate_datasets(monkeypatch):
+    """IMPORTANT: the rejection loop must resample degenerate draws and keep
+    per-batch bookkeeping (rejection rate, log_probs, prior_types) consistent."""
+    import torch
+
+    import tabzz.priors.learnable_hp_prior as mod
+
+    p = _prior()
+    calls = {"n": 0}
+
+    def _fake_gen(*args, **kwargs):
+        calls["n"] += 1
+        seq_len = kwargs.get("seq_len", 32)
+        max_features = kwargs.get("max_features", 10)
+        y = torch.zeros(seq_len) if calls["n"] <= 2 else torch.randn(seq_len)
+        X = torch.randn(seq_len, max_features)
+        d = torch.tensor(max_features)
+        return X, y, d
+
+    monkeypatch.setattr(mod, "generate_scm_dataset", _fake_gen)
+    g = torch.Generator().manual_seed(0)
+    b = p.sample(4, generator=g)
+
+    assert p.last_rejection_rate > 0.0
+    assert len(p.log_prob(b)) == 4
+    assert len(p.last_prior_types) == 4
+
+
+def test_rejection_loop_stops_at_max_resample_when_always_degenerate(monkeypatch):
+    """When every draw is degenerate, resampling must stop after max_resample
+    attempts per dataset (not loop forever) and sample() must still return."""
+    import torch
+
+    import tabzz.priors.learnable_hp_prior as mod
+
+    p = _prior(max_resample=3)
+    calls = {"n": 0}
+
+    def _always_degenerate_gen(*args, **kwargs):
+        calls["n"] += 1
+        seq_len = kwargs.get("seq_len", 32)
+        max_features = kwargs.get("max_features", 10)
+        y = torch.zeros(seq_len)
+        X = torch.randn(seq_len, max_features)
+        d = torch.tensor(max_features)
+        return X, y, d
+
+    monkeypatch.setattr(mod, "generate_scm_dataset", _always_degenerate_gen)
+    g = torch.Generator().manual_seed(0)
+    b = p.sample(4, generator=g)
+
+    # 1 initial draw + max_resample retries, per dataset.
+    assert calls["n"] == 4 * (1 + 3)
+    assert torch.isfinite(b.y).all()
