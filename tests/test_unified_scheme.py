@@ -5,8 +5,8 @@ from tabzz.config.base import LearnableHPConfig, SchemeConfig
 from tabzz.losses.registry import make_loss
 from tabzz.priors.baselines import OracleBaseline, ProgressBaseline
 from tabzz.priors.rewards import RegretReward
-from tabzz.training.scheme.adversaries import NoAdversary, ReinforceHPAdversary, ReweightAdversary
-from tabzz.training.scheme.unified import TrainingScheme
+from tabzz.training.scheme.adversaries import Adversary, NoAdversary, ReinforceHPAdversary, ReweightAdversary
+from tabzz.training.scheme.unified import TrainingScheme, validate_combination
 from tests.helpers import RegressionMockPrior, tiny_regression_model
 
 
@@ -106,6 +106,7 @@ def test_reshape_hp_phi_moves_only_on_refresh():
         snaps.append(prior.phi["a_logits"].detach().clone())
     assert torch.equal(snaps[0], snaps[1]) and torch.equal(snaps[1], snaps[2])
     assert torch.equal(snaps[3], snaps[4]) and torch.equal(snaps[4], snaps[5])
+    assert not torch.equal(snaps[2], snaps[3])
 
 
 def test_theta_frozen_during_refresh_adversary_step():
@@ -130,3 +131,24 @@ def test_cross_fit_requires_two_query_rows():
     s = _scheme(prior=RegressionMockPrior(batch_size=4, seq_len=32, train_frac=0.97))
     with pytest.raises(ValueError, match="query rows"):
         s.step(torch.Generator().manual_seed(0))
+
+
+def test_validate_combination_rejects_pathwise_without_differentiable_reward():
+    class PathwiseStub(Adversary):
+        mode = "pathwise"
+
+    loss_fn = make_loss("crps", num_quantiles=999)
+    adversary = PathwiseStub(RegressionMockPrior(batch_size=4))
+    reward = RegretReward(loss_fn, OracleBaseline(loss_fn))
+    with pytest.raises(ValueError, match="pathwise"):
+        validate_combination(adversary, reward, SchemeConfig(init="scratch"))
+
+
+def test_validate_combination_rejects_reinforce_without_log_prob():
+    prior = RegressionMockPrior(batch_size=4)
+    opt_phi = torch.optim.Adam([torch.nn.Parameter(torch.zeros(1))], lr=0.05)
+    adversary = ReinforceHPAdversary(prior, opt_phi, LearnableHPConfig())
+    loss_fn = make_loss("crps", num_quantiles=999)
+    reward = RegretReward(loss_fn, OracleBaseline(loss_fn))
+    with pytest.raises(ValueError, match="log_prob"):
+        validate_combination(adversary, reward, SchemeConfig(init="scratch"))

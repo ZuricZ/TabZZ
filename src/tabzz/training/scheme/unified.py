@@ -174,7 +174,7 @@ class TrainingScheme:
 
         return {
             "loss": float(loss.item()),
-            "mean_excess": float(wb.excess.mean().item()),
+            "mean_excess": float(wb.excess[wb.valid].mean().item()) if wb.valid.any() else 0.0,
             "beta": wb.beta,
             "beta_saturated": wb.beta_saturated,
             "ess_frac": ess_fraction(wb.weights),
