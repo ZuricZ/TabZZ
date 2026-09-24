@@ -65,6 +65,61 @@ Severity levels:
 
 Every fix gets a failing test first (TDD, `tests/test_<module>.py`).
 
+### F0. Unify the two training paths (decided 2026-09-24)
+
+**The problem.** Master has two paths, selected by `update=` in `experiments/paper1/configs.py`:
+
+| | `update="round"` (fine-tuning) | `update="saddle"` (pretraining + reshaping) |
+|---|---|---|
+| Scheme | `RoundBasedScheme` | `AlternatingScheme` |
+| Starting weights | released v2 | random |
+| What the adversary does | reweights datasets inside a batch; φ frozen | reweights **and** moves the prior's HPs φ (REINFORCE) |
+| Paper section | post-training collapse (three freezes) | the general game |
+
+- **Starting weights are tied to the scheme.** `configs.py:233` sets `pretrained = update == "round"`.
+  So "released weights + moving prior" and "random weights + reweighting only" cannot be expressed.
+- **One config is dead.** `prior="learnable", update="round"` (`configs.py:402`) has a learnable φ
+  that the round scheme never updates.
+- **After F1 the loops are nearly identical.** Round becomes "saddle with φ frozen and the reward
+  refreshed every k steps".
+- **The Phase-3 headline fits neither.** It needs released weights with a moving family mixture.
+
+**Fix: one `TrainingScheme` with three independent settings.**
+
+| Setting | Values |
+|---|---|
+| `init` | `scratch` \| `released` |
+| `data` | `synthetic` \| `real` |
+| `adversary` | `none` (uniform) \| `reweight` (tilt inside the batch, φ frozen: today's round) \| `reshape_hp` (REINFORCE on continuous HPs: today's saddle) \| `reshape_family` (exponential weights over generator families; interface in Phase 1, families in Phase 3) |
+
+One loop, each step:
+1. Draw a fresh batch from the (tilted) prior.
+2. If a reward refresh is due (`reward_refresh_every`), recompute the cross-fitted regret with a
+   frozen θ snapshot and the reference, then solve β by ESS.
+3. θ step: weighted loss or weighted resampling, plus the anchor.
+4. The adversary step dispatched by `adversary`.
+5. Logging.
+
+The fixes F1, F3, F4, F7, F8, F9, F12 and F13 are implemented once, in this loop. Constraints:
+
+- `adversary` is a Strategy with an `Adversary` interface (`update(g, batch_meta) -> None`,
+  `tilt_weights(g) -> Tensor`), which follows the repo's Strategy-seam pattern.
+- `TiltedPrior` stays the D1 Decorator. The CLAUDE.md invariant on
+  `TiltedPrior.sample`/`module.training` is kept.
+- The old `update="round"` and `update="saddle"` configs become **named presets** that map onto the
+  new settings. Their tests keep passing, and previously run experiments stay reproducible (with the
+  bugs fixed, so their numbers will change).
+- `RoundBasedScheme` and `AlternatingScheme` are deleted once the presets pass. There is no
+  long-lived duplicate code.
+- Remove the dead `learnable + round` config.
+- Update the CLAUDE.md architecture table (Facade: `training/scheme.py`) to match.
+
+*Tests:*
+- **Preset equivalence:** each preset, at seed s with the bugs fixed, builds the same settings as the old flag.
+- **Independent settings:** `init=released` with `adversary=reshape_hp` builds and takes a step.
+- **Uniform is uniform:** `adversary=none` gives weights that are exactly uniform.
+- **Frozen φ:** under `reweight`, φ does not change after N steps.
+
 ### A: invalidates results
 
 **F1. Round scheme reuses one batch for 100 steps.** `training/scheme/round_based.py:135-151`; `configs.py:149` (rounds=10, steps_per_round=100, B=16 → 160 datasets in total).
@@ -94,7 +149,7 @@ Every fix gets a failing test first (TDD, `tests/test_<module>.py`).
   - `distill`: γ·d_C²(Q_θ, Q_θ₀), the paper's Eq. "final". It uses a frozen θ₀ copy and a CRPS
     distance between the two quantile vectors on the same batch.
   - Honour `refresh_reference` (re-snapshot θ₀ each round).
-  - Wire the same anchor into the alternating scheme.
+  - It is implemented once in the unified loop (F0), so every `adversary` gets it.
 - *Test:* with the anchor on and lr>0, the drift ‖θ−θ₀‖ is smaller than without it.
 - *Test:* with γ=0 the behaviour is identical to the current code.
 
@@ -254,14 +309,14 @@ fixes touch both (F1/F2/F3 the post-training path; F5/F6/F10–F12 the φ path).
 the same fixed code so that the arms are comparable. Which approach works is decided by the §6.3
 experiments, not by branch.
 
-- Create `fix/d1-audit` from `feat/reshaping-fidelity` and apply F1–F19 as separate commits.
+- Create `fix/d1-audit` from `feat/reshaping-fidelity` and do F0 (unified scheme) first, then F1–F19 as separate commits on top of it.
 - The uncommitted `paper/` changes on the current branch are the user's; commit or stash them first.
 - Stale branches `feat/post-training`, `feat/pretrain-shaping` and `rmse-regret` are 0 ahead of
   master and can be deleted.
 
 ### Phase 1 exit criteria
 
-1. Every one of F1–F19 has a test that failed first and now passes. The fast and slow suites are green.
+1. Every one of F0–F19 has a test that failed first and now passes. The fast and slow suites are green.
 2. **Smoke, local tiny config:** a tilt run logs ESS ≈ 0.5, g has non-zero spread, and the degenerate
    rejection rate stays below 5% at φ₀.
 3. **Gate G1 (lr=0), on a T4:** post-training the released v2 at lr=0 and evaluating through the
@@ -421,7 +476,8 @@ Theory is in `docs/theory/2026-06-20-decoupled-regret-theory.tex` and `-pfn-regr
     KL-regularized, Exp3-like bandit with a regret reward.
   - Datasets are sampled from the mixture: resampling, not loss weighting.
   - π⁰ is uniform or Mitra-style.
-- **Training.** Continued pretraining of the **released TabICL v2** (feasible on a T4/H100), using
+- **Training.** `init=released`, `adversary=reshape_family` in the unified scheme (F0).
+  Continued pretraining of the **released TabICL v2** (feasible on a T4/H100), using
   the Real-TabPFN-style recipe that passed G2.
 - **Arms, at matched compute and data budget:**
   1. released v2, no training;
