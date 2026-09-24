@@ -20,8 +20,7 @@ from tabzz.config.base import (
     LearnableHPConfig,
     ModelConfig,
     PriorConfig,
-    RoundConfig,
-    TiltConfig,
+    SchemeConfig,
     TrainingConfig,
 )
 
@@ -44,8 +43,7 @@ class ExperimentConfig:
         model_cfg: Model architecture hyperparameters.
         prior_cfg: Prior (dataset generator) hyperparameters.
         training_cfg: Training loop hyperparameters.
-        tilt_cfg: Adversarial tilt hyperparameters (None if not used).
-        round_cfg: Round-based scheme hyperparameters (None if not used).
+        scheme_cfg: Unified scheme settings (init/data/adversary + loop knobs).
         learnable_hp_cfg: Learnable HP prior hyperparameters (None if
             prior == "tabicl").
     """
@@ -60,8 +58,7 @@ class ExperimentConfig:
     model_cfg: ModelConfig
     prior_cfg: PriorConfig
     training_cfg: TrainingConfig
-    tilt_cfg: TiltConfig | None
-    round_cfg: RoundConfig | None
+    scheme_cfg: SchemeConfig
     learnable_hp_cfg: LearnableHPConfig | None = None
 
 
@@ -137,47 +134,6 @@ def _tiny_training(seed: int = 0) -> TrainingConfig:
     return TrainingConfig(seed=seed, max_steps=20, batch_size=2, device="cpu")
 
 
-def _round_cfg(anchor: float = 0.0) -> RoundConfig:
-    """Return a RoundConfig with the given distillation anchor weight.
-
-    Args:
-        anchor: Distillation weight γ (0.0 = disabled).
-
-    Returns:
-        RoundConfig with standard post-training hyperparameters.
-    """
-    return RoundConfig(rounds=10, steps_per_round=100, gamma=anchor)
-
-
-def _tiny_round_cfg(anchor: float = 0.0) -> RoundConfig:
-    """Return a minimal RoundConfig for smoke tests.
-
-    Args:
-        anchor: Distillation weight γ (0.0 = disabled).
-
-    Returns:
-        RoundConfig with rounds=2 and steps_per_round=10.
-    """
-    return RoundConfig(rounds=2, steps_per_round=10, gamma=anchor)
-
-
-def _tilt_cfg(reward: str) -> TiltConfig:
-    """Return a TiltConfig for the given reward signal.
-
-    Args:
-        reward: One of "progress", "regret", or "oracle".
-
-    Returns:
-        TiltConfig with the matching baseline string.
-    """
-    baseline_map = {
-        "progress": "progress",
-        "regret": "regret",
-        "oracle": "oracle",
-    }
-    return TiltConfig(baseline=baseline_map[reward])
-
-
 # ---------------------------------------------------------------------------
 # Named configs
 # ---------------------------------------------------------------------------
@@ -194,85 +150,92 @@ def _make_headline(
     seeds: list[int] | None = None,
     tiny: bool = False,
     phi_lr: float = 1e-3,
+    lora_rank: int | None = None,
+    trainable: str = "auto",
+    lr: float | None = None,
+    adversary: str | None = None,
+    anchor_kind: str | None = None,
+    max_steps: int | None = None,
 ) -> ExperimentConfig:
-    """Build one experiment config with sensible defaults.
+    """Build one experiment config. ``update`` is a preset label (spec F0).
+
+    Preset mapping: "round" -> released init (full size), adversary reweight
+    (none for *_uniform / uniform_control), 1000 steps, 8 batches per refresh;
+    "saddle" -> scratch init, adversary reshape_hp for the learnable prior
+    (reweight otherwise), training_cfg.max_steps, refresh every batch. Tiny
+    variants always start from scratch (the released model is full-size).
 
     Args:
         name: Config identifier.
-        prior: "tabicl" or "learnable".
-        reward: "progress", "regret", or "oracle".
-        loss: "nll" or "crps".
-        update: "saddle" or "round".
-        anchor: Distillation weight γ.
-        seeds: List of random seeds; defaults to [0] for tiny, [0, 1, 2] for full.
-        tiny: If True, use tiny model/prior/training/round configs.
-        phi_lr: Learning rate for the learnable prior's φ-player (only used
-            when prior == "learnable").
+        prior: "tabicl", "learnable" or "real".
+        reward: Baseline name for make_baseline.
+        loss: Loss name for make_loss.
+        update: Preset label, "round" or "saddle".
+        anchor: Anchor weight γ (distillation by default when > 0).
+        seeds: Seeds; defaults to [0] (tiny) or [0, 1, 2].
+        tiny: Tiny model/prior/training.
+        phi_lr: φ learning rate (learnable prior).
+        lora_rank: Override LoRA rank.
+        trainable: ModelConfig.trainable ("auto", "lora", "full", "head").
+        lr: Override θ learning rate.
+        adversary: Override the preset adversary.
+        anchor_kind: Override the anchor kind ("l2sp" or "distill").
+        max_steps: Override the step budget.
 
     Returns:
-        ExperimentConfig for the specified grid cell.
+        ExperimentConfig.
     """
     if seeds is None:
         seeds = [0] if tiny else [0, 1, 2]
-
-    # LoRA rank: round-based uses LoRA; saddle does not.
-    # Rank sweep configs override default r=16/4.
     base_name = name.removesuffix("_tiny")
-    if "lora_r4" in base_name:
-        lora_rank = 4
-    elif "lora_r64" in base_name:
-        lora_rank = 64
-    elif update == "round":
-        lora_rank = 4 if tiny else 16
-    else:
-        lora_rank = 0
+    if lora_rank is None:
+        if "lora_r4" in base_name:
+            lora_rank = 4
+        elif "lora_r64" in base_name:
+            lora_rank = 64
+        elif update == "round":
+            lora_rank = 4 if tiny else 16
+        else:
+            lora_rank = 0
 
-    # Round-based post-training starts from the released pretrained model (the whole
-    # point of "post-training"); tiny smoke variants stay random (released model is
-    # full-size). Saddle/pretraining configs keep the from-scratch model.
-    pretrained = update == "round"
-    model_cfg = _tiny_model(lora_rank) if tiny else _full_model(lora_rank, pretrained=pretrained)
+    init = "released" if (update == "round" and not tiny) else "scratch"
+    model_cfg = _tiny_model(lora_rank) if tiny else _full_model(lora_rank, pretrained=init == "released")
+    model_cfg.trainable = trainable
     prior_cfg = _tiny_prior() if tiny else _full_prior()
     training_cfg = _tiny_training(seeds[0]) if tiny else _full_training(seeds[0])
 
-    tilt_cfg: TiltConfig | None = _tilt_cfg(reward) if update == "saddle" else None
-
-    # uniform_control: beta=0 gives uniform SNIS weights (no tilt).
-    # stage0_smoke: very few rounds for OOM/timing pre-flight.
-    if update == "round":
-        beta = 0.0 if ("uniform_control" in base_name or base_name.endswith("_uniform")) else 1.0
-        if "stage0_smoke" in base_name:
-            rc = RoundConfig(
-                rounds=2 if tiny else 3, steps_per_round=5 if tiny else 20, beta=beta, gamma=anchor
-            )
-        elif tiny:
-            rc = _tiny_round_cfg(anchor)
-            rc.beta = beta
+    uniform = "uniform_control" in base_name or base_name.endswith("_uniform")
+    if adversary is None:
+        if uniform:
+            adversary = "none"
+        elif update == "saddle" and prior == "learnable":
+            adversary = "reshape_hp"
         else:
-            rc = _round_cfg(anchor)
-            rc.beta = beta
-        round_cfg: RoundConfig | None = rc
+            adversary = "reweight"
+
+    if update == "round":
+        steps = (10 if tiny else 60) if "stage0_smoke" in base_name else (20 if tiny else 1000)
+        refresh = 4 if tiny else 8
     else:
-        round_cfg = None
+        steps = training_cfg.max_steps
+        refresh = 1
+    training_cfg.max_steps = max_steps if max_steps is not None else steps
+    if lr is not None:
+        training_cfg.lr = lr
 
-    learnable_hp_cfg: LearnableHPConfig | None = (
-        LearnableHPConfig(phi_lr=phi_lr) if prior == "learnable" else None
+    scheme_cfg = SchemeConfig(
+        init=init,
+        data="real" if prior == "real" else "synthetic",
+        adversary=adversary,
+        reward_refresh_every=refresh,
+        anchor=anchor_kind or ("distill" if anchor > 0 else "none"),
+        gamma=anchor,
     )
-
+    learnable_hp_cfg = LearnableHPConfig(phi_lr=phi_lr) if prior == "learnable" else None
     return ExperimentConfig(
-        name=name,
-        prior=prior,
-        reward=reward,
-        loss=loss,
-        update=update,
-        anchor=anchor,
-        seeds=seeds,
-        model_cfg=model_cfg,
-        prior_cfg=prior_cfg,
-        training_cfg=training_cfg,
-        tilt_cfg=tilt_cfg,
-        round_cfg=round_cfg,
-        learnable_hp_cfg=learnable_hp_cfg,
+        name=name, prior=prior, reward=reward, loss=loss, update=update, anchor=anchor,
+        seeds=seeds, model_cfg=model_cfg, prior_cfg=prior_cfg, training_cfg=training_cfg,
+        scheme_cfg=scheme_cfg, learnable_hp_cfg=learnable_hp_cfg,
     )
 
 
@@ -396,15 +359,6 @@ _FULL_SPECS: list[dict] = [
         anchor=0.1,
         seeds=[0, 1, 2],
     ),
-    # Prior ablation: learnable HP prior
-    dict(
-        name="learnable_crps",
-        prior="learnable",
-        reward="regret",
-        loss="crps",
-        update="round",
-        anchor=0.0,
-    ),
     # Legacy saddle baseline (classification-era config; kept for ref)
     dict(
         name="saddle_nll",
@@ -433,6 +387,17 @@ _FULL_SPECS: list[dict] = [
          update="saddle", anchor=0.0, seeds=[0, 1, 2], phi_lr=1e-3),
     dict(name="reshaping_off", prior="learnable", reward="regret", loss="crps",
          update="saddle", anchor=0.0, seeds=[0, 1, 2], phi_lr=0.0),
+    # -----------------------------------------------------------------
+    # Phase-1 exit gates (spec §3 "Phase 1 exit criteria")
+    # G1: lr=0 through the checkpoint path must reproduce released 0.2562.
+    # G2: uniform real-data continued training must not hurt the released model.
+    # -----------------------------------------------------------------
+    dict(name="g1_released_lr0", prior="real", reward="oracle", loss="crps", update="round",
+         anchor=0.0, seeds=[0], lora_rank=0, trainable="full", lr=0.0, adversary="none",
+         max_steps=20),
+    dict(name="g2_uniform_full", prior="real", reward="oracle", loss="crps", update="round",
+         anchor=0.003, seeds=[0, 1, 2], lora_rank=0, trainable="full", lr=1e-6,
+         adversary="none", anchor_kind="l2sp", max_steps=2000),
 ]
 
 # Build the CONFIGS dict: full + tiny variants

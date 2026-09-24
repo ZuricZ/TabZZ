@@ -64,18 +64,18 @@ def test_tiny_variants_have_small_training():
     assert cfg.training_cfg.batch_size <= 2
 
 
-def test_round_update_has_round_cfg():
-    """All configs with update='round' must have a non-None round_cfg."""
+def test_round_update_has_scheme_cfg():
+    """All configs with update='round' must carry a SchemeConfig."""
     for name, cfg in CONFIGS.items():
         if cfg.update == "round":
-            assert cfg.round_cfg is not None, f"{name}: update='round' but round_cfg is None"
+            assert cfg.scheme_cfg is not None, f"{name}: update='round' but scheme_cfg is None"
 
 
-def test_saddle_update_has_tilt_cfg():
-    """All configs with update='saddle' must have a non-None tilt_cfg."""
+def test_saddle_update_has_scheme_cfg():
+    """All configs with update='saddle' must carry a SchemeConfig."""
     for name, cfg in CONFIGS.items():
         if cfg.update == "saddle":
-            assert cfg.tilt_cfg is not None, f"{name}: update='saddle' but tilt_cfg is None"
+            assert cfg.scheme_cfg is not None, f"{name}: update='saddle' but scheme_cfg is None"
 
 
 def test_learnable_prior_has_learnable_hp_cfg():
@@ -99,15 +99,13 @@ def test_tabicl_prior_has_no_learnable_hp_cfg():
 def test_anchor_configs_have_correct_gamma():
     cfg = CONFIGS["headline_anchor"]
     assert cfg.anchor == 0.1
-    assert cfg.round_cfg is not None
-    assert cfg.round_cfg.gamma == 0.1
+    assert cfg.scheme_cfg.gamma == 0.1
 
 
 def test_tiny_anchor_cfg_has_correct_gamma():
     cfg = CONFIGS["headline_anchor_tiny"]
     assert cfg.anchor == 0.1
-    assert cfg.round_cfg is not None
-    assert cfg.round_cfg.gamma == 0.1
+    assert cfg.scheme_cfg.gamma == 0.1
 
 
 def test_config_names_match_keys():

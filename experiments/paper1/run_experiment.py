@@ -54,111 +54,47 @@ def _make_prior(cfg, device: str):
     return TabICLPrior(prior_cfg, device=device)
 
 
-def _run_saddle(cfg, model, prior, loss_fn, baseline, device: str, seed: int) -> None:
-    """Run AlternatingScheme (D1 adversarial prior refinement).
+def _run(cfg, model, prior, loss_fn, baseline, seed: int):
+    """Run the unified TrainingScheme for training_cfg.max_steps steps.
 
     Args:
         cfg: ExperimentConfig.
         model: TabICLModel.
         prior: Base prior.
         loss_fn: Loss function.
-        baseline: Baseline for regret computation.
-        device: Torch device string.
-        seed: Random seed.
+        baseline: Reference floor.
+        seed: Seed for the data-stream generator.
+
+    Returns:
+        (optimizer, last loss).
     """
-    from tabzz.priors.tilted_prior import TiltedPrior
-    from tabzz.training.scheme import AlternatingScheme
-    from tabzz.utils.seed import set_seed
+    from tabzz.training.scheme import build_scheme
 
-    set_seed(seed)
-    tc = cfg.tilt_cfg
-    tilted = TiltedPrior(prior, model, baseline, loss_fn, beta=tc.beta)
-
-    optimizer = torch.optim.AdamW(model.trainable_parameters(), lr=cfg.training_cfg.lr)
-    phi_optimizer = None
-    if cfg.prior == "learnable" and cfg.learnable_hp_cfg is not None:
-        phi_optimizer = torch.optim.AdamW(prior.parameters(), lr=cfg.learnable_hp_cfg.phi_lr)
-
-    scheme = AlternatingScheme(
+    scheme = build_scheme(
+        cfg.scheme_cfg,
         model=model,
-        tilted_prior=tilted,
+        prior=prior,
         loss_fn=loss_fn,
-        optimizer=optimizer,
-        tilt_cfg=tc,
+        baseline=baseline,
+        lr=cfg.training_cfg.lr,
         grad_clip=cfg.training_cfg.gradient_clipping,
-        phi_optimizer=phi_optimizer,
-        guard_cfg=cfg.learnable_hp_cfg,
+        learnable_hp_cfg=cfg.learnable_hp_cfg,
     )
-
     g = torch.Generator()
     g.manual_seed(seed)
     metrics = {"loss": float("nan")}
-    for step in range(cfg.training_cfg.max_steps):
-        metrics = scheme.step(generator=g)
-        last_step = step == cfg.training_cfg.max_steps - 1
-        if step % cfg.training_cfg.eval_every == 0 or last_step:
+    n = cfg.training_cfg.max_steps
+    for step in range(n):
+        metrics = scheme.step(g)
+        if step % cfg.training_cfg.eval_every == 0 or step == n - 1:
+            extra = "".join(f"  {k}={v:.4f}" for k, v in metrics.items() if k.startswith(("kl_phi", "pi_", "family_beta")))
             print(
-                f"  step={step:5d}  loss={metrics['loss']:.4f}"
-                f"  excess={metrics['mean_excess']:.4f}"
-                f"  beta={metrics['beta']:.3f}"
-                f"  ess={metrics['ess_frac']:.3f}"
-                f"  kl_phi={metrics['kl_phi']:.4f}"
+                f"  step={step:5d}  loss={metrics['loss']:.4f}  excess={metrics['mean_excess']:.4f}"
+                f"  beta={metrics['beta']:.3f}{'(SAT)' if metrics['beta_saturated'] else ''}"
+                f"  ess={metrics['ess_frac']:.3f}  valid={metrics['valid_frac']:.2f}"
+                f"  anchor={metrics['anchor']:.4g}{extra}"
             )
-    return optimizer, metrics["loss"]
-
-
-def _run_round(cfg, model, prior, loss_fn, baseline, device: str, seed: int) -> None:
-    """Run RoundBasedScheme (D2 post-training with frozen regret).
-
-    Args:
-        cfg: ExperimentConfig.
-        model: TabICLModel.
-        prior: Base prior.
-        loss_fn: Loss function.
-        baseline: Baseline for regret computation.
-        device: Torch device string.
-        seed: Random seed.
-    """
-    from tabzz.priors.tilted_prior import TiltedPrior
-    from tabzz.training.scheme import RoundBasedScheme
-    from tabzz.utils.seed import set_seed
-
-    set_seed(seed)
-    rc = cfg.round_cfg
-    tilted = TiltedPrior(prior, model, baseline, loss_fn, beta=rc.beta)
-
-    # RMSE-regret reference → score the model side of the regret with RMSE too
-    # (training still backprops CRPS inside the scheme).
-    regret_metric = None
-    if getattr(baseline, "metric", "crps") == "rmse":
-        from tabzz.losses.rmse import RMSEMetric
-
-        regret_metric = RMSEMetric(num_quantiles=cfg.model_cfg.num_quantiles)
-
-    optimizer = torch.optim.AdamW(model.trainable_parameters(), lr=cfg.training_cfg.lr)
-    scheme = RoundBasedScheme(
-        model=model,
-        tilted_prior=tilted,
-        loss_fn=loss_fn,
-        reference_loss_fn=baseline,
-        optimizer=optimizer,
-        round_cfg=rc,
-        grad_clip=cfg.training_cfg.gradient_clipping,
-        regret_metric=regret_metric,
-    )
-
-    g = torch.Generator()
-    g.manual_seed(seed)
-    metrics = {"loss": float("nan")}
-    for rnd in range(rc.rounds):
-        metrics = scheme.run_round(g)
-        print(
-            f"  round={rnd:3d}  loss={metrics['loss']:.4f}"
-            f"  excess={metrics['mean_excess']:.4f}"
-            f"  beta={metrics['beta']:.3f}"
-            f"  ess={metrics['ess_frac']:.3f}"
-        )
-    return optimizer, metrics["loss"]
+    return scheme.optimizer, metrics["loss"]
 
 
 def main() -> None:
@@ -195,23 +131,21 @@ def main() -> None:
         "--refresh-every",
         type=int,
         default=None,
-        help="Override TiltConfig.reference_refresh_every for saddle configs: "
-        "recompute the (expensive CatBoost) regret reference every N theta "
-        "steps and reuse it in between, instead of every step. No effect on "
-        "round configs (frozen-regret scheme already amortizes per round).",
+        help="Override scheme_cfg.reward_refresh_every: recompute the (expensive "
+        "CatBoost) regret reference every N theta steps and reuse it in between, "
+        "instead of every step.",
     )
     parser.add_argument(
         "--max-steps",
         type=int,
         default=None,
-        help="Override training_cfg.max_steps (saddle) — cap the run to a feasible "
-        "step budget. No effect on round configs (which use round_cfg.rounds).",
+        help="Override training_cfg.max_steps — cap the run to a feasible step budget.",
     )
     parser.add_argument(
         "--eval-every",
         type=int,
         default=None,
-        help="Override training_cfg.eval_every (saddle logging cadence). Align to "
+        help="Override training_cfg.eval_every (logging cadence). Align to "
         "--refresh-every so printed steps land on refresh steps (kl_phi is only "
         "recomputed on refresh steps; non-refresh steps log kl_phi=0 by default).",
     )
@@ -222,6 +156,8 @@ def main() -> None:
         help="Override learnable_hp_cfg.phi_lr (the φ-player learning rate). "
         "Higher = faster prior reshaping. No effect unless prior='learnable'.",
     )
+    parser.add_argument("--lr", type=float, default=None, help="Override training_cfg.lr.")
+    parser.add_argument("--gamma", type=float, default=None, help="Override scheme_cfg.gamma (anchor weight).")
     args = parser.parse_args()
 
     from experiments.paper1.configs import CONFIGS
@@ -237,28 +173,29 @@ def main() -> None:
     seed = args.seed if args.seed is not None else cfg.seeds[0]
     device = args.device
 
+    from tabzz.utils.seed import set_seed
+
+    set_seed(seed)  # before model construction: from-scratch init and LoRA A must be seeded (F14)
+
     if args.max_steps is not None:
         cfg.training_cfg.max_steps = args.max_steps
     if args.eval_every is not None:
         cfg.training_cfg.eval_every = args.eval_every
     if args.phi_lr is not None and cfg.learnable_hp_cfg is not None:
         cfg.learnable_hp_cfg.phi_lr = args.phi_lr
-
     if args.refresh_every is not None:
-        if cfg.tilt_cfg is not None:
-            cfg.tilt_cfg.reference_refresh_every = args.refresh_every
-        else:
-            print(
-                "  note: --refresh-every ignored (round config already amortizes "
-                "the regret reference once per round).",
-                file=sys.stderr,
-            )
+        cfg.scheme_cfg.reward_refresh_every = args.refresh_every
+    if args.lr is not None:
+        cfg.training_cfg.lr = args.lr
+    if args.gamma is not None:
+        cfg.scheme_cfg.gamma = args.gamma
 
     print(f"Running experiment: {cfg.name}")
     print(f"  prior={cfg.prior}, reward={cfg.reward}, loss={cfg.loss}")
-    print(f"  update={cfg.update}, anchor={cfg.anchor}, seed={seed}, device={device}")
-    if cfg.tilt_cfg is not None:
-        print(f"  reference_refresh_every={cfg.tilt_cfg.reference_refresh_every}")
+    print(
+        f"  preset={cfg.update}, init={cfg.scheme_cfg.init}, adversary={cfg.scheme_cfg.adversary}, "
+        f"anchor={cfg.scheme_cfg.anchor}:{cfg.scheme_cfg.gamma}, seed={seed}, device={device}"
+    )
 
     from tabzz.adapters.tabicl_model import TabICLModel
     from tabzz.losses.registry import make_loss
@@ -269,13 +206,7 @@ def main() -> None:
     loss_fn = make_loss(cfg.loss, num_quantiles=cfg.model_cfg.num_quantiles)
     baseline = make_baseline(cfg.reward, loss_fn)
 
-    if cfg.update == "saddle":
-        optimizer, last_loss = _run_saddle(cfg, model, prior, loss_fn, baseline, device, seed)
-    elif cfg.update == "round":
-        optimizer, last_loss = _run_round(cfg, model, prior, loss_fn, baseline, device, seed)
-    else:
-        print(f"Unknown update scheme: {cfg.update}", file=sys.stderr)
-        sys.exit(1)
+    optimizer, last_loss = _run(cfg, model, prior, loss_fn, baseline, seed)
 
     if args.out is not None:
         from pathlib import Path

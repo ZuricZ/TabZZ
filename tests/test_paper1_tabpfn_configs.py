@@ -20,8 +20,8 @@ def test_tabpfn_configs_exist(name):
 
 
 def test_uniform_beta_zero_tilt_beta_one():
-    assert CONFIGS["tabpfn_real_uniform"].round_cfg.beta == 0.0
-    assert CONFIGS["tabpfn_real_tilt"].round_cfg.beta == 1.0
+    assert CONFIGS["tabpfn_real_uniform"].scheme_cfg.adversary == "none"
+    assert CONFIGS["tabpfn_real_tilt"].scheme_cfg.adversary == "reweight"
 
 
 def test_real_prior_field():
