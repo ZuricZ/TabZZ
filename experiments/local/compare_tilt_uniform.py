@@ -18,17 +18,6 @@ def _load(tag: str) -> pd.DataFrame:
     return pd.read_csv(Path("kaggle/output") / f"heldout_{tag}.csv")
 
 
-def _paired(tilt: pd.DataFrame, unif: pd.DataFrame, mask=None) -> tuple[float, float, int]:
-    key = ["task_id", "repeat", "fold"]
-    m = tilt.merge(unif, on=key, suffixes=("_tilt", "_unif"))
-    if mask is not None:
-        m = m[mask(m)]
-    diff = m["crps_tilt"].to_numpy() - m["crps_unif"].to_numpy()
-    n = len(diff)
-    se = float(np.std(diff, ddof=1) / max(n, 1) ** 0.5) if n > 1 else float("nan")
-    return float(diff.mean()) if n else float("nan"), se, n
-
-
 def main() -> None:
     for pair in (
         ("tabpfn_real_tilt", "tabpfn_real_uniform"),

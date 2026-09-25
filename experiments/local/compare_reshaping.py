@@ -15,15 +15,14 @@ def _load(tag: str) -> pd.DataFrame:
 
 
 def main() -> None:
+    from tabzz.eval.stats import paired_task_level
+
     on, off = _load("on"), _load("off")
-    m = on.merge(off, on=["task_id", "repeat", "fold"], suffixes=("_on", "_off"))
-    d = m["crps_on"].to_numpy() - m["crps_off"].to_numpy()
-    n = len(d)
-    se = float(np.std(d, ddof=1) / n**0.5) if n > 1 else float("nan")
-    print(f"on mean CRPS  = {on['crps'].mean():.4f}")
-    print(f"off mean CRPS = {off['crps'].mean():.4f}")
-    verdict = "reshaping HELPED" if d.mean() < -2 * se else "null/no help"
-    print(f"[verdict] on - off = {d.mean():+.4f} +/- {se:.4f} (n={n})  -> {verdict}")
+    r = paired_task_level(on, off)
+    print(f"on mean CRPS  = {on['crps'].mean():.4f}   off mean CRPS = {off['crps'].mean():.4f}")
+    print(f"on - off = {r.mean:+.4f}  task-SE {r.se_task:.4f} (split-SE {r.se_split:.4f})  t={r.t:+.2f}")
+    print(f"95% CI {r.ci95[0]:+.4f}..{r.ci95[1]:+.4f}  MDE80 {r.mde80:.4f}  tasks favoring on {r.frac_tasks_favoring_a:.0%}  (n_tasks={r.n_tasks})")
+    print("reshaping HELPED" if r.ci95[1] < 0 else "null / no help")
 
 
 if __name__ == "__main__":
