@@ -58,3 +58,35 @@ def test_sample_is_deterministic_given_generator():
     b1 = prior.sample(4, generator=torch.Generator().manual_seed(7))
     b2 = prior.sample(4, generator=torch.Generator().manual_seed(7))
     assert torch.equal(b1.X, b2.X) and torch.equal(b1.d, b2.d)
+
+
+def test_one_preprocesses_only_the_drawn_rows_bit_identically():
+    """Preprocessing only the T drawn rows equals full-table preprocessing then indexing.
+
+    Stats are fit on the train rows and applied row-wise, so the other rows of a large
+    table (1M-row OpenML tasks) never matter; transforming them made steps ~20 s.
+    """
+    from tabzz.eval.tabarena.pipeline import preprocess_split
+
+    rng = np.random.default_rng(1)
+    n = 3000
+    X = np.empty((n, 3), dtype=object)
+    X[:, 0] = rng.normal(size=n)
+    X[:, 1] = rng.choice(["a", "b", "c", None], size=n)
+    X[:, 2] = np.where(rng.random(n) < 0.1, np.nan, rng.normal(size=n))
+    y = rng.normal(size=n)
+    data = TaskData(7, X, y, np.array([False, True, False]))
+
+    class _Src:
+        def load_task(self, task_id):
+            return data
+
+    prior = RealDataPrior(_Src(), task_ids=[7], total_rows=128, train_frac=0.7)
+    got_X, got_y, d = prior._one(7, torch.Generator().manual_seed(3))
+
+    perm = torch.randperm(n, generator=torch.Generator().manual_seed(3)).numpy()[:128]
+    n_train = int(round(128 * 0.7))
+    ref_X, ref_y, _ = preprocess_split(X, y, data.categorical_mask, perm[:n_train])
+    assert d == 3
+    np.testing.assert_array_equal(got_X, ref_X[perm])
+    np.testing.assert_array_equal(got_y, ref_y[perm])

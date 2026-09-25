@@ -64,9 +64,12 @@ class RealDataPrior(Prior):
         n = data.X.shape[0]
         perm = torch.randperm(n, generator=generator).numpy()[: self.total_rows]
         n_train = max(2, int(round(self.total_rows * self.train_frac)))
-        train_idx = perm[:n_train]
-        X_num, y_std, _ = preprocess_split(data.X, data.y, data.categorical_mask, train_idx)
-        return X_num[perm], y_std[perm], X_num.shape[1]
+        # Preprocess only the drawn rows: stats come from the train rows and apply row-wise,
+        # so this equals transforming the whole table (up to 1M rows) and then indexing.
+        X_num, y_std, _ = preprocess_split(
+            data.X[perm], data.y[perm], data.categorical_mask, np.arange(n_train)
+        )
+        return X_num, y_std, X_num.shape[1]
 
     def sample(self, batch_size: int, *, generator: torch.Generator) -> SyntheticBatch:
         """Sample a batch of real datasets (see class docstring)."""
