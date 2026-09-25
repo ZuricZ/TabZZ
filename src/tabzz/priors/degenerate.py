@@ -7,6 +7,10 @@ from torch import Tensor
 def is_degenerate(X: Tensor, y: Tensor, train_size: int, min_std: float, task: str) -> bool:
     """True if the dataset is non-finite or (regression) has a near-constant train target.
 
+    For regression, std is measured on standardized targets (after Reg2Cls and
+    restandardize_by_train), so catches exact or near-constant targets; raw scale
+    is not observable.
+
     Args:
         X: (T, H) features.
         y: (T,) targets.

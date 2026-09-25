@@ -118,3 +118,28 @@ def test_restandardize_is_differentiable_and_safe_on_constant():
     assert y.grad is not None
     c = restandardize_by_train(torch.full((20,), 3.0), 10)
     assert torch.isfinite(c).all() and float(c.abs().max()) == 0.0
+
+
+def test_reparam_targets_standardized_on_train_rows():
+    """F15: reparam targets also have mean 0 / sd 1 on train rows only."""
+    from tabzz.config.base import LearnableHPConfig, PriorConfig
+    from tabzz.priors.differentiable_scm import generate_reparam_dataset
+    from tabzz.priors.learnable_hp_prior import LearnableHPPrior
+
+    torch.manual_seed(0)
+    prior_cfg = PriorConfig(task="regression")
+    hp_cfg = LearnableHPConfig(reparam=True)
+    hp_prior = LearnableHPPrior(hp_cfg, prior_cfg, device="cpu", reparam=True)
+
+    hp_dict, _, reparam_tensors = hp_prior._sample_hp_values()
+    X, y, d = generate_reparam_dataset(
+        hp_dict=hp_dict,
+        reparam_tensors=reparam_tensors,
+        seq_len=64,
+        num_features=4,
+        train_size=40,
+        max_features=5,
+        device="cpu",
+    )
+    ytr = y[:40].detach()
+    assert abs(float(ytr.mean())) < 1e-4 and abs(float(ytr.std(unbiased=False)) - 1.0) < 1e-3
