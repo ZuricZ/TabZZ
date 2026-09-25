@@ -17,6 +17,7 @@ from tabzz.config.base import LearnableHPConfig
 from tabzz.interfaces.model import Model
 from tabzz.interfaces.prior import Prior
 from tabzz.priors.family_mixture import FamilyMixturePrior
+from tabzz.priors.hp_guards import clamp_phi, entropy_floor, kl_from_init
 from tabzz.priors.rewards import Reward
 from tabzz.priors.shaping import reinforce_grad
 from tabzz.priors.tilt import solve_beta_for_ess
@@ -107,8 +108,6 @@ def guard_penalty(
     Returns:
         (penalty, kl) scalars.
     """
-    from tabzz.priors.hp_guards import entropy_floor, kl_from_init
-
     kl = kl_from_init(phi, phi_0)
     ent = entropy_floor(phi, guard_cfg.min_entropy)
     clamped_beta = min(max(effective_beta, 1e-3), guard_cfg.guard_beta_max)
@@ -163,8 +162,6 @@ class ReinforceHPAdversary(Adversary):
         if n_valid >= 2 or self.mode == "pathwise":
             (phi_loss + penalty.squeeze()).backward()
             self.phi_optimizer.step()
-            from tabzz.priors.hp_guards import clamp_phi
-
             clamp_phi(self.prior.phi)
         return {"kl_phi": float(kl.item()), "n_valid": n_valid}
 
