@@ -37,6 +37,10 @@ class RealDataPrior(Prior):
         n_workers: Worker processes for per-dataset preprocessing (0 = in-process).
             All random draws stay in the calling process, so batches are identical
             for any value.
+        fast_draw: Pick the T rows by sampling without replacement (numpy, seeded
+            from ``generator``) instead of ``torch.randperm`` over the whole table,
+            which took ~1/3 of sampling time on multi-million-row tasks. A different
+            random stream: keep False to reproduce or resume runs made without it.
     """
 
     def __init__(
@@ -50,6 +54,7 @@ class RealDataPrior(Prior):
         min_rows: int = 32,
         batch_size: int = 4,
         n_workers: int = 0,
+        fast_draw: bool = False,
     ) -> None:
         self.source = source
         self.task_ids = list(task_ids)
@@ -61,6 +66,7 @@ class RealDataPrior(Prior):
         self._cache: dict[int, object] = {}
         self._eligible: list[int] | None = None
         self.n_workers = n_workers
+        self.fast_draw = fast_draw
         self._pool: ProcessPoolExecutor | None = None
 
     def _load(self, task_id: int):
@@ -71,7 +77,12 @@ class RealDataPrior(Prior):
     def _draw(self, task_id: int, generator: torch.Generator):
         """Draw one dataset's rows (all randomness happens here, in order)."""
         data = self._load(task_id)
-        perm = torch.randperm(data.X.shape[0], generator=generator).numpy()[: self.total_rows]
+        n = data.X.shape[0]
+        if self.fast_draw:
+            seed = int(torch.randint(0, 2**62, (1,), generator=generator).item())
+            perm = np.random.default_rng(seed).choice(n, size=self.total_rows, replace=False)
+        else:
+            perm = torch.randperm(n, generator=generator).numpy()[: self.total_rows]
         n_train = max(2, int(round(self.total_rows * self.train_frac)))
         return data.X[perm], data.y[perm], data.categorical_mask, n_train
 

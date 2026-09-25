@@ -102,3 +102,15 @@ def test_parallel_preprocessing_is_bit_identical_to_serial():
         assert torch.equal(a.X, b.X) and torch.equal(a.y, b.y) and torch.equal(a.d, b.d)
     assert torch.equal(ga.get_state(), gb.get_state())
     parallel.close()
+
+
+def test_fast_draw_picks_distinct_rows_deterministically():
+    """fast_draw samples T distinct rows directly instead of shuffling the whole table."""
+    p = RealDataPrior(_FakeSource(), task_ids=[10], total_rows=64, fast_draw=True)
+    a = p._draw(10, torch.Generator().manual_seed(1))[0]
+    b = p._draw(10, torch.Generator().manual_seed(1))[0]
+    c = p._draw(10, torch.Generator().manual_seed(2))[0]
+    assert a.shape == (64, 3) and np.array_equal(a, b) and not np.array_equal(a, c)
+    assert len({tuple(r) for r in a}) == 64
+    slow = RealDataPrior(_FakeSource(), task_ids=[10], total_rows=64)
+    assert not np.array_equal(a, slow._draw(10, torch.Generator().manual_seed(1))[0])

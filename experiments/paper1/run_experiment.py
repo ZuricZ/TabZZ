@@ -52,6 +52,7 @@ def _make_prior(cfg, device: str):
             device=device,
             batch_size=cfg.prior_cfg.batch_size,
             n_workers=_data_workers(device),
+            fast_draw=cfg.prior_cfg.fast_draw,
         )
 
     from tabzz.adapters.tabicl_prior import TabICLPrior
@@ -119,6 +120,7 @@ def _make_validator(cfg, loss_fn, device: str):
         source, val_ids, total_rows=tc.val_seq_len or cfg.prior_cfg.max_seq_len,
         train_frac=0.7, device=device, batch_size=cfg.prior_cfg.batch_size,
         n_workers=_data_workers(device),
+        fast_draw=cfg.prior_cfg.fast_draw,
     )
     g = torch.Generator().manual_seed(12345)
     batches = [val_prior.sample(val_prior.batch_size, generator=g) for _ in range(tc.val_batches)]

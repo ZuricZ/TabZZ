@@ -164,6 +164,7 @@ def _make_headline(
     val_every: int = 0,
     val_seq_len: int | None = None,
     patience: int = 0,
+    fast_draw: bool = False,
 ) -> ExperimentConfig:
     """Build one experiment config. ``update`` is a preset label (spec F0).
 
@@ -196,6 +197,7 @@ def _make_headline(
         val_every: Validation cadence on OpenML held-out tasks (0 = off).
         val_seq_len: Rows per validation dataset (None = training length).
         patience: Early-stopping patience in validation checks (0 = off).
+        fast_draw: RealDataPrior row sampling without a full-table shuffle.
 
     Returns:
         ExperimentConfig.
@@ -251,6 +253,7 @@ def _make_headline(
     training_cfg.val_every = val_every
     training_cfg.val_seq_len = val_seq_len
     training_cfg.patience = patience
+    prior_cfg.fast_draw = fast_draw
 
     scheme_cfg = SchemeConfig(
         init=init,
@@ -440,7 +443,7 @@ _FULL_SPECS: list[dict] = [
          anchor=0.0, seeds=[0, 1, 2], lora_rank=0, trainable="full", lr=1e-5,
          adversary="none", anchor_kind="l2sp", max_steps=2000,
          lr_schedule="cosine", warmup_steps=100, max_seq_len=1024, batch_size=4,
-         val_every=100, val_seq_len=1024, patience=5),
+         val_every=100, val_seq_len=1024, patience=5, fast_draw=True),
 ]
 
 # Build the CONFIGS dict: full + tiny variants
