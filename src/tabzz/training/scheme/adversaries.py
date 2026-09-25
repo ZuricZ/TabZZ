@@ -14,7 +14,6 @@ import torch
 from torch import Tensor
 
 from tabzz.config.base import LearnableHPConfig
-from tabzz.interfaces.dataset import SyntheticBatch
 from tabzz.interfaces.model import Model
 from tabzz.interfaces.prior import Prior
 from tabzz.priors.family_mixture import FamilyMixturePrior
@@ -44,6 +43,10 @@ class AdversaryContext:
 class Adversary:
     """Base adversary: controls ``prior`` and updates it from rewards.
 
+    The scheme samples through ``TiltedPrior(adversary.prior)``, not through
+    this class directly (M3) — an APT-style adversary controls the data it
+    generates by owning and updating ``prior``, not by intercepting sampling.
+
     Args:
         prior: The Prior this adversary controls (sampled by the scheme).
     """
@@ -53,10 +56,6 @@ class Adversary:
 
     def __init__(self, prior: Prior) -> None:
         self.prior = prior
-
-    def sample(self, n: int, generator: torch.Generator) -> SyntheticBatch:
-        """Draw a batch from the controlled prior."""
-        return self.prior.sample(n, generator=generator)
 
     def step(self, ctx: AdversaryContext) -> dict:
         """Update the prior. Default: no update.
