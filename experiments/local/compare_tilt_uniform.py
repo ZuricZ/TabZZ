@@ -1,16 +1,15 @@
 """Read the held-out eval CSVs and print the tilt-vs-uniform verdict.
 
 Criterion A: paired mean held-out CRPS, real_tilt vs real_uniform (and the
-synthetic pair as the null control). Criterion B: the same restricted to the
-tilted-region rows (ref_score < crps of the uniform model, i.e. TabPFN beat the
-model there). Expects CSVs written by ``experiments.tabarena.run`` at
+synthetic pair as the null control), excluding the pre-registered dev folds.
+Criterion B: the same restricted to the pre-registered tilted-region task ids.
+Expects CSVs written by ``experiments.tabarena.run`` at
 ``kaggle/output/heldout_<tag>.csv`` with columns task_id, repeat, fold, crps,
 ref_score.
 """
 
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
 
 
@@ -19,16 +18,26 @@ def _load(tag: str) -> pd.DataFrame:
 
 
 def main() -> None:
-    for pair in (
-        ("tabpfn_real_tilt", "tabpfn_real_uniform"),
-        ("tabpfn_synth_tilt", "tabpfn_synth_uniform"),
-    ):
-        t, u = _load(pair[0]), _load(pair[1])
-        mean, se, n = _paired(t, u)
-        print(f"[A] {pair[0]} - {pair[1]}: mean CRPS diff = {mean:+.4f} +/- {se:.4f} (n={n})")
-        tr_mean, tr_se, tr_n = _paired(t, u, mask=lambda m: m["ref_score_tilt"] < m["crps_unif"])
-        print(f"[B] tilted-region slice: {tr_mean:+.4f} +/- {tr_se:.4f} (n={tr_n})")
-    print("Negative [A] on the real pair (beyond ~2*SE) = tilting helped.")
+    import argparse
+
+    from tabzz.eval.slices import load_slice
+    from tabzz.eval.stats import paired_task_level
+
+    p = argparse.ArgumentParser()
+    p.add_argument("--slice", required=True, help="JSON from freeze_tilted_slice (pre-registered)")
+    args = p.parse_args()
+    sl = load_slice(args.slice)
+    for tilt_tag, unif_tag in (("tabpfn_real_tilt", "tabpfn_real_uniform"), ("tabpfn_synth_tilt", "tabpfn_synth_uniform")):
+        t, u = _load(tilt_tag), _load(unif_tag)
+        t, u = t[~t["fold"].isin(sl["folds"])], u[~u["fold"].isin(sl["folds"])]
+        a = paired_task_level(t, u)
+        print(f"[A] {tilt_tag} - {unif_tag}: {a.mean:+.4f} task-SE {a.se_task:.4f} CI {a.ci95[0]:+.4f}..{a.ci95[1]:+.4f} (tasks={a.n_tasks})")
+        ts, us = t[t["task_id"].isin(sl["task_ids"])], u[u["task_id"].isin(sl["task_ids"])]
+        if ts["task_id"].nunique() >= 2:
+            b = paired_task_level(ts, us)
+            print(f"[B] pre-registered tilted slice: {b.mean:+.4f} task-SE {b.se_task:.4f} (tasks={b.n_tasks})")
+        else:
+            print("[B] pre-registered tilted slice has < 2 tasks; not reported")
 
 
 if __name__ == "__main__":
