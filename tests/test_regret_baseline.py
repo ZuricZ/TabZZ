@@ -1,9 +1,11 @@
+import numpy as np
 import pytest
 import torch
 
 from tabzz.interfaces.dataset import SyntheticBatch
 from tabzz.losses.crps import CRPSLoss
 from tabzz.priors.baselines import RegretBaseline
+from tabzz.priors.baselines.regret import _HAS_CATBOOST
 
 # Every test here fits real CatBoost/HistGBR GBDTs (~5-19s each) — integration, not unit.
 pytestmark = pytest.mark.slow
@@ -162,3 +164,23 @@ def test_default_ref_quantiles_is_199():
 
     rb = RegretBaseline(make_loss("crps", num_quantiles=999), backend="histgbr")
     assert rb.num_ref_quantiles == 199
+
+
+@pytest.mark.skipif(not _HAS_CATBOOST, reason="catboost not installed")
+def test_catboost_reference_defaults_to_gaussian_uncertainty():
+    """MultiQuantile with 199 levels costs minutes per fit; the default is one
+    RMSEWithUncertainty fit (mean + per-row variance -> Gaussian quantiles)."""
+    rb = RegretBaseline(CRPSLoss(num_quantiles=99), num_quantiles=99)
+    assert rb.catboost_loss == "uncertainty"
+    rng = np.random.default_rng(0)
+    X = rng.normal(size=(300, 3))
+    y = X[:, 0] + np.where(X[:, 1] > 0, 2.0, 0.2) * rng.normal(size=300)
+    q = rb._predict_quantiles(X, y, np.array([[0.0, 1.0, 0.0], [0.0, -1.0, 0.0]]))
+    assert q.shape == (2, 99) and np.all(np.diff(q, axis=1) >= 0)
+    spread = q[:, 89] - q[:, 9]
+    assert spread[0] > 3 * spread[1]  # heteroscedastic: noisy region is wider
+
+
+def test_catboost_loss_validated():
+    with pytest.raises(ValueError, match="catboost_loss"):
+        RegretBaseline(CRPSLoss(num_quantiles=99), num_quantiles=99, catboost_loss="bogus")

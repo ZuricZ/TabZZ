@@ -165,6 +165,7 @@ def _make_headline(
     val_seq_len: int | None = None,
     patience: int = 0,
     fast_draw: bool = False,
+    synthetic_frac: float | None = None,
 ) -> ExperimentConfig:
     """Build one experiment config. ``update`` is a preset label (spec F0).
 
@@ -198,6 +199,7 @@ def _make_headline(
         val_seq_len: Rows per validation dataset (None = training length).
         patience: Early-stopping patience in validation checks (0 = off).
         fast_draw: RealDataPrior row sampling without a full-table shuffle.
+        synthetic_frac: prior="replay" only — share of synthetic-prior batches.
 
     Returns:
         ExperimentConfig.
@@ -254,10 +256,12 @@ def _make_headline(
     training_cfg.val_seq_len = val_seq_len
     training_cfg.patience = patience
     prior_cfg.fast_draw = fast_draw
+    if synthetic_frac is not None:
+        prior_cfg.synthetic_frac = synthetic_frac
 
     scheme_cfg = SchemeConfig(
         init=init,
-        data="real" if prior == "real" else "synthetic",
+        data="real" if prior in ("real", "replay") else "synthetic",
         adversary=adversary,
         reward_refresh_every=refresh,
         anchor=anchor_kind or ("distill" if anchor > 0 else "none"),
@@ -444,6 +448,13 @@ _FULL_SPECS: list[dict] = [
          adversary="none", anchor_kind="l2sp", max_steps=2000,
          lr_schedule="cosine", warmup_steps=100, max_seq_len=1024, batch_size=4,
          val_every=100, val_seq_len=1024, patience=5, fast_draw=True),
+    # G2-replay: g2_long's real data mixed 50/50 (per batch) with the synthetic pretraining
+    # prior, training LoRA adapters only, to stop the forgetting g2_long showed.
+    dict(name="g2_replay_lora", prior="replay", reward="oracle", loss="crps", update="round",
+         anchor=0.0, seeds=[0, 1, 2], lora_rank=16, trainable="lora", lr=1e-4,
+         adversary="none", anchor_kind="l2sp", max_steps=2000,
+         lr_schedule="cosine", warmup_steps=100, max_seq_len=1024, batch_size=4,
+         val_every=100, val_seq_len=1024, patience=5, fast_draw=True, synthetic_frac=0.5),
 ]
 
 # Build the CONFIGS dict: full + tiny variants

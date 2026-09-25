@@ -123,7 +123,7 @@ def test_all_loss_values_valid():
 
 
 def test_all_prior_values_valid():
-    valid = {"tabicl", "learnable", "real"}
+    valid = {"tabicl", "learnable", "real", "replay"}
     for name, cfg in CONFIGS.items():
         assert cfg.prior in valid, f"{name}: invalid prior '{cfg.prior}'"
 

@@ -63,6 +63,8 @@ class PriorConfig:
     max_seq_len: int = 256
     # RealDataPrior only: draw rows without a full-table shuffle (new random stream).
     fast_draw: bool = False
+    # prior="replay" only: probability a batch comes from the synthetic prior.
+    synthetic_frac: float = 0.5
     min_train_size: float = 0.1
     max_train_size: float = 0.9
     min_target_std: float = 1e-3  # F7: reject regression datasets with std(y_train) below this.

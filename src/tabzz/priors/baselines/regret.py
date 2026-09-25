@@ -67,9 +67,12 @@ class RegretBaseline(Baseline):
     Fits a GBDT per dataset, builds a predictive distribution, scores it with the
     provided ScoringRule (typically CRPSLoss), and returns ℓ★ — the reference
     loss for regret g = ℓ_θ − ℓ★. A weak reference understates regret, so the
-    default backend is CatBoost (strong out-of-the-box, no hyperopt) trained with
-    a ``MultiQuantile`` loss: it predicts the quantiles directly (no Gaussian
-    assumption — apples-to-apples with the model's non-crossing quantile head).
+    default backend is CatBoost (strong out-of-the-box, no hyperopt). By default it
+    fits ``RMSEWithUncertainty`` — a mean and a per-row variance — and scores the
+    resulting Gaussian. ``catboost_loss="multiquantile"`` predicts quantiles directly
+    (no Gaussian assumption) but costs ~K times more: at K=199 a single fit took
+    ~1 min on 22 rows and several minutes on 180, which made the regret arm
+    infeasible (128 fits per refresh).
     The HistGBR fallback is a point predictor, so it keeps a Gaussian calibrated
     from a global train-residual σ.
 
@@ -98,6 +101,9 @@ class RegretBaseline(Baseline):
             GBDT and scores RMSE on the point prediction — much cheaper and
             benchmark-aligned, but a heuristic (RMSE is not strictly proper), so
             requires_proper_loss is False in that mode.
+        catboost_loss: CatBoost reference form: "uncertainty" (default; Gaussian
+            with per-row variance, one cheap fit) or "multiquantile"
+            (``num_ref_quantiles`` anchor levels, ~K times slower).
 
     Raises:
         ValueError: If backend="catboost" but CatBoost is not installed.
@@ -117,9 +123,15 @@ class RegretBaseline(Baseline):
         num_ref_quantiles: int = 199,
         n_jobs: int = -1,
         metric: str = "crps",
+        catboost_loss: str = "uncertainty",
     ) -> None:
         if metric not in ("crps", "rmse"):
             raise ValueError(f"metric must be 'crps' or 'rmse', got {metric!r}")
+        if catboost_loss not in ("uncertainty", "multiquantile"):
+            raise ValueError(
+                f"catboost_loss must be 'uncertainty' or 'multiquantile', got {catboost_loss!r}"
+            )
+        self.catboost_loss = catboost_loss
         self.scoring_rule = scoring_rule
         self.num_quantiles = num_quantiles
         self.min_train_rows = min_train_rows
@@ -144,6 +156,20 @@ class RegretBaseline(Baseline):
         Returns:
             q: (test_size, num_quantiles) non-decreasing quantile predictions.
         """
+        if self.backend == "catboost" and self.catboost_loss == "uncertainty":
+            model = CatBoostRegressor(
+                iterations=self.iterations,
+                loss_function="RMSEWithUncertainty",
+                random_seed=0,
+                verbose=False,
+                allow_writing_files=False,
+                thread_count=1,
+            )
+            model.fit(X_tr, y_tr)
+            pred = np.atleast_2d(np.asarray(model.predict(X_te)))  # (test_size, 2): mean, var
+            sd = np.sqrt(np.maximum(pred[:, 1], 1e-12))
+            return pred[:, :1] + sd[:, None] * scipy_norm.ppf(self._tau)[None, :]
+
         if self.backend == "catboost":
             alpha_str = ",".join(f"{a:.5f}" for a in self._ref_alphas)
             model = CatBoostRegressor(

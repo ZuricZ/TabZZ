@@ -178,3 +178,14 @@ def test_g2_long_validates_on_held_out_tasks_with_early_stopping():
     tc = c.training_cfg
     assert (tc.lr, tc.val_every, tc.val_seq_len, tc.patience) == (1e-5, 100, 1024, 5)
     assert CONFIGS["g2_uniform_full"].training_cfg.val_every == 0  # running sweep unchanged
+
+
+def test_g2_replay_lora_trains_lora_on_mixed_batches():
+    from experiments.paper1.configs import CONFIGS
+
+    c = CONFIGS["g2_replay_lora"]
+    assert c.prior == "replay" and c.prior_cfg.synthetic_frac == 0.5
+    assert (c.model_cfg.lora_rank, c.model_cfg.trainable) == (16, "lora")
+    assert c.scheme_cfg.data == "real" and c.scheme_cfg.adversary == "none"
+    tc = c.training_cfg
+    assert (tc.lr, tc.val_every, tc.val_seq_len, tc.patience) == (1e-4, 100, 1024, 5)

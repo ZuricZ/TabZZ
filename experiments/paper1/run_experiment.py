@@ -27,6 +27,34 @@ def _data_workers(device: str) -> int:
     return min(8, (os.cpu_count() or 2) // 2) if device.startswith("cuda") else 0
 
 
+def _real_prior(cfg, device: str):
+    """RealDataPrior over the OpenML suite's dev tasks (the training pool).
+
+    Args:
+        cfg: ExperimentConfig.
+        device: Torch device string.
+
+    Returns:
+        A RealDataPrior.
+    """
+    from tabzz.eval.tabarena import build_partition, default_source
+    from tabzz.priors.real_data_prior import RealDataPrior
+
+    source = default_source()
+    specs = source.list_regression_tasks()
+    dev_ids = build_partition([s.task_id for s in specs], held_out_frac=0.4, seed=0)["dev"]
+    return RealDataPrior(
+        source,
+        dev_ids,
+        total_rows=cfg.prior_cfg.max_seq_len,
+        train_frac=0.7,
+        device=device,
+        batch_size=cfg.prior_cfg.batch_size,
+        n_workers=_data_workers(device),
+        fast_draw=cfg.prior_cfg.fast_draw,
+    )
+
+
 def _make_prior(cfg, device: str):
     """Construct the base prior from the experiment config.
 
@@ -35,25 +63,17 @@ def _make_prior(cfg, device: str):
         device: Torch device string.
 
     Returns:
-        A Prior instance (RealDataPrior, LearnableHPPrior, or TabICLPrior).
+        A Prior instance (RealDataPrior, ReplayPrior, LearnableHPPrior, or TabICLPrior).
     """
-    if cfg.prior == "real":
-        from tabzz.eval.tabarena import build_partition, default_source
-        from tabzz.priors.real_data_prior import RealDataPrior
+    if cfg.prior in ("real", "replay"):
+        real = _real_prior(cfg, device)
+        if cfg.prior == "real":
+            return real
+        from tabzz.adapters.tabicl_prior import TabICLPrior
+        from tabzz.priors.replay_prior import ReplayPrior
 
-        source = default_source()
-        specs = source.list_regression_tasks()
-        dev_ids = build_partition([s.task_id for s in specs], held_out_frac=0.4, seed=0)["dev"]
-        return RealDataPrior(
-            source,
-            dev_ids,
-            total_rows=cfg.prior_cfg.max_seq_len,
-            train_frac=0.7,
-            device=device,
-            batch_size=cfg.prior_cfg.batch_size,
-            n_workers=_data_workers(device),
-            fast_draw=cfg.prior_cfg.fast_draw,
-        )
+        synthetic = TabICLPrior(cfg.prior_cfg, device=device)
+        return ReplayPrior(real, synthetic, synthetic_frac=cfg.prior_cfg.synthetic_frac)
 
     from tabzz.adapters.tabicl_prior import TabICLPrior
 
@@ -110,8 +130,8 @@ def _make_validator(cfg, loss_fn, device: str):
     from tabzz.priors.real_data_prior import RealDataPrior
     from tabzz.training.runner import Validator
 
-    if cfg.prior != "real":
-        raise ValueError("validation (val_every > 0) is implemented for prior='real' only")
+    if cfg.prior not in ("real", "replay"):
+        raise ValueError("validation (val_every > 0) needs prior='real' or 'replay'")
     tc = cfg.training_cfg
     source = default_source()
     specs = source.list_regression_tasks()
