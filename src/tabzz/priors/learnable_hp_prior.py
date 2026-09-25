@@ -287,6 +287,11 @@ class LearnableHPPrior(nn.Module, Prior):
             Rejection resampling (F7) makes the stored log-prob omit the
             -grad log P_phi(accept) term, a bias that is small when
             last_rejection_rate is small — which is why that rate is logged.
+            A dataset still degenerate after ``cfg.max_resample`` retries is
+            kept in the batch, not dropped (M10). It is masked out downstream
+            only by references that expose ``last_valid`` (``RegretBaseline``,
+            ``TabPFNRegretBaseline``) — the oracle, progress and raw-loss-
+            reward arms do not mask it.
         """
         from tabzz.priors.differentiable_scm import generate_reparam_dataset
 

@@ -35,6 +35,14 @@ def freeze_tilted_slice(
 
     Raises:
         FileExistsError: If the file exists and overwrite is False.
+
+    Note:
+        ``folds`` refers to fold numbers only — it does not disambiguate
+        repeats. With ``n_repeats > 1`` a fold number is reused across
+        repeats, so ``released[released["fold"].isin(folds)]`` selects that
+        fold from every repeat, not just one. Restrict ``released`` to a
+        single repeat before calling this when ``n_repeats > 1`` (Phase-2
+        note; M10).
     """
     path = Path(path)
     if path.exists() and not overwrite:

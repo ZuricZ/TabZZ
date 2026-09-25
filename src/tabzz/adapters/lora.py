@@ -110,6 +110,13 @@ def set_trainable(module: nn.Module, mode: str) -> None:
 
     Raises:
         ValueError: If mode is unknown, or "lora" finds no LoRA layers.
+
+    Note:
+        "head" matches every parameter name under "icl_predictor.decoder.",
+        not just newly-added head params. When the decoder is LoRA-wrapped,
+        that prefix also covers the wrapped layer's own base weight/bias (not
+        just its lora_A/lora_B), so "head" also unfreezes the decoder's base
+        weights, in addition to any LoRA adapters inside it.
     """
     if mode not in ("lora", "full", "head"):
         raise ValueError(f"trainable mode must be lora/full/head, got {mode!r}")

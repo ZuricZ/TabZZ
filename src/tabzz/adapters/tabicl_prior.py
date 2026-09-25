@@ -61,6 +61,13 @@ class TabICLPrior(Prior):
         Returns:
             A SyntheticBatch with tensors of shape (batch_size, T, H). Targets
             are continuous float for regression, long class labels otherwise.
+
+        Note:
+            A regression dataset still degenerate after ``cfg.max_resample``
+            retries is kept in the batch, not dropped (M10). It is masked out
+            downstream only by references that expose ``last_valid``
+            (``RegretBaseline``, ``TabPFNRegretBaseline``) — the oracle,
+            progress and raw-loss-reward arms do not mask it.
         """
         if self.cfg.task == "regression":
             return self._sample_regression(batch_size, generator)
