@@ -75,7 +75,7 @@ def test_temporal_splits_are_time_ordered():
 
 
 def test_table_loads_without_pyarrow_via_hub_parquet(tmp_path, monkeypatch):
-    """No pyarrow (Windows env): read the dataset's parquet files via the hub + fastparquet."""
+    """Default path: read the dataset's parquet files via the hub + fastparquet."""
     import pandas as pd
 
     from tabzz.eval.tabarena import beyondarena
@@ -91,7 +91,7 @@ def test_table_loads_without_pyarrow_via_hub_parquet(tmp_path, monkeypatch):
         calls["args"] = (repo_id, repo_type, allow_patterns)
         return str(tmp_path)
 
-    monkeypatch.setattr(beyondarena, "_HAS_PYARROW", False)
+    monkeypatch.setattr(beyondarena, "_USE_HF_DATASETS", False)
     monkeypatch.setattr("huggingface_hub.snapshot_download", fake_snapshot)
     df = beyondarena._load_table("toy")
     assert calls["args"] == ("TabArena/BeyondArena", "dataset", ["toy/*/dataset.parquet"])
@@ -116,7 +116,7 @@ def test_hub_parquet_categoricals_match_hf_datasets_dtypes(tmp_path, monkeypatch
         "y": [1.0, 2.0, 3.0],
     })
     df.to_parquet(d / "dataset.parquet", engine="fastparquet")
-    monkeypatch.setattr(beyondarena, "_HAS_PYARROW", False)
+    monkeypatch.setattr(beyondarena, "_USE_HF_DATASETS", False)
     monkeypatch.setattr("huggingface_hub.snapshot_download", lambda **_: str(tmp_path))
     out = beyondarena._load_table("toy")
     assert str(out["angle"].dtype) == "float64" and out["angle"].tolist() == [0.0, 12.3, 4.0]

@@ -29,8 +29,10 @@ from tabzz.eval.tabarena.loader import Split, TaskData, TaskSpec
 
 _META_PATH = Path(__file__).parent / "data" / "beyondarena_regression.csv"
 _HF_REPO = "TabArena/BeyondArena"
-# HF ``datasets`` hard-requires pyarrow, which crashes after torch on the Windows env.
-_HAS_PYARROW = importlib.util.find_spec("pyarrow") is not None
+# Hub parquet + fastparquet is the default: it is fast (HF ``datasets`` took minutes per
+# table on a Linux box) and is the path G1 was validated on. HF ``datasets`` is only the
+# fallback when fastparquet is missing (it needs pyarrow, which crashes after torch on Windows).
+_USE_HF_DATASETS = importlib.util.find_spec("fastparquet") is None
 
 
 def load_metadata() -> list[dict]:
@@ -42,9 +44,9 @@ def load_metadata() -> list[dict]:
 def _load_table(dataset_name: str):
     """Load one BeyondArena dataset as a DataFrame.
 
-    Uses HF ``datasets`` when pyarrow is installed. Otherwise downloads the
-    dataset's ``dataset.parquet`` files from the hub and reads them with
-    pandas (fastparquet), concatenated in sorted path order.
+    Downloads the dataset's ``dataset.parquet`` files from the hub and reads
+    them with pandas (fastparquet), concatenated in sorted path order. Falls
+    back to HF ``datasets`` when fastparquet is not installed.
 
     Args:
         dataset_name: The HF config / folder name.
@@ -54,7 +56,7 @@ def _load_table(dataset_name: str):
     """
     import pandas as pd
 
-    if _HAS_PYARROW:
+    if _USE_HF_DATASETS:
         from datasets import load_dataset
 
         return load_dataset(_HF_REPO, dataset_name, split="train").to_pandas()
@@ -67,7 +69,7 @@ def _load_table(dataset_name: str):
     files = sorted((Path(root) / dataset_name).rglob("dataset.parquet"))
     if not files:
         raise FileNotFoundError(f"no dataset.parquet for {dataset_name!r} in {_HF_REPO}")
-    df = pd.concat([pd.read_parquet(f) for f in files], ignore_index=True)
+    df = pd.concat([pd.read_parquet(f, engine="fastparquet") for f in files], ignore_index=True)
     # fastparquet returns dictionary-encoded columns as `category`; HF datasets returns plain
     # values. Match it, or numeric columns get ordinal-encoded instead of standardized.
     for col in df.columns:
