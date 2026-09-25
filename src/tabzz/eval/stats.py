@@ -59,11 +59,9 @@ def _seed_mean(
     if "seed" not in df.columns:
         return df[key + [value]], {}
 
-    # For each key, compute SD over seeds and count of seeds
     seed_counts = df.groupby(key)["seed"].nunique()
     seed_sds = df.groupby(key)[value].std(ddof=1).fillna(0.0)
 
-    # Build dict: only report SD if >=2 seeds, else nan
     seed_sd_dict = {}
     for k, count in seed_counts.items():
         if count >= 2:
@@ -106,15 +104,12 @@ def paired_task_level(
     """
     k = list(key)
 
-    # Check for NaN in value before processing
     if a[value].isna().any() or b[value].isna().any():
         raise ValueError(f"NaN found in {value} column")
 
-    # Seed averaging and seed SD collection
     a1, a_seed_sd = _seed_mean(a, k, value)
     b1, b_seed_sd = _seed_mean(b, k, value)
 
-    # Validate key sets match
     a_keys = set(tuple(row) for row in a1[k].values)
     b_keys = set(tuple(row) for row in b1[k].values)
     if a_keys != b_keys:
@@ -124,13 +119,11 @@ def paired_task_level(
             f"Key sets differ after seed-average: {a_only} unmatched in a, {b_only} unmatched in b"
         )
 
-    # Merge with one_to_one validation to catch duplicates
     try:
         m = a1.merge(b1, on=k, suffixes=("_a", "_b"), validate="one_to_one")
     except pd.errors.MergeError as e:
         raise ValueError(f"Duplicate keys remain after seed-average: {e}") from e
 
-    # Compute differences
     va, vb = m[f"{value}_a"].to_numpy(float), m[f"{value}_b"].to_numpy(float)
 
     if log_ratio:
@@ -140,7 +133,6 @@ def paired_task_level(
     else:
         m["d"] = va - vb
 
-    # Compute per-task means
     per_task = m.groupby(k[0])["d"].mean().to_numpy()
     n_t, n_s = len(per_task), len(m)
     if n_t < 2:
@@ -151,32 +143,29 @@ def paired_task_level(
     se_task = float(per_task.std(ddof=1) / np.sqrt(n_t))
     se_split = float(m["d"].std(ddof=1) / np.sqrt(n_s))
 
-    # T-statistic and p-value, handling degenerate case
+    # se_task == 0 (identical per-task differences) would divide by zero;
+    # fall back to the sign of the mean so t stays a well-defined ±inf/0.
     if se_task > 0:
         t = mean / se_task
     else:
         t = 0.0 if mean == 0 else (float("inf") if mean > 0 else float("-inf"))
 
     if se_task > 0:
-        p_value = 2 * (1 - stats.t.cdf(abs(t), df=df))
+        p_value = 2 * stats.t.sf(abs(t), df)
     else:
         p_value = 1.0 if mean == 0 else 0.0
 
-    # T-interval CI
     t_975 = stats.t.ppf(0.975, df=df)
     ci_lo = mean - t_975 * se_task
     ci_hi = mean + t_975 * se_task
 
-    # MDE at 80% power
     t_80 = stats.t.ppf(0.8, df=df)
     mde80 = (t_975 + t_80) * se_task
 
-    # Bootstrap percentile CI (for comparison only)
     rng = np.random.default_rng(seed)
     boots = rng.choice(per_task, size=(n_boot, n_t), replace=True).mean(axis=1)
     ci95_boot = (float(np.quantile(boots, 0.025)), float(np.quantile(boots, 0.975)))
 
-    # Seed SD: average only over splits with >=2 seeds, pooled across arms
     seed_sds_list = []
     for key_tuple in a_seed_sd:
         if key_tuple in a_seed_sd and not np.isnan(a_seed_sd[key_tuple]):
