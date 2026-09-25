@@ -53,9 +53,43 @@ def test_resample_weighting_runs():
 
 def test_scheme_reports_beta_saturation():
     m = _scheme().step(torch.Generator().manual_seed(0))
-    keys = ("loss", "mean_excess", "beta", "beta_saturated", "ess_frac", "valid_frac", "refreshed")
+    keys = (
+        "loss", "mean_excess", "beta", "beta_saturated", "ess_frac", "ess_frac_valid",
+        "valid_frac", "refreshed",
+    )
     for k in keys:
         assert k in m
+
+
+def test_ess_frac_valid_equals_ess_frac_when_all_valid():
+    """M2: with no invalid datasets, ess_frac_valid is exactly ess_frac."""
+    m = _scheme().step(torch.Generator().manual_seed(0))
+    assert m["ess_frac_valid"] == pytest.approx(m["ess_frac"])
+
+
+def test_ess_frac_valid_ignores_the_invalid_datasets_weight():
+    """M2: ess_frac_valid renormalizes over valid datasets only, so it matches
+    ess_fraction on the valid-only weights (not the whole-batch weights, which
+    give the invalid dataset's g=0 weight a share of the mass)."""
+    from tabzz.priors.tilt import ess_fraction
+
+    class HalfInvalid(OracleBaseline):
+        def __call__(self, batch):
+            out = super().__call__(batch)
+            valid = torch.ones(out.shape[0], dtype=torch.bool)
+            valid[0] = False
+            self.last_valid = valid
+            return out
+
+    loss_fn = make_loss("crps", num_quantiles=999)
+    s = _scheme(baseline=HalfInvalid(loss_fn))
+    m = s.step(torch.Generator().manual_seed(0))
+    wb = s._last
+    assert wb.valid is not None and not wb.valid.all()
+    w_valid = wb.weights[wb.valid]
+    w_valid = w_valid / w_valid.sum()
+    expected = ess_fraction(w_valid)
+    assert m["ess_frac_valid"] == pytest.approx(expected)
 
 
 def test_scheme_all_invalid_batch_trains():

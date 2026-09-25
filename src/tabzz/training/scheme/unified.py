@@ -25,6 +25,30 @@ from tabzz.training.scheme.anchors import Anchor
 from tabzz.utils.batch_rows import detach_batch
 
 
+def _ess_frac_valid(weights: torch.Tensor, valid: torch.Tensor) -> float:
+    """ESS fraction restricted to valid datasets (M2).
+
+    ``ess_frac`` over the whole batch gives every invalid dataset's g=0 weight
+    a share of the SNIS mass, which understates how concentrated the tilt is
+    among the datasets that were actually scorable. Renormalizing the valid
+    subset's weights before measuring ESS isolates that.
+
+    Args:
+        weights: (B,) SNIS weights summing to 1.
+        valid: (B,) bool mask of scorable datasets.
+
+    Returns:
+        ess_fraction on the renormalized valid-only weights; equals
+        ``ess_fraction(weights)`` when every dataset is valid, and 0.0 when
+        none are.
+    """
+    w_valid = weights[valid]
+    total = w_valid.sum()
+    if float(total) <= 0.0:
+        return 0.0
+    return ess_fraction(w_valid / total)
+
+
 def validate_combination(adversary: Adversary, reward: Reward, cfg: SchemeConfig) -> None:
     """Reject adversary/reward/config combinations that cannot work.
 
@@ -186,6 +210,7 @@ class TrainingScheme:
             "beta": wb.beta,
             "beta_saturated": wb.beta_saturated,
             "ess_frac": ess_fraction(wb.weights),
+            "ess_frac_valid": _ess_frac_valid(wb.weights, wb.valid),
             "valid_frac": float(wb.valid.float().mean().item()),
             "anchor": anchor_val,
             "refreshed": refreshed,

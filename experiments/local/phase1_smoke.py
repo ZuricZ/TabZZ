@@ -35,7 +35,7 @@ def main() -> None:
     ess, spread, rej = [], [], []
     for _ in range(12):
         m = s.step(g)
-        ess.append((m["ess_frac"], m["beta_saturated"]))
+        ess.append((m["ess_frac_valid"], m["beta_saturated"]))
         spread.append(float(s._last.excess.max() - s._last.excess.min()))
         rej.append(prior.last_rejection_rate)
     ok_ess = all(abs(e - 0.5) < 0.1 or sat for e, sat in ess)
