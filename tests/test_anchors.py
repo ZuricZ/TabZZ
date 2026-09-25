@@ -44,7 +44,7 @@ def test_distill_penalty_increases_with_deviation():
     b = RegressionMockPrior().sample(2, generator=torch.Generator().manual_seed(0))
 
     # Initial penalty should be near-zero (model matches reference)
-    p0 = float(anchor.penalty(model, b))
+    p0 = float(anchor.penalty(model, b).detach())
     assert p0 < 1e-10
 
     # Update model parameters and check penalty increases
@@ -52,7 +52,7 @@ def test_distill_penalty_increases_with_deviation():
         for p in model.trainable_parameters():
             p.add_(0.1)
 
-    p1 = float(anchor.penalty(model, b))
+    p1 = float(anchor.penalty(model, b).detach())
     assert p1 > p0, f"Penalty should increase with deviation: {p0} vs {p1}"
 
 
