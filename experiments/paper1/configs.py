@@ -398,6 +398,11 @@ _FULL_SPECS: list[dict] = [
     dict(name="g1_released_lr0", prior="real", reward="oracle", loss="crps", update="round",
          anchor=0.0, seeds=[0], lora_rank=0, trainable="full", lr=0.0, adversary="none",
          max_steps=20),
+    # G1 (LoRA variant): exercises the decoder LoRA wrap. B is zero-initialized,
+    # so at lr=0 this must reproduce the released model too (I2).
+    dict(name="g1_released_lr0_lora", prior="real", reward="oracle", loss="crps", update="round",
+         anchor=0.0, seeds=[0], lora_rank=16, trainable="auto", lr=0.0, adversary="none",
+         max_steps=20),
     dict(name="g2_uniform_full", prior="real", reward="oracle", loss="crps", update="round",
          anchor=0.003, seeds=[0, 1, 2], lora_rank=0, trainable="full", lr=1e-6,
          adversary="none", anchor_kind="l2sp", max_steps=2000),

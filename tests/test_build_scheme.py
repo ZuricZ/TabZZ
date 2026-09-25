@@ -64,6 +64,25 @@ def test_gate_configs_exist():
     assert g2.scheme_cfg.anchor == "l2sp" and g2.model_cfg.lora_rank == 0
 
 
+def test_gate_g1_lora_variant_matches_g1_except_lora():
+    """I2: g1_released_lr0_lora exercises the decoder LoRA wrap. B is
+    zero-initialized, so at lr=0 it must reproduce the released model, same
+    as the non-LoRA g1 gate.
+    """
+    g1, g1_lora = CONFIGS["g1_released_lr0"], CONFIGS["g1_released_lr0_lora"]
+    assert g1_lora.model_cfg.lora_rank == 16
+    assert g1_lora.model_cfg.trainable == "auto"
+    assert g1_lora.training_cfg.lr == 0.0
+    assert g1_lora.scheme_cfg.adversary == "none"
+    assert g1_lora.prior == g1.prior
+    assert g1_lora.reward == g1.reward
+    assert g1_lora.loss == g1.loss
+    assert g1_lora.update == g1.update
+    assert g1_lora.anchor == g1.anchor
+    assert g1_lora.seeds == g1.seeds
+    assert g1_lora.training_cfg.max_steps == g1.training_cfg.max_steps
+
+
 def test_released_init_decoupled_from_update():
     """init comes from scheme_cfg, not from update== 'round'."""
     for c in CONFIGS.values():
