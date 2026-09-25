@@ -59,8 +59,8 @@ def test_distill_penalty_increases_with_deviation():
 def test_penalty_zero_at_reference():
     model = tiny_regression_model()
     b = RegressionMockPrior().sample(2, generator=torch.Generator().manual_seed(0))
-    assert float(L2SPAnchor(model, 1.0).penalty(model, b)) == 0.0
-    assert float(DistillAnchor(model, 1.0).penalty(model, b)) < 1e-10
+    assert float(L2SPAnchor(model, 1.0).penalty(model, b).detach()) == 0.0
+    assert float(DistillAnchor(model, 1.0).penalty(model, b).detach()) < 1e-10
 
 
 def test_refresh_resnapshots():
@@ -70,6 +70,6 @@ def test_refresh_resnapshots():
         for p in model.trainable_parameters():
             p.add_(0.1)
     b = RegressionMockPrior().sample(2, generator=torch.Generator().manual_seed(0))
-    assert float(a.penalty(model, b)) > 0
+    assert float(a.penalty(model, b).detach()) > 0
     a.refresh(model)
-    assert float(a.penalty(model, b)) == 0.0
+    assert float(a.penalty(model, b).detach()) == 0.0
