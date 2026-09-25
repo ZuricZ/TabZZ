@@ -96,11 +96,12 @@ def test_cosine_schedule_lr_rises_then_falls():
     loss_fn = make_loss("crps", num_quantiles=999)
     scheme = _build(loss_fn, max_steps=6, lr_schedule="cosine", warmup_steps=2)
     g = torch.Generator().manual_seed(0)
-    lrs = [scheme.optimizer.param_groups[0]["lr"]]
+    lrs = []
     for _ in range(6):
         metrics = scheme.step(g)
         assert "lr" in metrics
-        lrs.append(metrics["lr"])
+        lrs.append(metrics["lr"])  # the lr actually used for this step
+    lrs.append(scheme.optimizer.param_groups[0]["lr"])  # lr after the final decay
 
     peak_idx = lrs.index(max(lrs))
     assert peak_idx > 0, f"lr never rose above its warmup start: {lrs}"

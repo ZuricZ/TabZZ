@@ -189,6 +189,7 @@ class TrainingScheme:
             total = total + pen
         total.backward()
         nn.utils.clip_grad_norm_(self._theta_params, self.grad_clip)
+        lr_used = self.optimizer.param_groups[0]["lr"]
         self.optimizer.step()
         if self.scheduler is not None:
             self.scheduler.step()
@@ -220,6 +221,6 @@ class TrainingScheme:
             "valid_frac": float(wb.valid.float().mean().item()),
             "anchor": anchor_val,
             "refreshed": refreshed,
-            "lr": self.optimizer.param_groups[0]["lr"],
+            "lr": lr_used,
             **adv_metrics,
         }
