@@ -176,7 +176,9 @@ def normalize_name(name: str) -> str:
     return "".join(tokens)
 
 
-def assert_disjoint(dev: list[tuple[str, TaskData]], eval_: list[tuple[str, TaskData]]) -> list[str]:
+def assert_disjoint(
+    dev: list[tuple[str, TaskData]], eval_: list[tuple[str, TaskData]]
+) -> list[str]:
     """Check the dev pool and an eval set for shared datasets.
 
     Two hard-error signals, checked first — any match raises:
@@ -266,7 +268,9 @@ def assert_disjoint(dev: list[tuple[str, TaskData]], eval_: list[tuple[str, Task
                 ratio = difflib.SequenceMatcher(None, norm, dn).ratio()
                 contained = (norm in dn or dn in norm) and min(len(norm), len(dn)) >= _FUZZY_MIN_LEN
                 if ratio >= _FUZZY_RATIO or contained:
-                    warnings.append(f"possible overlap [fuzzy-name]: {n} ~ {dorig} (similarity {ratio:.2f})")
+                    warnings.append(
+                        f"possible overlap [fuzzy-name]: {n} ~ {dorig} (similarity {ratio:.2f})"
+                    )
     if errors:
         raise ValueError("dev/eval overlap: " + "; ".join(errors))
     return warnings

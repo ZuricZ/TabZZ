@@ -306,7 +306,8 @@ def _prior(**kw):
     from tabzz.config.base import LearnableHPConfig, PriorConfig
     from tabzz.priors.learnable_hp_prior import LearnableHPPrior
 
-    return LearnableHPPrior(LearnableHPConfig(), PriorConfig(task="regression", batch_size=4, max_seq_len=32, **kw))
+    prior_cfg = PriorConfig(task="regression", batch_size=4, max_seq_len=32, **kw)
+    return LearnableHPPrior(LearnableHPConfig(), prior_cfg)
 
 
 def test_phi0_log_std_is_log_of_quarter_band():
@@ -329,7 +330,8 @@ def test_trunc_hps_stay_in_band_at_phi0():
         hp, _, _ = p._sample_hp_values()
         for name in ("noise_std", "init_std", "num_layers", "hidden_dim", "num_causes"):
             c = DEFAULT_SAMPLED_HP[name]
-            assert float(c.get("lower_bound", 0.0)) <= hp[name] <= c["max_mean"] + 1e-6, (name, hp[name])
+            lower, upper = float(c.get("lower_bound", 0.0)), c["max_mean"] + 1e-6
+            assert lower <= hp[name] <= upper, (name, hp[name])
 
 
 def test_tree_draw_masks_mlp_only_hps():
@@ -339,7 +341,8 @@ def test_tree_draw_masks_mlp_only_hps():
     p = _prior()
     _, lp, _ = p._sample_hp_values(used=p._used_hps("tree_scm"))
     lp.backward()
-    assert p.phi["hidden_dim_log_mean"].grad is None or float(p.phi["hidden_dim_log_mean"].grad.abs()) == 0.0
+    hd_grad = p.phi["hidden_dim_log_mean"].grad
+    assert hd_grad is None or float(hd_grad.abs()) == 0.0
     assert p.phi["noise_std_log_mean"].grad is not None
     assert all(torch.isfinite(v.grad).all() for v in p.phi.values() if v.grad is not None)
 

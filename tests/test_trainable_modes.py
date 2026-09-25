@@ -6,7 +6,8 @@ from tests.helpers import tiny_regression_model
 
 
 def _lora_numel(module):
-    return sum(m.A.weight.numel() + m.B.weight.numel() for m in module.modules() if isinstance(m, LoRALinear))
+    lora_mods = (m for m in module.modules() if isinstance(m, LoRALinear))
+    return sum(m.A.weight.numel() + m.B.weight.numel() for m in lora_mods)
 
 
 def test_lora_mode_trains_only_ab():

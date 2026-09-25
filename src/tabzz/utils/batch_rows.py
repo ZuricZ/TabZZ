@@ -68,7 +68,9 @@ def split_query_rows(
     n = int(batch.train_sizes.min().item())
     m = int(batch.X.shape[1]) - n
     if m < 2:
-        raise ValueError(f"cross-fitting needs >= 2 query rows, got {m} (T={batch.X.shape[1]}, context={n})")
+        raise ValueError(
+            f"cross-fitting needs >= 2 query rows, got {m} (T={batch.X.shape[1]}, context={n})"
+        )
     perm = torch.randperm(m, generator=generator) + n
     half = m // 2
     return select_query_rows(batch, perm[:half]), select_query_rows(batch, perm[half:])

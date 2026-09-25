@@ -11,7 +11,12 @@ from tabzz.eval.tabarena.overlap import (
 
 
 def _td(i, y):
-    return TaskData(task_id=i, X=np.zeros((len(y), 2)), y=np.asarray(y, float), categorical_mask=np.zeros(2, bool))
+    return TaskData(
+        task_id=i,
+        X=np.zeros((len(y), 2)),
+        y=np.asarray(y, float),
+        categorical_mask=np.zeros(2, bool),
+    )
 
 
 # --- fingerprint (strict) --------------------------------------------------
@@ -146,14 +151,18 @@ def test_unrelated_normal_targets_do_not_raise():
 
 
 def test_disjoint_passes():
-    assert assert_disjoint([("a", _td(1, np.arange(5.0)))], [("zzzzzzzzz", _td(2, np.arange(1000.0)))]) == []
+    dev = [("a", _td(1, np.arange(5.0)))]
+    ev = [("zzzzzzzzz", _td(2, np.arange(1000.0)))]
+    assert assert_disjoint(dev, ev) == []
 
 
 def test_unrelated_binary_targets_do_not_raise():
     rng = np.random.default_rng(9)
     y_dev = rng.integers(0, 2, size=30).astype(float)
     y_eval = rng.integers(0, 2, size=30).astype(float)
-    assert assert_disjoint([("dev_binary_alpha", _td(1, y_dev))], [("eval_binary_beta", _td(2, y_eval))]) == []
+    dev = [("dev_binary_alpha", _td(1, y_dev))]
+    ev = [("eval_binary_beta", _td(2, y_eval))]
+    assert assert_disjoint(dev, ev) == []
 
 
 def test_fuzzy_name_match_warns_but_does_not_raise():

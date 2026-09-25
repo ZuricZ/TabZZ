@@ -21,7 +21,9 @@ def main() -> None:
 
     dev = load_dev_pool(suite_id=args.suite)
 
-    ev_src = BeyondArenaSource(max_instances=args.max_instances, task_types=tuple(args.split_types.split(",")))
+    ev_src = BeyondArenaSource(
+        max_instances=args.max_instances, task_types=tuple(args.split_types.split(","))
+    )
     ev = [(s.name, ev_src.load_task(s.task_id)) for s in ev_src.list_regression_tasks()]
     warnings = assert_disjoint(dev, ev)
     for kind, ws in group_warnings(warnings).items():

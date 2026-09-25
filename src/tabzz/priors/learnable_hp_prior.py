@@ -27,7 +27,10 @@ _REPARAM_HPS = ("init_std", "noise_std")
 
 # HPs a TreeSCM never reads, and HPs regression never reads (audit F12).
 _MLP_ONLY_HPS = frozenset(
-    {"mlp_activations", "block_wise_dropout", "mlp_dropout_prob", "num_layers", "hidden_dim", "init_std", "is_causal"}
+    {
+        "mlp_activations", "block_wise_dropout", "mlp_dropout_prob", "num_layers",
+        "hidden_dim", "init_std", "is_causal",
+    }
 )
 _CLASSIFICATION_ONLY_HPS = frozenset({"multiclass_type"})
 
@@ -35,7 +38,9 @@ _CLASSIFICATION_ONLY_HPS = frozenset({"multiclass_type"})
 _MIX_PROBAS: tuple[float, float] = (0.7, 0.3)
 
 
-def _trunc_normal_sample(dist: torch.distributions.Normal, a: float, b: float) -> tuple[Tensor, Tensor]:
+def _trunc_normal_sample(
+    dist: torch.distributions.Normal, a: float, b: float
+) -> tuple[Tensor, Tensor]:
     """Inverse-CDF sample from Normal truncated to [a, b] and its truncated log-prob.
 
     Args:
@@ -286,13 +291,17 @@ class LearnableHPPrior(nn.Module, Prior):
             # Phase 1: serial — HP sampling + log_prob (grad-carrying) + RNG draws
             hp_dicts, log_probs_list, num_features_list, reparam_list, ptypes = [], [], [], [], []
             for _ in range(batch_size):
-                ptype = sample_prior_type(allow_tree=True, reparam=self.reparam, mix_probas=_MIX_PROBAS)
+                ptype = sample_prior_type(
+                    allow_tree=True, reparam=self.reparam, mix_probas=_MIX_PROBAS
+                )
                 hp_dict, lp, rt = self._sample_hp_values(used=self._used_hps(ptype))
                 hp_dicts.append(hp_dict)
                 log_probs_list.append(lp)
                 reparam_list.append(rt)
                 ptypes.append(ptype)
-                num_features_list.append(int(np.random.randint(cfg.min_features, cfg.max_features + 1)))
+                num_features_list.append(
+                    int(np.random.randint(cfg.min_features, cfg.max_features + 1))
+                )
 
             # Per-dataset seeds (audit F14): each dataset's generation depends only
             # on its own seed, not on thread scheduling, so batches are bit-identical
@@ -380,9 +389,12 @@ class LearnableHPPrior(nn.Module, Prior):
                 ):
                     rejected += 1
                     attempts += 1
-                    ptype = sample_prior_type(allow_tree=True, reparam=self.reparam, mix_probas=_MIX_PROBAS)
+                    ptype = sample_prior_type(
+                        allow_tree=True, reparam=self.reparam, mix_probas=_MIX_PROBAS
+                    )
                     hp_dict, lp, rt = self._sample_hp_values(used=self._used_hps(ptype))
-                    hp_dicts[i], log_probs_list[i], reparam_list[i], ptypes[i] = hp_dict, lp, rt, ptype
+                    hp_dicts[i], log_probs_list[i] = hp_dict, lp
+                    reparam_list[i], ptypes[i] = rt, ptype
                     results[i] = (
                         generate_reparam_dataset(
                             hp_dict=hp_dict,
@@ -394,7 +406,9 @@ class LearnableHPPrior(nn.Module, Prior):
                             device=self.device,
                         )
                         if self.reparam
-                        else _gen(hp_dict, num_features_list[i], ptype, ds_seeds[i] + 1000 * attempts)
+                        else _gen(
+                            hp_dict, num_features_list[i], ptype, ds_seeds[i] + 1000 * attempts
+                        )
                     )
             self.last_rejection_rate = rejected / max(1, batch_size + rejected)
             self.last_prior_types = ptypes

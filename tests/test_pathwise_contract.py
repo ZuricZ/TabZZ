@@ -40,7 +40,8 @@ class ToyPathwiseAdversary(Adversary):
         self.record = {}
 
     def step(self, ctx):
-        self.record["w_grad_before"] = None if self.prior.w.grad is None else self.prior.w.grad.clone()
+        w_grad = self.prior.w.grad
+        self.record["w_grad_before"] = None if w_grad is None else w_grad.clone()
         self.record["theta_frozen"] = all(not p.requires_grad for p in ctx_theta(ctx))
         self.opt.zero_grad()
         obj = ctx.reward.objective(ctx.model, ctx.weighted[0].batch).mean()
@@ -65,7 +66,10 @@ def _scheme(reward_kind="raw", reset_every=0):
     torch.manual_seed(0)
     model = tiny_regression_model()
     loss_fn = make_loss("crps", num_quantiles=999)
-    reward = RawLossReward(loss_fn) if reward_kind == "raw" else RegretReward(loss_fn, OracleBaseline(loss_fn))
+    if reward_kind == "raw":
+        reward = RawLossReward(loss_fn)
+    else:
+        reward = RegretReward(loss_fn, OracleBaseline(loss_fn))
     adv = ToyPathwiseAdversary(ToyLinearSCMPrior())
     opt = torch.optim.SGD(model.trainable_parameters(), lr=1e-3)
     cfg = SchemeConfig(init="scratch", cross_fit=False, adversary_reset_every=reset_every)
@@ -114,8 +118,12 @@ def test_reshape_hp_reparam_pathwise_reaches_init_std_phi():
     )
     s = build_scheme(
         SchemeConfig(init="scratch", adversary="reshape_hp", cross_fit=False),
-        model=tiny_regression_model(), prior=prior, loss_fn=make_loss("crps", num_quantiles=999),
-        baseline=None, lr=1e-3, learnable_hp_cfg=LearnableHPConfig(entropy_weight=0.0, kl_scale=0.0),
+        model=tiny_regression_model(),
+        prior=prior,
+        loss_fn=make_loss("crps", num_quantiles=999),
+        baseline=None,
+        lr=1e-3,
+        learnable_hp_cfg=LearnableHPConfig(entropy_weight=0.0, kl_scale=0.0),
     )
     assert s.adversary.mode == "pathwise"
     before = prior.phi["init_std_log_mean"].detach().clone()

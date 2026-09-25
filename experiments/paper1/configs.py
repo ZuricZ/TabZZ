@@ -200,7 +200,9 @@ def _make_headline(
             lora_rank = 0
 
     init = "released" if (update == "round" and not tiny) else "scratch"
-    model_cfg = _tiny_model(lora_rank) if tiny else _full_model(lora_rank, pretrained=init == "released")
+    model_cfg = (
+        _tiny_model(lora_rank) if tiny else _full_model(lora_rank, pretrained=init == "released")
+    )
     model_cfg.trainable = trainable
     prior_cfg = _tiny_prior() if tiny else _full_prior()
     training_cfg = _tiny_training(seeds[0]) if tiny else _full_training(seeds[0])

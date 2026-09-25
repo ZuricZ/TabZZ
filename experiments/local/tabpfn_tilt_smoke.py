@@ -16,7 +16,6 @@ import sys
 from pathlib import Path
 
 import numpy as np
-import torch
 
 CKPT_DIR = Path("runs/paper1/checkpoints")
 PY = sys.executable

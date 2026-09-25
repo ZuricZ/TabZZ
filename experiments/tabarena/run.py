@@ -154,7 +154,10 @@ def main() -> None:
         # the optional `openml` dependency and its own network/cache access).
         from tabzz.eval.tabarena.overlap import assert_disjoint, group_warnings, load_dev_pool
 
-        print(f"Checking dev-pool (OpenML suite {args.suite}) / eval-set (BeyondArena) overlap (F19)...")
+        print(
+            f"Checking dev-pool (OpenML suite {args.suite}) / eval-set (BeyondArena) "
+            "overlap (F19)..."
+        )
         dev_pool = load_dev_pool(suite_id=args.suite)
         eval_pool = [(s.name, source.load_task(s.task_id)) for s in specs]
         try:
@@ -218,7 +221,9 @@ def main() -> None:
         model_cfg = ModelConfig(task="regression", num_quantiles=args.num_quantiles)
         predictor = FinetunePredictor(model_cfg, device=args.device)
 
-    pred_ens = 1 if args.loaded_checkpoint is not None or args.mode == "finetune" else args.n_estimators
+    pred_ens = (
+        1 if args.loaded_checkpoint is not None or args.mode == "finetune" else args.n_estimators
+    )
     ref_ens = args.n_estimators if args.reward == "tabpfn" else 1
     if args.reward == "tabpfn" and pred_ens != ref_ens and not args.allow_ensemble_mismatch:
         raise SystemExit(

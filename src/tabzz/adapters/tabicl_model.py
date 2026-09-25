@@ -91,7 +91,8 @@ class TabICLModel(Model):
         # Grouped col-embedder (released model) rejects the per-dataset d tensor;
         # forward_train then forwards each dataset separately. Non-grouped models
         # (col_feature_group=False) take the whole batch with d in one pass.
-        self._grouped = bool(getattr(getattr(self.module, "col_embedder", None), "feature_group", False))
+        col_embedder = getattr(self.module, "col_embedder", None)
+        self._grouped = bool(getattr(col_embedder, "feature_group", False))
         if cfg.lora_rank > 0:
             from tabzz.adapters.lora import apply_lora
 

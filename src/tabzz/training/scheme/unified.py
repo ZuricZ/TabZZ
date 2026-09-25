@@ -116,7 +116,7 @@ class TrainingScheme:
     @property
     def batch_size(self) -> int:
         """Datasets per batch, read from the controlled prior."""
-        return int(getattr(self.adversary.prior, "batch_size"))
+        return int(self.adversary.prior.batch_size)
 
     def _refresh(self, generator: torch.Generator) -> dict:
         k = 1 if self.adversary.mode == "pathwise" else self.cfg.reward_refresh_every
@@ -124,11 +124,13 @@ class TrainingScheme:
         if self.adversary.mode == "pathwise":
             return {}
         with _frozen(self._theta_params):
-            return self.adversary.step(AdversaryContext(self.model, self.reward, list(self._queue), self._step))
+            ctx = AdversaryContext(self.model, self.reward, list(self._queue), self._step)
+            return self.adversary.step(ctx)
 
     def _aggregate(self, per_loss: torch.Tensor, weights: torch.Tensor, generator: torch.Generator):
         if self.cfg.weighting == "resample":
-            idx = torch.multinomial(weights.detach().cpu().float(), per_loss.shape[0], replacement=True, generator=generator)
+            w = weights.detach().cpu().float()
+            idx = torch.multinomial(w, per_loss.shape[0], replacement=True, generator=generator)
             return per_loss[idx.to(per_loss.device)].mean()
         return reweight_loss(per_loss, weights)
 
@@ -164,12 +166,18 @@ class TrainingScheme:
 
         if self.adversary.mode == "pathwise":
             with _frozen(self._theta_params):
-                adv_metrics = self.adversary.step(AdversaryContext(self.model, self.reward, [wb], self._step))
+                ctx = AdversaryContext(self.model, self.reward, [wb], self._step)
+                adv_metrics = self.adversary.step(ctx)
 
         self._step += 1
         if self.cfg.adversary_reset_every and self._step % self.cfg.adversary_reset_every == 0:
             self.adversary.reset()
-        if self.anchor is not None and self.cfg.anchor_refresh_every and self._step % self.cfg.anchor_refresh_every == 0:
+        refresh_anchor = (
+            self.anchor is not None
+            and self.cfg.anchor_refresh_every
+            and self._step % self.cfg.anchor_refresh_every == 0
+        )
+        if refresh_anchor:
             self.anchor.refresh(self.model)
 
         return {

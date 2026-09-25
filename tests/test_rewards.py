@@ -77,7 +77,8 @@ def test_raw_loss_reward_objective_has_grad_to_data():
     obj = RawLossReward(_crps()).objective(model, replace(b, X=X))
     obj.sum().backward()
     assert X.grad is not None and X.grad.abs().sum() > 0
-    assert RawLossReward(_crps()).differentiable and not RegretReward(_crps(), OracleBaseline(_crps())).differentiable
+    assert RawLossReward(_crps()).differentiable
+    assert not RegretReward(_crps(), OracleBaseline(_crps())).differentiable
 
 
 def test_tilted_prior_cross_fit_ess_and_logprob_capture():
@@ -103,7 +104,9 @@ def test_tilted_prior_cross_fit_ess_and_logprob_capture():
 
 def test_tilted_prior_legacy_constructor_still_works():
     loss_fn = _crps()
-    tp = TiltedPrior(RegressionMockPrior(), tiny_regression_model(), OracleBaseline(loss_fn), loss_fn, beta=0.0)
+    tp = TiltedPrior(
+        RegressionMockPrior(), tiny_regression_model(), OracleBaseline(loss_fn), loss_fn, beta=0.0
+    )
     wb = tp.sample(2, generator=torch.Generator().manual_seed(0))
     assert torch.allclose(wb.weights, torch.full((2,), 0.5))
     assert wb.loss_batch is wb.batch and wb.valid.all()

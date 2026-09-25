@@ -16,7 +16,7 @@ class ModelConfig:
     lora_rank: int = 0  # 0 = disabled; {4, 16, 64} for LoRA
     lora_alpha: float = 16.0  # LoRA scaling (effective scale = alpha/rank)
     lora_stages: list[str] = field(default_factory=lambda: ["icl", "head"])
-    trainable: str = "auto"  # "auto" | "lora" | "full" | "head" — auto = lora if lora_rank>0 else full
+    trainable: str = "auto"  # "auto"|"lora"|"full"|"head" — auto = lora if lora_rank>0 else full
     embed_dim: int = 128
     col_num_blocks: int = 3
     col_nhead: int = 4

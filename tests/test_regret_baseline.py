@@ -123,8 +123,9 @@ def test_regret_baseline_parallel_matches_sequential():
     # dataset size (histgbr's OOF cross_val_predict makes each fit k× more
     # expensive, audit F18, and this test fits it twice — seq and par).
     batch = _reg_batch(B=8, T=24, H=3, train_n=16)
-    seq = RegretBaseline(CRPSLoss(99), num_quantiles=99, num_ref_quantiles=49, backend="histgbr", n_jobs=1)(batch)
-    par = RegretBaseline(CRPSLoss(99), num_quantiles=99, num_ref_quantiles=49, backend="histgbr", n_jobs=2)(batch)
+    kw = dict(num_quantiles=99, num_ref_quantiles=49, backend="histgbr")
+    seq = RegretBaseline(CRPSLoss(99), n_jobs=1, **kw)(batch)
+    par = RegretBaseline(CRPSLoss(99), n_jobs=2, **kw)(batch)
     assert torch.allclose(seq, par)
 
 
@@ -159,4 +160,5 @@ def test_default_ref_quantiles_is_199():
     from tabzz.losses.registry import make_loss
     from tabzz.priors.baselines import RegretBaseline
 
-    assert RegretBaseline(make_loss("crps", num_quantiles=999), backend="histgbr").num_ref_quantiles == 199
+    rb = RegretBaseline(make_loss("crps", num_quantiles=999), backend="histgbr")
+    assert rb.num_ref_quantiles == 199

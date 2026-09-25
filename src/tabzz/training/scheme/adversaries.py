@@ -124,7 +124,9 @@ class ReinforceHPAdversary(Adversary):
         guard_cfg: Trust-region settings.
     """
 
-    def __init__(self, prior, phi_optimizer: torch.optim.Optimizer, guard_cfg: LearnableHPConfig) -> None:
+    def __init__(
+        self, prior, phi_optimizer: torch.optim.Optimizer, guard_cfg: LearnableHPConfig
+    ) -> None:
         super().__init__(prior)
         self.phi_optimizer = phi_optimizer
         self.guard_cfg = guard_cfg
@@ -190,7 +192,11 @@ class FamilyMixtureAdversary(Adversary):
     within_batch_tilt = False
 
     def __init__(
-        self, prior: FamilyMixturePrior, ema: float = 0.1, ess_target_frac: float = 0.5, beta_max: float = 1e4
+        self,
+        prior: FamilyMixturePrior,
+        ema: float = 0.1,
+        ess_target_frac: float = 0.5,
+        beta_max: float = 1e4,
     ) -> None:
         super().__init__(prior)
         self.ema = ema
@@ -205,7 +211,9 @@ class FamilyMixtureAdversary(Adversary):
             if fam is None or not bool(wb.valid.any()):
                 continue
             m = float(wb.excess[wb.valid].mean().item())
-            self.gbar[fam] = m if fam not in self.gbar else (1 - self.ema) * self.gbar[fam] + self.ema * m
+            self.gbar[fam] = (
+                m if fam not in self.gbar else (1 - self.ema) * self.gbar[fam] + self.ema * m
+            )
         if not self.gbar:
             return {}
         fill = sum(self.gbar.values()) / len(self.gbar)
@@ -213,7 +221,8 @@ class FamilyMixtureAdversary(Adversary):
         beta = solve_beta_for_ess(g, self.ess_target_frac, beta_max=self.beta_max)
         self.prior.logits = beta * g
         probs = self.prior.probs()
-        return {"family_beta": beta, **{f"pi_{n}": float(p) for n, p in zip(self.prior.names, probs, strict=True)}}
+        pis = {f"pi_{n}": float(p) for n, p in zip(self.prior.names, probs, strict=True)}
+        return {"family_beta": beta, **pis}
 
     def reset(self) -> None:
         """Forget ḡ and return to the uniform mixture."""

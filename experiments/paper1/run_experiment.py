@@ -87,7 +87,10 @@ def _run(cfg, model, prior, loss_fn, baseline, seed: int):
     for step in range(n):
         metrics = scheme.step(g)
         if step % cfg.training_cfg.eval_every == 0 or step == n - 1:
-            extra = "".join(f"  {k}={v:.4f}" for k, v in metrics.items() if k.startswith(("kl_phi", "pi_", "family_beta")))
+            extra = "".join(
+                f"  {k}={v:.4f}" for k, v in metrics.items()
+                if k.startswith(("kl_phi", "pi_", "family_beta"))
+            )
             print(
                 f"  step={step:5d}  loss={metrics['loss']:.4f}  excess={metrics['mean_excess']:.4f}"
                 f"  beta={metrics['beta']:.3f}{'(SAT)' if metrics['beta_saturated'] else ''}"
@@ -157,7 +160,9 @@ def main() -> None:
         "Higher = faster prior reshaping. No effect unless prior='learnable'.",
     )
     parser.add_argument("--lr", type=float, default=None, help="Override training_cfg.lr.")
-    parser.add_argument("--gamma", type=float, default=None, help="Override scheme_cfg.gamma (anchor weight).")
+    parser.add_argument(
+        "--gamma", type=float, default=None, help="Override scheme_cfg.gamma (anchor weight)."
+    )
     args = parser.parse_args()
 
     from experiments.paper1.configs import CONFIGS

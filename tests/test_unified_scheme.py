@@ -5,7 +5,12 @@ from tabzz.config.base import LearnableHPConfig, SchemeConfig
 from tabzz.losses.registry import make_loss
 from tabzz.priors.baselines import OracleBaseline, ProgressBaseline
 from tabzz.priors.rewards import RegretReward
-from tabzz.training.scheme.adversaries import Adversary, NoAdversary, ReinforceHPAdversary, ReweightAdversary
+from tabzz.training.scheme.adversaries import (
+    Adversary,
+    NoAdversary,
+    ReinforceHPAdversary,
+    ReweightAdversary,
+)
 from tabzz.training.scheme.unified import TrainingScheme, validate_combination
 from tests.helpers import RegressionMockPrior, tiny_regression_model
 
@@ -48,7 +53,8 @@ def test_resample_weighting_runs():
 
 def test_scheme_reports_beta_saturation():
     m = _scheme().step(torch.Generator().manual_seed(0))
-    for k in ("loss", "mean_excess", "beta", "beta_saturated", "ess_frac", "valid_frac", "refreshed"):
+    keys = ("loss", "mean_excess", "beta", "beta_saturated", "ess_frac", "valid_frac", "refreshed")
+    for k in keys:
         assert k in m
 
 
@@ -70,7 +76,7 @@ def test_scheme_all_invalid_batch_trains():
 
 def test_progress_baseline_is_driven():
     """F9: ProgressBaseline gets update() every step via Reward.observe."""
-    loss_fn = make_loss("crps", num_quantiles=999)
+    make_loss("crps", num_quantiles=999)
     base = ProgressBaseline()
     s = _scheme(baseline=base)
     s.step(torch.Generator().manual_seed(0))

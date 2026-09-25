@@ -80,4 +80,6 @@ def build_scheme(
         anchor = L2SPAnchor(model, cfg.gamma)
     elif cfg.anchor == "distill":
         anchor = DistillAnchor(model, cfg.gamma)
-    return TrainingScheme(model, adversary, reward, loss_fn, optimizer, cfg, anchor=anchor, grad_clip=grad_clip)
+    return TrainingScheme(
+        model, adversary, reward, loss_fn, optimizer, cfg, anchor=anchor, grad_clip=grad_clip
+    )

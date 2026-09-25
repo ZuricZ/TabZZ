@@ -24,7 +24,10 @@ def _tree_model() -> str:
     if _HAS_XGBOOST:
         return "xgboost"
     if not _warned:
-        warnings.warn("xgboost not installed; TreeSCM falls back to extra_trees (upstream uses xgboost)")
+        warnings.warn(
+            "xgboost not installed; TreeSCM falls back to extra_trees (upstream uses xgboost)",
+            stacklevel=2,
+        )
         _warned = True
     return "extra_trees"
 

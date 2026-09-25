@@ -14,7 +14,8 @@ from tests.helpers import RegressionMockPrior
 
 
 def _wb(g, valid=None, log_prob=None, family=None):
-    b = RegressionMockPrior(batch_size=len(g)).sample(len(g), generator=torch.Generator().manual_seed(0))
+    gen = torch.Generator().manual_seed(0)
+    b = RegressionMockPrior(batch_size=len(g)).sample(len(g), generator=gen)
     g = torch.tensor(g, dtype=torch.float32)
     return WeightedBatch(
         batch=b, weights=torch.full_like(g, 1 / len(g)), excess=g,
@@ -85,7 +86,8 @@ def test_family_adversary_upweights_high_regret_family():
     fams = {"a": RegressionMockPrior(batch_size=4), "b": RegressionMockPrior(batch_size=4)}
     prior = FamilyMixturePrior(fams)
     adv = FamilyMixtureAdversary(prior, ema=1.0, ess_target_frac=0.9)
-    adv.step(AdversaryContext(None, None, [_wb([0.5] * 4, family="a"), _wb([0.0, 0.1, 0.0, 0.1], family="b")], 0))
+    batches = [_wb([0.5] * 4, family="a"), _wb([0.0, 0.1, 0.0, 0.1], family="b")]
+    adv.step(AdversaryContext(None, None, batches, 0))
     p = prior.probs()
     assert p[prior.names.index("a")] > p[prior.names.index("b")]
 

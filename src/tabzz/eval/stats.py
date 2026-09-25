@@ -128,7 +128,7 @@ def paired_task_level(
     try:
         m = a1.merge(b1, on=k, suffixes=("_a", "_b"), validate="one_to_one")
     except pd.errors.MergeError as e:
-        raise ValueError(f"Duplicate keys remain after seed-average: {e}")
+        raise ValueError(f"Duplicate keys remain after seed-average: {e}") from e
 
     # Compute differences
     va, vb = m[f"{value}_a"].to_numpy(float), m[f"{value}_b"].to_numpy(float)

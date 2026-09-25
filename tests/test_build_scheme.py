@@ -30,7 +30,8 @@ def test_build_reshape_hp_uses_adam_without_weight_decay():
     from tabzz.config.base import PriorConfig
     from tabzz.priors.learnable_hp_prior import LearnableHPPrior
 
-    prior = LearnableHPPrior(LearnableHPConfig(), PriorConfig(task="regression", batch_size=2, max_seq_len=32))
+    prior_cfg = PriorConfig(task="regression", batch_size=2, max_seq_len=32)
+    prior = LearnableHPPrior(LearnableHPConfig(), prior_cfg)
     s = _build("reshape_hp", prior=prior)
     assert isinstance(s.adversary, ReinforceHPAdversary)
     opt = s.adversary.phi_optimizer
@@ -88,7 +89,8 @@ def test_reshape_hp_rejects_missing_learnable_hp_cfg():
     from tabzz.config.base import PriorConfig
     from tabzz.priors.learnable_hp_prior import LearnableHPPrior
 
-    prior = LearnableHPPrior(LearnableHPConfig(), PriorConfig(task="regression", batch_size=2, max_seq_len=32))
+    prior_cfg = PriorConfig(task="regression", batch_size=2, max_seq_len=32)
+    prior = LearnableHPPrior(LearnableHPConfig(), prior_cfg)
     loss_fn = make_loss("crps", num_quantiles=999)
     with pytest.raises(ValueError):
         build_scheme(

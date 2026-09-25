@@ -63,8 +63,11 @@ class Reward(ABC):
         """
         raise NotImplementedError(f"{type(self).__name__} is not differentiable")
 
-    def observe(self, mean_loss: float) -> None:
+    def observe(self, mean_loss: float) -> None:  # noqa: B027
         """Receive the batch-mean training loss after each θ step.
+
+        Optional hook: default no-op, since only rewards with an internal
+        moving reference (e.g. RegretReward's baseline) need it.
 
         Args:
             mean_loss: Unweighted mean per-dataset loss of the step.

@@ -38,7 +38,9 @@ def freeze_tilted_slice(
     """
     path = Path(path)
     if path.exists() and not overwrite:
-        raise FileExistsError(f"{path} exists; slices are pre-registered — pass overwrite=True deliberately")
+        raise FileExistsError(
+            f"{path} exists; slices are pre-registered — pass overwrite=True deliberately"
+        )
     sel = released[released["fold"].isin(folds)]
     gap = (sel["crps"] - sel["ref_score"]).groupby(sel["task_id"]).mean()
     ids = sorted(int(t) for t in gap[gap > threshold].index)

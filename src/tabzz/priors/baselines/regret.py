@@ -162,7 +162,8 @@ class RegretBaseline(Baseline):
             # (audit F18 — flat tails understate spread and inflate the reference
             # CRPS).
             q = np.stack(
-                [interp_extrap(self._tau, self._ref_alphas, qa[r]) for r in range(qa.shape[0])], axis=0
+                [interp_extrap(self._tau, self._ref_alphas, qa[r]) for r in range(qa.shape[0])],
+                axis=0,
             )
             return q
 
@@ -185,7 +186,9 @@ class RegretBaseline(Baseline):
         mu = gbdt.predict(X_te)
         k = max(2, min(5, len(y_tr) // 4))
         k = min(k, len(y_tr))  # guard: never ask cross_val_predict for more folds than rows
-        oof = cross_val_predict(HistGradientBoostingRegressor(loss="squared_error"), X_tr, y_tr, cv=k)
+        oof = cross_val_predict(
+            HistGradientBoostingRegressor(loss="squared_error"), X_tr, y_tr, cv=k
+        )
         sigma = max(float((y_tr - oof).std()), 1e-6)
         return mu[:, None] + sigma * scipy_norm.ppf(self._tau)[None, :]
 
