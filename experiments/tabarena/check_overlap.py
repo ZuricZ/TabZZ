@@ -8,7 +8,7 @@ Usage::
 import argparse
 
 from tabzz.eval.tabarena import BeyondArenaSource
-from tabzz.eval.tabarena.overlap import assert_disjoint, load_dev_pool
+from tabzz.eval.tabarena.overlap import assert_disjoint, group_warnings, load_dev_pool
 
 
 def main() -> None:
@@ -24,8 +24,10 @@ def main() -> None:
     ev_src = BeyondArenaSource(max_instances=args.max_instances, task_types=tuple(args.split_types.split(",")))
     ev = [(s.name, ev_src.load_task(s.task_id)) for s in ev_src.list_regression_tasks()]
     warnings = assert_disjoint(dev, ev)
-    for w in warnings:
-        print(w)
+    for kind, ws in group_warnings(warnings).items():
+        print(f"{len(ws)} {kind} warning(s):")
+        for w in ws:
+            print(f"  {w}")
     print(f"OK: {len(dev)} dev datasets and {len(ev)} eval datasets are disjoint")
 
 

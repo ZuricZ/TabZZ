@@ -152,7 +152,7 @@ def main() -> None:
         # the dev pool method development is tuned on. Checking requires loading that
         # dev pool here, which this benchmark choice would not otherwise touch (needs
         # the optional `openml` dependency and its own network/cache access).
-        from tabzz.eval.tabarena.overlap import assert_disjoint, load_dev_pool
+        from tabzz.eval.tabarena.overlap import assert_disjoint, group_warnings, load_dev_pool
 
         print(f"Checking dev-pool (OpenML suite {args.suite}) / eval-set (BeyondArena) overlap (F19)...")
         dev_pool = load_dev_pool(suite_id=args.suite)
@@ -165,8 +165,10 @@ def main() -> None:
                 "dev pool (audit F19). Pass --skip-overlap-check to bypass (not recommended "
                 "for numbers that will be reported)."
             ) from e
-        for w in overlap_warnings:
-            print(w)
+        for kind, ws in group_warnings(overlap_warnings).items():
+            print(f"{len(ws)} {kind} warning(s):")
+            for w in ws:
+                print(f"  {w}")
         print(f"Overlap check OK: {len(dev_pool)} dev datasets vs {len(eval_pool)} eval datasets.")
     # --benchmark openml_suite has no separate eval suite loaded in this run (dev and
     # held_out are both drawn from the same OpenML catalog), so F19 does not apply here.

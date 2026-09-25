@@ -2,14 +2,19 @@ import numpy as np
 import pytest
 
 from tabzz.eval.tabarena.loader import TaskData
-from tabzz.eval.tabarena.overlap import assert_disjoint, fingerprint, normalize_name
+from tabzz.eval.tabarena.overlap import (
+    assert_disjoint,
+    coarse_fingerprint,
+    fingerprint,
+    normalize_name,
+)
 
 
 def _td(i, y):
     return TaskData(task_id=i, X=np.zeros((len(y), 2)), y=np.asarray(y, float), categorical_mask=np.zeros(2, bool))
 
 
-# --- fingerprint -------------------------------------------------------
+# --- fingerprint (strict) --------------------------------------------------
 
 
 def test_same_target_same_fingerprint_despite_row_order():
@@ -21,19 +26,6 @@ def test_fingerprint_invariant_to_affine_rescale_and_shift():
     y = np.random.default_rng(1).lognormal(size=500)
     rescaled = y * 2.54 + 17.0
     assert fingerprint(_td(1, y)) == fingerprint(_td(2, rescaled))
-
-
-def test_fingerprint_invariant_to_subsample():
-    # sigma=0.3/seed=33/sub_seed=14 verified empirically to give a
-    # comfortably non-borderline match (max per-quantile z-drift ~0.005,
-    # well inside the 0.05 rounding half-width) rather than a lucky
-    # rounding coincidence — see fingerprint()'s docstring for why 2000-row,
-    # 90%-subsample matches are not guaranteed in general at this precision.
-    y = np.random.default_rng(33).lognormal(sigma=0.3, size=2000)
-    rng = np.random.default_rng(14)
-    idx = rng.choice(len(y), size=1800, replace=False)
-    subsample = y[idx]
-    assert fingerprint(_td(1, y)) == fingerprint(_td(2, subsample))
 
 
 def test_fingerprint_none_for_binary_target():
@@ -50,6 +42,43 @@ def test_fingerprint_differs_for_different_continuous_distributions():
     normal = np.random.default_rng(3).normal(size=500)
     exponential = np.random.default_rng(3).exponential(size=500)
     assert fingerprint(_td(1, normal)) != fingerprint(_td(2, exponential))
+
+
+def test_fingerprint_not_invariant_to_subsample_by_design():
+    # Strict is deliberately narrow: a subsampled duplicate has a different n,
+    # so it must never strict-match (that's the coarse tier's job instead).
+    y = np.random.default_rng(2).lognormal(size=2000)
+    rng = np.random.default_rng(1000)
+    idx = rng.choice(len(y), size=1800, replace=False)
+    assert fingerprint(_td(1, y)) != fingerprint(_td(2, y[idx]))
+
+
+# --- coarse_fingerprint -----------------------------------------------------
+
+
+def test_coarse_fingerprint_none_for_binary_target():
+    y = np.random.default_rng(0).integers(0, 2, size=30).astype(float)
+    assert coarse_fingerprint(_td(1, y)) is None
+
+
+def test_coarse_overlap_warns_over_subsample_seeds_statistically():
+    # Statistical, not cherry-picked: over 20 fresh seeds, a fixed-scheme 90%
+    # subsample of a 2000-row lognormal target should trigger a coarse-content
+    # overlap warning in at least 18/20 cases. assert_disjoint's coarse check
+    # is a numeric tolerance on the raw (unrounded) coarse quantiles rather
+    # than exact equality of coarse_fingerprint's rounded string — see
+    # assert_disjoint's docstring for why exact-string matching at any fixed
+    # rounding can't hit this recall without destroying the tier's ability to
+    # tell unrelated datasets apart.
+    matches = 0
+    for seed in range(20):
+        y = np.random.default_rng(seed).lognormal(size=2000)
+        rng = np.random.default_rng(seed + 1000)
+        idx = rng.choice(len(y), size=1800, replace=False)
+        warnings = assert_disjoint([("dev_ds", _td(1, y))], [("eval_ds", _td(2, y[idx]))])
+        if any("coarse-content" in w for w in warnings):
+            matches += 1
+    assert matches >= 18
 
 
 # --- normalize_name ------------------------------------------------------
@@ -79,15 +108,7 @@ def test_overlap_by_content_raises():
 def test_overlap_by_rescaled_content_raises():
     y = np.random.default_rng(4).lognormal(size=500)
     with pytest.raises(ValueError, match="overlap"):
-        assert_disjoint([("dev_ds", _td(1, y))], [("eval_ds", _td(9, y * 2.54))])
-
-
-def test_overlap_by_subsampled_content_raises():
-    y = np.random.default_rng(33).lognormal(sigma=0.3, size=2000)
-    rng = np.random.default_rng(14)
-    idx = rng.choice(len(y), size=1800, replace=False)
-    with pytest.raises(ValueError, match="overlap"):
-        assert_disjoint([("dev_ds", _td(1, y))], [("eval_ds", _td(9, y[idx]))])
+        assert_disjoint([("dev_ds", _td(1, y))], [("eval_ds", _td(9, y * 2.54 + 17.0))])
 
 
 def test_overlap_by_name_raises():
@@ -106,15 +127,33 @@ def test_overlap_by_versioned_name_raises():
         )
 
 
+def test_renamed_subsampled_duplicate_does_not_raise_but_warns_coarse():
+    y = np.random.default_rng(2).lognormal(size=2000)
+    rng = np.random.default_rng(1000)
+    idx = rng.choice(len(y), size=1800, replace=False)
+    warnings = assert_disjoint(
+        [("dev_original_name", _td(1, y))],
+        [("eval_completely_different_name", _td(2, y[idx]))],
+    )
+    assert any("coarse-content" in w for w in warnings)
+
+
+def test_unrelated_normal_targets_do_not_raise():
+    y_dev = np.random.default_rng(11).normal(size=500)
+    y_eval = np.random.default_rng(22).normal(size=700)
+    # Must not raise; a coarse warning (content looks similar) is acceptable.
+    assert_disjoint([("dev_alpha", _td(1, y_dev))], [("eval_beta", _td(2, y_eval))])
+
+
 def test_disjoint_passes():
-    assert assert_disjoint([("a", _td(1, np.arange(5.0)))], [("b", _td(2, np.arange(9.0)))]) == []
+    assert assert_disjoint([("a", _td(1, np.arange(5.0)))], [("zzzzzzzzz", _td(2, np.arange(1000.0)))]) == []
 
 
 def test_unrelated_binary_targets_do_not_raise():
     rng = np.random.default_rng(9)
     y_dev = rng.integers(0, 2, size=30).astype(float)
     y_eval = rng.integers(0, 2, size=30).astype(float)
-    assert assert_disjoint([("dev_binary", _td(1, y_dev))], [("eval_binary", _td(2, y_eval))]) == []
+    assert assert_disjoint([("dev_binary_alpha", _td(1, y_dev))], [("eval_binary_beta", _td(2, y_eval))]) == []
 
 
 def test_fuzzy_name_match_warns_but_does_not_raise():
@@ -122,5 +161,4 @@ def test_fuzzy_name_match_warns_but_does_not_raise():
         [("concrete_compressive_strength", _td(1, np.arange(5.0)))],
         [("concrete_compressive_strength_extra", _td(2, np.arange(9.0)))],
     )
-    assert len(warnings) == 1
-    assert "possible overlap" in warnings[0]
+    assert any("fuzzy-name" in w for w in warnings)
