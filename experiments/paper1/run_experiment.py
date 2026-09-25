@@ -194,6 +194,11 @@ def main() -> None:
         cfg.training_cfg.lr = args.lr
     if args.gamma is not None:
         cfg.scheme_cfg.gamma = args.gamma
+    # CLI overrides set fields directly on the already-constructed dataclass,
+    # bypassing its own __post_init__ validation (M4): re-run it so a bad
+    # override (e.g. --refresh-every 0) fails fast with a clear message
+    # instead of surfacing later as a confusing error mid-training.
+    cfg.scheme_cfg.__post_init__()
 
     print(f"Running experiment: {cfg.name}")
     print(f"  prior={cfg.prior}, reward={cfg.reward}, loss={cfg.loss}")
