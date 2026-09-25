@@ -24,6 +24,8 @@ bench = [
     "pandas>=2.0",
     "datasets>=2.0",
     "huggingface_hub>=0.20",
+    # BeyondArena parquet reader when pyarrow is absent (it crashes after torch on Windows).
+    "fastparquet>=2024.2",
 ]
 # Everything needed to run the full test suite and the linter.
 dev = [
