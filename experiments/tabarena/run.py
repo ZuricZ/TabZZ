@@ -109,6 +109,15 @@ def main() -> None:
     )
     p.add_argument("--out", default=None, help="CSV output path.")
     p.add_argument(
+        "--seed",
+        type=int,
+        default=0,
+        help="Run seed: passed to FinetunePredictor's per-step context/target "
+        "partition (finetune mode) and recorded in every output row's 'seed' "
+        "column (M8), so per-seed CSVs can be concatenated and averaged by "
+        "paired_task_level.",
+    )
+    p.add_argument(
         "--skip-overlap-check",
         action="store_true",
         help="Bypass the dev-pool/eval-set overlap guard (audit F19). Only applies to "
@@ -219,7 +228,7 @@ def main() -> None:
             predictor = InContextPredictor(regressor, max_context=args.max_context)
     else:
         model_cfg = ModelConfig(task="regression", num_quantiles=args.num_quantiles)
-        predictor = FinetunePredictor(model_cfg, device=args.device)
+        predictor = FinetunePredictor(model_cfg, device=args.device, seed=args.seed)
 
     pred_ens = (
         1 if args.loaded_checkpoint is not None or args.mode == "finetune" else args.n_estimators
@@ -244,6 +253,7 @@ def main() -> None:
         splits_per_task=args.splits_per_task,
         device=args.device,
         allow_held_out=args.allow_held_out,
+        seed=args.seed,
     )
 
     print(format_summary(result))

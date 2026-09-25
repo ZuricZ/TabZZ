@@ -22,3 +22,14 @@ def test_run_help_lists_skip_overlap_check_flag():
     )
     assert r.returncode == 0, r.stderr
     assert "--skip-overlap-check" in r.stdout
+
+
+def test_run_help_lists_seed_flag():
+    """M8: --seed is recorded in every output row's seed column."""
+    r = subprocess.run(
+        [sys.executable, "-m", "experiments.tabarena.run", "--help"],
+        capture_output=True,
+        text=True,
+    )
+    assert r.returncode == 0, r.stderr
+    assert "--seed" in r.stdout

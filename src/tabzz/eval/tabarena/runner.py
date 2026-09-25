@@ -39,6 +39,7 @@ class SplitRecord:
     ref_score: float  # reference score in `metric`
     regret: float  # model_score − ref_score, both in `metric`
     crossing_rate: float
+    seed: int = 0  # the run's seed, or 0 when there is none (M8)
 
 
 @dataclass
@@ -62,6 +63,7 @@ def evaluate_task(
     num_quantiles: int = 999,
     splits_per_task: int | None = None,
     device: str = "cpu",
+    seed: int = 0,
 ) -> list[SplitRecord]:
     """Score every (or the first ``splits_per_task``) splits of one task.
 
@@ -74,6 +76,9 @@ def evaluate_task(
         num_quantiles: Quantile-grid size (must match the predictor's head).
         splits_per_task: If set, evaluate only the first N splits (for speed).
         device: Torch device string.
+        seed: The run's seed, recorded on every :class:`SplitRecord` (M8) so
+            per-seed CSVs can be concatenated and averaged by
+            ``paired_task_level``. 0 when the run has no seed.
 
     Returns:
         A list of :class:`SplitRecord`, one per evaluated split.
@@ -115,6 +120,7 @@ def evaluate_task(
                 ref_score=ref_score,
                 regret=model_score - ref_score,
                 crossing_rate=float(crossing_rate(q).item()),
+                seed=seed,
             )
         )
     return records
@@ -153,6 +159,7 @@ def run_tabarena(
     splits_per_task: int | None = None,
     device: str = "cpu",
     allow_held_out: bool = False,
+    seed: int = 0,
 ) -> RunResult:
     """Evaluate a pool of tasks and collect scored per-split records.
 
@@ -167,6 +174,7 @@ def run_tabarena(
         splits_per_task: Optional cap on splits per task.
         device: Torch device string.
         allow_held_out: Must be True to score the held-out pool.
+        seed: The run's seed, recorded on every :class:`SplitRecord` (M8).
 
     Returns:
         A :class:`RunResult` with all per-split records.
@@ -192,6 +200,7 @@ def run_tabarena(
                     num_quantiles=num_quantiles,
                     splits_per_task=splits_per_task,
                     device=device,
+                    seed=seed,
                 )
             )
         except AssertionError:
