@@ -90,3 +90,15 @@ def test_one_preprocesses_only_the_drawn_rows_bit_identically():
     assert d == 3
     np.testing.assert_array_equal(got_X, ref_X[perm])
     np.testing.assert_array_equal(got_y, ref_y[perm])
+
+
+def test_parallel_preprocessing_is_bit_identical_to_serial():
+    """n_workers only moves the per-dataset preprocessing off the main process."""
+    serial = RealDataPrior(_FakeSource(), task_ids=[10, 11], total_rows=64, n_workers=0)
+    parallel = RealDataPrior(_FakeSource(), task_ids=[10, 11], total_rows=64, n_workers=2)
+    ga, gb = torch.Generator().manual_seed(5), torch.Generator().manual_seed(5)
+    for _ in range(2):
+        a, b = serial.sample(4, generator=ga), parallel.sample(4, generator=gb)
+        assert torch.equal(a.X, b.X) and torch.equal(a.y, b.y) and torch.equal(a.d, b.d)
+    assert torch.equal(ga.get_state(), gb.get_state())
+    parallel.close()

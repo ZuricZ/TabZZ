@@ -8,6 +8,10 @@ batch-max width H, emitting the per-dataset active-feature count d — the layou
 TabICLModel expects (col_feature_group=False).
 """
 
+import multiprocessing as mp
+import sys
+from concurrent.futures import ProcessPoolExecutor
+
 import numpy as np
 import torch
 
@@ -30,6 +34,9 @@ class RealDataPrior(Prior):
         batch_size: Default number of datasets per batch. Read by
             the unified training scheme (which expects the prior to expose ``batch_size``);
             ``sample`` still honors its explicit ``batch_size`` argument.
+        n_workers: Worker processes for per-dataset preprocessing (0 = in-process).
+            All random draws stay in the calling process, so batches are identical
+            for any value.
     """
 
     def __init__(
@@ -42,6 +49,7 @@ class RealDataPrior(Prior):
         device: str = "cpu",
         min_rows: int = 32,
         batch_size: int = 4,
+        n_workers: int = 0,
     ) -> None:
         self.source = source
         self.task_ids = list(task_ids)
@@ -52,24 +60,37 @@ class RealDataPrior(Prior):
         self.batch_size = batch_size
         self._cache: dict[int, object] = {}
         self._eligible: list[int] | None = None
+        self.n_workers = n_workers
+        self._pool: ProcessPoolExecutor | None = None
 
     def _load(self, task_id: int):
         if task_id not in self._cache:
             self._cache[task_id] = self.source.load_task(task_id)
         return self._cache[task_id]
 
+    def _draw(self, task_id: int, generator: torch.Generator):
+        """Draw one dataset's rows (all randomness happens here, in order)."""
+        data = self._load(task_id)
+        perm = torch.randperm(data.X.shape[0], generator=generator).numpy()[: self.total_rows]
+        n_train = max(2, int(round(self.total_rows * self.train_frac)))
+        return data.X[perm], data.y[perm], data.categorical_mask, n_train
+
     def _one(self, task_id: int, generator: torch.Generator) -> tuple[np.ndarray, np.ndarray, int]:
         """Return (X_num[T, d], y_std[T], d) for one drawn dataset."""
-        data = self._load(task_id)
-        n = data.X.shape[0]
-        perm = torch.randperm(n, generator=generator).numpy()[: self.total_rows]
-        n_train = max(2, int(round(self.total_rows * self.train_frac)))
-        # Preprocess only the drawn rows: stats come from the train rows and apply row-wise,
-        # so this equals transforming the whole table (up to 1M rows) and then indexing.
-        X_num, y_std, _ = preprocess_split(
-            data.X[perm], data.y[perm], data.categorical_mask, np.arange(n_train)
-        )
-        return X_num, y_std, X_num.shape[1]
+        return _preprocess(*self._draw(task_id, generator))
+
+    def _executor(self) -> ProcessPoolExecutor:
+        if self._pool is None:
+            # forkserver/spawn, never fork: the parent holds a CUDA context and threads.
+            method = "forkserver" if sys.platform.startswith("linux") else "spawn"
+            self._pool = ProcessPoolExecutor(self.n_workers, mp_context=mp.get_context(method))
+        return self._pool
+
+    def close(self) -> None:
+        """Shut down the preprocessing workers, if any."""
+        if self._pool is not None:
+            self._pool.shutdown(cancel_futures=True)
+            self._pool = None
 
     def sample(self, batch_size: int, *, generator: torch.Generator) -> SyntheticBatch:
         """Sample a batch of real datasets (see class docstring)."""
@@ -84,7 +105,11 @@ class RealDataPrior(Prior):
             eligible[int(torch.randint(len(eligible), (1,), generator=generator).item())]
             for _ in range(batch_size)
         ]
-        rows = [self._one(t, generator) for t in pick]
+        draws = [self._draw(t, generator) for t in pick]
+        if self.n_workers > 0:
+            rows = list(self._executor().map(_preprocess, *zip(*draws, strict=True)))
+        else:
+            rows = [_preprocess(*dr) for dr in draws]
         H = max(d for _, _, d in rows)
         T = self.total_rows
         n_train = max(2, int(round(T * self.train_frac)))
@@ -103,3 +128,14 @@ class RealDataPrior(Prior):
             train_sizes=torch.full((batch_size,), n_train, dtype=torch.long, device=self.device),
             task="regression",
         )
+
+
+def _preprocess(X, y, categorical_mask, n_train: int) -> tuple[np.ndarray, np.ndarray, int]:
+    """Preprocess one drawn dataset (module-level so worker processes can run it).
+
+    Only the drawn rows are transformed: stats come from the first ``n_train`` rows and
+    apply row-wise, so this equals transforming the whole table (up to 1M rows) and then
+    indexing.
+    """
+    X_num, y_std, _ = preprocess_split(X, y, categorical_mask, np.arange(n_train))
+    return X_num, y_std, X_num.shape[1]

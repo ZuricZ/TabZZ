@@ -16,6 +16,17 @@ import sys
 import torch
 
 
+def _data_workers(device: str) -> int:
+    """Preprocessing worker processes for the real-data prior: 8 on GPU runs, 0 on CPU.
+
+    Batches are identical for any worker count (all randomness stays in-process); on
+    GPU runs the serial preprocessing left the GPU idle for ~1 s per step.
+    """
+    import os
+
+    return min(8, (os.cpu_count() or 2) // 2) if device.startswith("cuda") else 0
+
+
 def _make_prior(cfg, device: str):
     """Construct the base prior from the experiment config.
 
@@ -40,6 +51,7 @@ def _make_prior(cfg, device: str):
             train_frac=0.7,
             device=device,
             batch_size=cfg.prior_cfg.batch_size,
+            n_workers=_data_workers(device),
         )
 
     from tabzz.adapters.tabicl_prior import TabICLPrior
@@ -106,6 +118,7 @@ def _make_validator(cfg, loss_fn, device: str):
     val_prior = RealDataPrior(
         source, val_ids, total_rows=tc.val_seq_len or cfg.prior_cfg.max_seq_len,
         train_frac=0.7, device=device, batch_size=cfg.prior_cfg.batch_size,
+        n_workers=_data_workers(device),
     )
     g = torch.Generator().manual_seed(12345)
     batches = [val_prior.sample(val_prior.batch_size, generator=g) for _ in range(tc.val_batches)]
