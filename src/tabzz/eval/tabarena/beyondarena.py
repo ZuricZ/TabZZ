@@ -67,7 +67,14 @@ def _load_table(dataset_name: str):
     files = sorted((Path(root) / dataset_name).rglob("dataset.parquet"))
     if not files:
         raise FileNotFoundError(f"no dataset.parquet for {dataset_name!r} in {_HF_REPO}")
-    return pd.concat([pd.read_parquet(f) for f in files], ignore_index=True)
+    df = pd.concat([pd.read_parquet(f) for f in files], ignore_index=True)
+    # fastparquet returns dictionary-encoded columns as `category`; HF datasets returns plain
+    # values. Match it, or numeric columns get ordinal-encoded instead of standardized.
+    for col in df.columns:
+        if isinstance(df[col].dtype, pd.CategoricalDtype):
+            cats = df[col].cat.categories
+            df[col] = df[col].astype(cats.dtype if pd.api.types.is_numeric_dtype(cats) else object)
+    return df
 
 
 class BeyondArenaSource:

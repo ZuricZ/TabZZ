@@ -96,3 +96,28 @@ def test_table_loads_without_pyarrow_via_hub_parquet(tmp_path, monkeypatch):
     df = beyondarena._load_table("toy")
     assert calls["args"] == ("TabArena/BeyondArena", "dataset", ["toy/*/dataset.parquet"])
     assert df["y"].tolist() == [1.0, 2.0, 3.0]
+
+
+def test_hub_parquet_categoricals_match_hf_datasets_dtypes(tmp_path, monkeypatch):
+    """fastparquet returns dictionary columns as `category`; HF datasets returns plain values.
+
+    Numeric categoricals must come back numeric (so they are standardized, not ordinal-encoded)
+    and string categoricals as object, matching the pyarrow/`datasets` path.
+    """
+    import pandas as pd
+
+    from tabzz.eval.tabarena import beyondarena
+
+    d = tmp_path / "toy" / "1"
+    d.mkdir(parents=True)
+    df = pd.DataFrame({
+        "angle": pd.Categorical([0.0, 12.3, 4.0]),
+        "drug": pd.Categorical(["a", "b", "a"]),
+        "y": [1.0, 2.0, 3.0],
+    })
+    df.to_parquet(d / "dataset.parquet", engine="fastparquet")
+    monkeypatch.setattr(beyondarena, "_HAS_PYARROW", False)
+    monkeypatch.setattr("huggingface_hub.snapshot_download", lambda **_: str(tmp_path))
+    out = beyondarena._load_table("toy")
+    assert str(out["angle"].dtype) == "float64" and out["angle"].tolist() == [0.0, 12.3, 4.0]
+    assert str(out["drug"].dtype) == "object" and out["drug"].tolist() == ["a", "b", "a"]
