@@ -35,6 +35,17 @@ class Baseline(ABC):
     def __call__(self, batch: SyntheticBatch) -> Tensor:
         """Return (B,) floor estimates, no gradient."""
 
+    def state_dict(self) -> dict:
+        """Running state a mid-run checkpoint must keep. Default: stateless."""
+        return {}
+
+    def load_state_dict(self, state: dict) -> None:  # noqa: B027
+        """Restore :meth:`state_dict` output. Default: no-op.
+
+        Args:
+            state: Output of :meth:`state_dict`.
+        """
+
 
 class OracleBaseline(Baseline):
     """Scoring-rule-aware oracle floor: the best achievable score under the true distribution.
@@ -102,6 +113,14 @@ class ProgressBaseline(Baseline):
             self._ema = current_mean_loss
         else:
             self._ema = (1 - self.ema_alpha) * self._ema + self.ema_alpha * current_mean_loss
+
+    def state_dict(self) -> dict:
+        """The loss EMA."""
+        return {"ema": self._ema}
+
+    def load_state_dict(self, state: dict) -> None:
+        """Restore the loss EMA."""
+        self._ema = state["ema"]
 
     def __call__(self, batch: SyntheticBatch) -> Tensor:
         """Return constant baseline equal to the EMA (same value for all datasets).

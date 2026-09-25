@@ -73,6 +73,17 @@ class Reward(ABC):
             mean_loss: Unweighted mean per-dataset loss of the step.
         """
 
+    def state_dict(self) -> dict:
+        """Running state a mid-run checkpoint must keep. Default: stateless."""
+        return {}
+
+    def load_state_dict(self, state: dict) -> None:  # noqa: B027
+        """Restore :meth:`state_dict` output. Default: no-op.
+
+        Args:
+            state: Output of :meth:`state_dict`.
+        """
+
 
 class RegretReward(Reward):
     """g = ℓ_θ − ℓ★ (clamped ≥ 0) against a reference Baseline.
@@ -125,6 +136,16 @@ class RegretReward(Reward):
         update = getattr(self.baseline, "update", None)
         if callable(update):
             update(mean_loss)
+
+    def state_dict(self) -> dict:
+        """The reference's running state (e.g. ProgressBaseline's EMA)."""
+        get = getattr(self.baseline, "state_dict", None)
+        return {"baseline": get()} if callable(get) else {}
+
+    def load_state_dict(self, state: dict) -> None:
+        """Restore the reference's running state."""
+        if "baseline" in state:
+            self.baseline.load_state_dict(state["baseline"])
 
 
 class RawLossReward(Reward):

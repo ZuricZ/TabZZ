@@ -1,0 +1,70 @@
+"""G2 sweep driver: skip-if-done, preemption handling, paired summary (no compute)."""
+
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from experiments.paper1.g2_sweep import Setting, Sweep, summarize
+
+
+def _fake_runner(calls: list, rc: int = 0):
+    def run(cmd: list[str], log: Path) -> int:
+        calls.append(cmd)
+        if rc == 0:
+            Path(cmd[cmd.index("--out") + 1]).write_text("x")
+        return rc
+
+    return run
+
+
+def test_rerun_skips_finished_artifacts(tmp_path: Path):
+    calls: list = []
+    sweep = Sweep(tmp_path, device="cpu", runner=_fake_runner(calls))
+    s = Setting(1e-6, 0.003, 0)
+    sweep.reference()
+    sweep.setting("g2_uniform_full", s)
+    assert len(calls) == 4
+    train = calls[2]
+    assert train[train.index("--lr") + 1] == "1e-06"
+    assert train[train.index("--ckpt-every") + 1] == "200"
+    assert "--skip-overlap-check" not in calls[1]  # the G1 eval runs the F19 guard
+
+    sweep.reference()
+    sweep.setting("g2_uniform_full", s)
+    assert len(calls) == 4
+
+
+def test_preempted_step_stops_the_sweep_without_marking_done(tmp_path: Path):
+    sweep = Sweep(tmp_path, device="cpu", runner=_fake_runner([], rc=143))
+    with pytest.raises(SystemExit, match="preempted"):
+        sweep.setting("g2_uniform_full", Setting(1e-6, 0.0, 0))
+    assert not (tmp_path / "lr1e-06_g0_s0.pt").exists()
+
+
+def _records(offset: float, seed: int) -> pd.DataFrame:
+    rng = np.random.default_rng(seed)
+    rows = [
+        dict(
+            task_id=t,
+            repeat=0,
+            fold=f,
+            crps=0.3 + 0.01 * t + offset + 1e-3 * rng.normal(),
+            seed=seed,
+        )
+        for t in range(5)
+        for f in range(3)
+    ]
+    return pd.DataFrame(rows)
+
+
+def test_summary_pass_rule(tmp_path: Path):
+    _records(0.0, 0).to_csv(tmp_path / "g1.csv", index=False)
+    good, bad = Setting(1e-6, 0.0, 0), Setting(3e-6, 0.0, 0)
+    _records(-0.002, 0).to_csv(tmp_path / f"{good.tag}.csv", index=False)
+    _records(0.05, 0).to_csv(tmp_path / f"{bad.tag}.csv", index=False)
+    out = summarize([good, bad], tmp_path, tmp_path / "g1.csv")
+    by_lr = out.set_index("lr")
+    assert bool(by_lr.loc[1e-6, "passed"]) and not bool(by_lr.loc[3e-6, "passed"])
+    assert (tmp_path / "summary.csv").exists()

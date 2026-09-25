@@ -73,8 +73,15 @@ class Adversary:
         """Reinitialize adversary state (APT-style resets). Default: no-op."""
 
     def state_dict(self) -> dict:
-        """Serializable state. Default: empty."""
+        """Everything a mid-run checkpoint needs to resume this adversary. Default: empty."""
         return {}
+
+    def load_state_dict(self, state: dict) -> None:
+        """Restore :meth:`state_dict` output. Default: no-op.
+
+        Args:
+            state: Output of :meth:`state_dict`.
+        """
 
 
 class NoAdversary(Adversary):
@@ -172,8 +179,18 @@ class ReinforceHPAdversary(Adversary):
                 self.prior.phi[k].copy_(v)
 
     def state_dict(self) -> dict:
-        """φ values."""
-        return {k: v.detach().clone() for k, v in self.prior.phi.items()}
+        """φ values and the φ optimizer's moments."""
+        return {
+            "phi": {k: v.detach().cpu().clone() for k, v in self.prior.phi.items()},
+            "phi_optimizer": self.phi_optimizer.state_dict(),
+        }
+
+    def load_state_dict(self, state: dict) -> None:
+        """Restore φ in place (the optimizer holds these Parameters) and its optimizer."""
+        with torch.no_grad():
+            for k, v in state["phi"].items():
+                self.prior.phi[k].copy_(v)
+        self.phi_optimizer.load_state_dict(state["phi_optimizer"])
 
 
 class FamilyMixtureAdversary(Adversary):
@@ -233,3 +250,8 @@ class FamilyMixtureAdversary(Adversary):
     def state_dict(self) -> dict:
         """ḡ and logits."""
         return {"gbar": dict(self.gbar), "logits": self.prior.logits.clone()}
+
+    def load_state_dict(self, state: dict) -> None:
+        """Restore ḡ and the family logits."""
+        self.gbar = dict(state["gbar"])
+        self.prior.logits = state["logits"].clone()

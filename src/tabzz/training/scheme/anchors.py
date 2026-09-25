@@ -38,6 +38,18 @@ class Anchor(ABC):
             model: The ICL model.
         """
 
+    @abstractmethod
+    def state_dict(self) -> dict:
+        """The θ₀ snapshot, for mid-run checkpoints (it moves under anchor_refresh_every)."""
+
+    @abstractmethod
+    def load_state_dict(self, state: dict) -> None:
+        """Restore the θ₀ snapshot saved by :meth:`state_dict`.
+
+        Args:
+            state: Output of :meth:`state_dict`.
+        """
+
 
 class L2SPAnchor(Anchor):
     """γ·Σ‖θ − θ₀‖² over trainable parameters.
@@ -54,6 +66,16 @@ class L2SPAnchor(Anchor):
     def refresh(self, model) -> None:
         """Snapshot the trainable parameters."""
         self.ref = [p.detach().clone() for p in model.trainable_parameters()]
+
+    def state_dict(self) -> dict:
+        """The snapshot tensors."""
+        return {"ref": [r.detach().cpu().clone() for r in self.ref]}
+
+    def load_state_dict(self, state: dict) -> None:
+        """Copy the saved snapshot into the current (device-placed) reference."""
+        with torch.no_grad():
+            for r, v in zip(self.ref, state["ref"], strict=True):
+                r.copy_(v)
 
     def penalty(self, model, batch: SyntheticBatch) -> Tensor:
         """γ·Σ‖θ − θ₀‖²."""
@@ -81,6 +103,15 @@ class DistillAnchor(Anchor):
         for p in ref.module.parameters():
             p.requires_grad = False
         self.ref = ref
+
+    def state_dict(self) -> dict:
+        """The reference module's weights."""
+        weights = self.ref.module.state_dict()
+        return {"ref": {k: v.detach().cpu().clone() for k, v in weights.items()}}
+
+    def load_state_dict(self, state: dict) -> None:
+        """Load the saved weights into the reference module."""
+        self.ref.module.load_state_dict(state["ref"])
 
     def penalty(self, model, batch: SyntheticBatch) -> Tensor:
         """γ·mean((q_θ − q₀)²)."""

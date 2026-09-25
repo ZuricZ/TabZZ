@@ -5,6 +5,8 @@ Usage::
     python experiments/paper1/run_experiment.py headline --device cpu
     python experiments/paper1/run_experiment.py headline_tiny --device cpu
     python experiments/paper1/run_experiment.py headline --seed 1 --device cuda
+    # Spot-safe: checkpoint every 200 steps; rerunning the same command resumes.
+    python -m experiments.paper1.run_experiment g2_uniform_full --out runs/g2/a.pt --ckpt-every 200
 
 """
 
@@ -54,8 +56,54 @@ def _make_prior(cfg, device: str):
     return TabICLPrior(prior_cfg, device=device)
 
 
-def _run(cfg, model, prior, loss_fn, baseline, seed: int):
+def _components(cfg, device: str):
+    """Build (model, prior, loss_fn, baseline) for an experiment config.
+
+    Args:
+        cfg: ExperimentConfig.
+        device: Torch device string.
+
+    Returns:
+        (TabICLModel, Prior, Loss, Baseline).
+    """
+    from tabzz.adapters.tabicl_model import TabICLModel
+    from tabzz.losses.registry import make_loss
+    from tabzz.priors.baselines import make_baseline
+
+    model = TabICLModel(cfg.model_cfg, device=device)
+    prior = _make_prior(cfg, device)
+    loss_fn = make_loss(cfg.loss, num_quantiles=cfg.model_cfg.num_quantiles)
+    return model, prior, loss_fn, make_baseline(cfg.reward, loss_fn)
+
+
+class _StopFlag:
+    """Set by SIGTERM (spot preemption notice): checkpoint at the next boundary and exit."""
+
+    def __init__(self) -> None:
+        self.set = False
+
+    def __call__(self, signum, frame) -> None:
+        print(f"  signal {signum}: checkpointing at the next refresh boundary, then exiting")
+        self.set = True
+
+
+def _run(
+    cfg,
+    model,
+    prior,
+    loss_fn,
+    baseline,
+    seed: int,
+    *,
+    state_path: str | None = None,
+    ckpt_every: int = 0,
+    stop: _StopFlag | None = None,
+):
     """Run the unified TrainingScheme for training_cfg.max_steps steps.
+
+    With ``state_path``, resumes from it when it exists and writes a resumable
+    checkpoint there every ``ckpt_every`` steps (at the next refresh boundary),
+    and whenever ``stop`` is set.
 
     Args:
         cfg: ExperimentConfig.
@@ -64,11 +112,17 @@ def _run(cfg, model, prior, loss_fn, baseline, seed: int):
         loss_fn: Loss function.
         baseline: Reference floor.
         seed: Seed for the data-stream generator.
+        state_path: Mid-run checkpoint file (None disables resume and checkpoints).
+        ckpt_every: Steps between mid-run checkpoints (0 = only on ``stop``).
+        stop: Flag that, once set, checkpoints and ends the run early.
 
     Returns:
-        (optimizer, last loss).
+        (optimizer, last loss, finished) — finished is False when stopped early.
     """
+    from pathlib import Path
+
     from tabzz.training.scheme import build_scheme
+    from tabzz.utils.checkpoint import load_training_state, save_training_state
 
     scheme = build_scheme(
         cfg.scheme_cfg,
@@ -89,8 +143,22 @@ def _run(cfg, model, prior, loss_fn, baseline, seed: int):
     g.manual_seed(seed)
     metrics = {"loss": float("nan")}
     n = cfg.training_cfg.max_steps
-    for step in range(n):
+    start = 0
+    if state_path is not None and Path(state_path).exists():
+        start = load_training_state(state_path, scheme, g)["step"]
+        print(f"  resumed from {state_path} at step {start}")
+    last_saved = start
+    for step in range(start, n):
         metrics = scheme.step(g)
+        done = step + 1
+        stopping = stop is not None and stop.set
+        due = ckpt_every > 0 and done - last_saved >= ckpt_every
+        if state_path is not None and (due or stopping) and done < n and scheme.at_refresh_boundary:
+            save_training_state(state_path, scheme, g)
+            last_saved = done
+            print(f"  checkpoint: step {done} -> {state_path}")
+            if stopping:
+                return scheme.optimizer, metrics["loss"], False
         if step % cfg.training_cfg.eval_every == 0 or step == n - 1:
             extra = "".join(
                 f"  {k}={v:.4f}" for k, v in metrics.items()
@@ -102,7 +170,7 @@ def _run(cfg, model, prior, loss_fn, baseline, seed: int):
                 f"  ess={metrics['ess_frac']:.3f}  valid={metrics['valid_frac']:.2f}"
                 f"  anchor={metrics['anchor']:.4g}  lr={metrics['lr']:.3g}{extra}"
             )
-    return scheme.optimizer, metrics["loss"]
+    return scheme.optimizer, metrics["loss"], True
 
 
 def main() -> None:
@@ -168,6 +236,14 @@ def main() -> None:
     parser.add_argument(
         "--gamma", type=float, default=None, help="Override scheme_cfg.gamma (anchor weight)."
     )
+    parser.add_argument(
+        "--ckpt-every",
+        type=int,
+        default=0,
+        help="Write a resumable mid-run checkpoint every N steps (at the next refresh "
+        "boundary). Needs --out; the state file is <out>.state and is deleted once "
+        "--out is written. A rerun with the same --out resumes from it.",
+    )
     args = parser.parse_args()
 
     from experiments.paper1.configs import CONFIGS
@@ -212,24 +288,27 @@ def main() -> None:
         f"anchor={cfg.scheme_cfg.anchor}:{cfg.scheme_cfg.gamma}, seed={seed}, device={device}"
     )
 
-    from tabzz.adapters.tabicl_model import TabICLModel
-    from tabzz.losses.registry import make_loss
-    from tabzz.priors.baselines import make_baseline
+    model, prior, loss_fn, baseline = _components(cfg, device)
 
-    model = TabICLModel(cfg.model_cfg, device=device)
-    prior = _make_prior(cfg, device)
-    loss_fn = make_loss(cfg.loss, num_quantiles=cfg.model_cfg.num_quantiles)
-    baseline = make_baseline(cfg.reward, loss_fn)
+    import signal
+    from pathlib import Path
 
-    optimizer, last_loss = _run(cfg, model, prior, loss_fn, baseline, seed)
+    state_path = f"{args.out}.state" if args.out is not None else None
+    stop = _StopFlag()
+    signal.signal(signal.SIGTERM, stop)
+    optimizer, last_loss, finished = _run(
+        cfg, model, prior, loss_fn, baseline, seed,
+        state_path=state_path, ckpt_every=args.ckpt_every, stop=stop,
+    )
+    if not finished:
+        sys.exit(143)  # 128 + SIGTERM: the sweep driver reruns this and resumes
 
     if args.out is not None:
-        from pathlib import Path
-
         from tabzz.utils.checkpoint import save_checkpoint
 
         Path(args.out).parent.mkdir(parents=True, exist_ok=True)
         save_checkpoint(model.module, optimizer, epoch=0, loss=float(last_loss), path=args.out)
+        Path(state_path).unlink(missing_ok=True)
         print(f"Saved checkpoint to {args.out}")
 
     print("Done.")

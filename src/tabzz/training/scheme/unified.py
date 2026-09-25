@@ -142,6 +142,58 @@ class TrainingScheme:
         self._step = 0
 
     @property
+    def at_refresh_boundary(self) -> bool:
+        """True when no pre-scored batch is queued — the only point a checkpoint is exact.
+
+        Mid-window, the queue holds batches scored by an earlier θ; they are not
+        saved, so a checkpoint there could not resume the same trajectory.
+        """
+        return not self._queue
+
+    def state_dict(self) -> dict:
+        """Everything needed to resume this run at a refresh boundary.
+
+        Returns:
+            Dict of the step counter and the model, optimizer, scheduler,
+            adversary, reward and anchor states.
+
+        Raises:
+            RuntimeError: If called mid refresh window (see :attr:`at_refresh_boundary`).
+        """
+        if not self.at_refresh_boundary:
+            raise RuntimeError(
+                f"checkpoint requested at step {self._step} with {len(self._queue)} pre-scored "
+                "batch(es) queued; save only at a refresh boundary"
+            )
+        return {
+            "step": self._step,
+            "model": self.model.module.state_dict(),
+            "optimizer": self.optimizer.state_dict(),
+            "scheduler": None if self.scheduler is None else self.scheduler.state_dict(),
+            "adversary": self.adversary.state_dict(),
+            "reward": self.reward.state_dict(),
+            "anchor": None if self.anchor is None else self.anchor.state_dict(),
+        }
+
+    def load_state_dict(self, state: dict) -> None:
+        """Restore :meth:`state_dict` output into a freshly built scheme.
+
+        Args:
+            state: Output of :meth:`state_dict`.
+        """
+        self.model.module.load_state_dict(state["model"])
+        self.optimizer.load_state_dict(state["optimizer"])
+        if self.scheduler is not None and state["scheduler"] is not None:
+            self.scheduler.load_state_dict(state["scheduler"])
+        self.adversary.load_state_dict(state["adversary"])
+        self.reward.load_state_dict(state["reward"])
+        if self.anchor is not None and state["anchor"] is not None:
+            self.anchor.load_state_dict(state["anchor"])
+        self._step = int(state["step"])
+        self._queue = []
+        self._last = None
+
+    @property
     def batch_size(self) -> int:
         """Datasets per batch, read from the controlled prior."""
         return int(self.adversary.prior.batch_size)
