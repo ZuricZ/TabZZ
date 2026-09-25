@@ -92,6 +92,16 @@ class LearnableHPPrior(nn.Module, Prior):
 
     Implements Prior ABC: sample() returns SyntheticBatch; log_prob() returns
     cached (B,) log-probs from the preceding sample() call.
+
+    Note:
+        At phi_0 (initial phi, before any REINFORCE update), the sampled HP
+        values are truncated at DEFAULT_SAMPLED_HP's max_mean (num_layers <= 6,
+        hidden_dim <= 130, num_causes <= 12, init_std <= 10). The upstream
+        TabICLPrior this class is meant to approximate now draws from wider
+        bounds (num_layers up to 11, hidden_dim up to 256), so the two priors
+        differ at phi_0 — this is not the upstream TabICL prior, and results
+        should compare them as different generator families rather than
+        expecting phi_0 to reproduce upstream behaviour (I4).
     """
 
     def __init__(
