@@ -261,6 +261,9 @@ def main() -> None:
     Path(out).parent.mkdir(parents=True, exist_ok=True)
     to_csv(result, out)
     print(f"\nPer-split records written to {out}")
+    if not result.records:
+        # A gate that scored nothing must not look like a pass.
+        raise SystemExit("No splits were scored (every task was skipped); see the log above.")
 
 
 if __name__ == "__main__":
