@@ -79,6 +79,11 @@ def _run(cfg, model, prior, loss_fn, baseline, seed: int):
         lr=cfg.training_cfg.lr,
         grad_clip=cfg.training_cfg.gradient_clipping,
         learnable_hp_cfg=cfg.learnable_hp_cfg,
+        max_steps=cfg.training_cfg.max_steps,
+        lr_schedule=cfg.training_cfg.lr_schedule,
+        warmup_steps=cfg.training_cfg.warmup_steps,
+        min_lr_frac=cfg.training_cfg.min_lr_frac,
+        decay_frac=cfg.training_cfg.decay_frac,
     )
     g = torch.Generator()
     g.manual_seed(seed)
@@ -95,7 +100,7 @@ def _run(cfg, model, prior, loss_fn, baseline, seed: int):
                 f"  step={step:5d}  loss={metrics['loss']:.4f}  excess={metrics['mean_excess']:.4f}"
                 f"  beta={metrics['beta']:.3f}{'(SAT)' if metrics['beta_saturated'] else ''}"
                 f"  ess={metrics['ess_frac']:.3f}  valid={metrics['valid_frac']:.2f}"
-                f"  anchor={metrics['anchor']:.4g}{extra}"
+                f"  anchor={metrics['anchor']:.4g}  lr={metrics['lr']:.3g}{extra}"
             )
     return scheme.optimizer, metrics["loss"]
 

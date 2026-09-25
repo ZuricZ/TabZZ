@@ -157,6 +157,8 @@ def _make_headline(
     adversary: str | None = None,
     anchor_kind: str | None = None,
     max_steps: int | None = None,
+    lr_schedule: str | None = None,
+    warmup_steps: int | None = None,
 ) -> ExperimentConfig:
     """Build one experiment config. ``update`` is a preset label (spec F0).
 
@@ -182,6 +184,8 @@ def _make_headline(
         adversary: Override the preset adversary.
         anchor_kind: Override the anchor kind ("l2sp" or "distill").
         max_steps: Override the step budget.
+        lr_schedule: Override training_cfg.lr_schedule ("constant" default).
+        warmup_steps: Override training_cfg.warmup_steps.
 
     Returns:
         ExperimentConfig.
@@ -225,6 +229,10 @@ def _make_headline(
     training_cfg.max_steps = max_steps if (max_steps is not None and not tiny) else steps
     if lr is not None:
         training_cfg.lr = lr
+    if lr_schedule is not None:
+        training_cfg.lr_schedule = lr_schedule
+    if warmup_steps is not None:
+        training_cfg.warmup_steps = warmup_steps
 
     scheme_cfg = SchemeConfig(
         init=init,
@@ -405,7 +413,8 @@ _FULL_SPECS: list[dict] = [
          max_steps=20),
     dict(name="g2_uniform_full", prior="real", reward="oracle", loss="crps", update="round",
          anchor=0.003, seeds=[0, 1, 2], lora_rank=0, trainable="full", lr=1e-6,
-         adversary="none", anchor_kind="l2sp", max_steps=2000),
+         adversary="none", anchor_kind="l2sp", max_steps=2000,
+         lr_schedule="cosine", warmup_steps=100),
 ]
 
 # Build the CONFIGS dict: full + tiny variants

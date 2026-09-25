@@ -96,6 +96,8 @@ class TrainingScheme:
         cfg: SchemeConfig.
         anchor: Optional anti-forgetting anchor.
         grad_clip: Max θ gradient norm.
+        scheduler: Optional lr scheduler, stepped once per θ step right after
+            ``optimizer.step()``.
 
     Raises:
         ValueError: From ``validate_combination``.
@@ -111,6 +113,7 @@ class TrainingScheme:
         cfg: SchemeConfig,
         anchor: Anchor | None = None,
         grad_clip: float = 1.0,
+        scheduler: torch.optim.lr_scheduler.LRScheduler | None = None,
     ) -> None:
         validate_combination(adversary, reward, cfg)
         self.model = model
@@ -121,6 +124,7 @@ class TrainingScheme:
         self.cfg = cfg
         self.anchor = anchor
         self.grad_clip = grad_clip
+        self.scheduler = scheduler
         tilt = adversary.within_batch_tilt
         self.tilted = TiltedPrior(
             adversary.prior,
@@ -186,6 +190,8 @@ class TrainingScheme:
         total.backward()
         nn.utils.clip_grad_norm_(self._theta_params, self.grad_clip)
         self.optimizer.step()
+        if self.scheduler is not None:
+            self.scheduler.step()
         self.reward.observe(float(per_loss.detach().mean().item()))
 
         if self.adversary.mode == "pathwise":
@@ -214,5 +220,6 @@ class TrainingScheme:
             "valid_frac": float(wb.valid.float().mean().item()),
             "anchor": anchor_val,
             "refreshed": refreshed,
+            "lr": self.optimizer.param_groups[0]["lr"],
             **adv_metrics,
         }

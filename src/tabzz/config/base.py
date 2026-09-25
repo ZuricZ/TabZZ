@@ -69,9 +69,23 @@ class PriorConfig:
     max_resample: int = 5  # F7: regeneration attempts per degenerate dataset
 
 
+_LR_SCHEDULES = ("constant", "cosine", "wsd")
+
+
 @dataclass
 class TrainingConfig:
-    """Training loop hyperparameters."""
+    """Training loop hyperparameters.
+
+    Attributes:
+        lr_schedule: "constant" (today's behaviour, no warmup — existing runs
+            and tests are unchanged) | "cosine" | "wsd".
+        warmup_steps: Linear-warmup steps. Applies only when
+            ``lr_schedule != "constant"`` — warmup lets AdamW's moment
+            estimates settle before the released weights start moving.
+        min_lr_frac: Floor of the decay, as a fraction of the peak lr.
+            Annealing to a low (not zero) lr gives the best final eval.
+        decay_frac: WSD only — fraction of the steps spent in the final decay.
+    """
 
     seed: int = 42
     max_steps: int = 10_000
@@ -79,9 +93,18 @@ class TrainingConfig:
     lr: float = 1e-4
     gradient_clipping: float = 1.0
     warmup_steps: int = 200
+    lr_schedule: str = "constant"
+    min_lr_frac: float = 0.0
+    decay_frac: float = 0.2
     eval_every: int = 500
     checkpoint_every: int = 1000
     device: str = "cuda"
+
+    def __post_init__(self) -> None:
+        if self.lr_schedule not in _LR_SCHEDULES:
+            raise ValueError(
+                f"TrainingConfig.lr_schedule={self.lr_schedule!r}; allowed: {_LR_SCHEDULES}"
+            )
 
 
 _ADVERSARIES = ("none", "reweight", "reshape_hp", "reshape_family")

@@ -6,6 +6,7 @@ from tabzz.config.base import LearnableHPConfig, SchemeConfig
 from tabzz.interfaces.loss import Loss
 from tabzz.interfaces.prior import Prior
 from tabzz.priors.rewards import RawLossReward, RegretReward
+from tabzz.training.lr_schedule import lr_multiplier
 from tabzz.training.scheme.adversaries import (
     FamilyMixtureAdversary,
     NoAdversary,
@@ -26,6 +27,11 @@ def build_scheme(
     lr: float,
     grad_clip: float = 1.0,
     learnable_hp_cfg: LearnableHPConfig | None = None,
+    max_steps: int | None = None,
+    lr_schedule: str = "constant",
+    warmup_steps: int = 0,
+    min_lr_frac: float = 0.0,
+    decay_frac: float = 0.2,
 ) -> TrainingScheme:
     """Build reward, adversary, anchor and optimizer, then the scheme.
 
@@ -41,12 +47,20 @@ def build_scheme(
         lr: θ learning rate.
         grad_clip: θ gradient clip norm.
         learnable_hp_cfg: Required for adversary="reshape_hp".
+        max_steps: Total θ steps the lr schedule spans. Required when
+            ``lr_schedule != "constant"``.
+        lr_schedule: "constant" | "cosine" | "wsd" (see ``lr_multiplier``).
+        warmup_steps: Linear-warmup steps; only applies when
+            ``lr_schedule != "constant"``.
+        min_lr_frac: Floor of the decay, as a fraction of ``lr``.
+        decay_frac: WSD only — fraction of ``max_steps`` spent in the decay.
 
     Returns:
         A ready TrainingScheme.
 
     Raises:
-        ValueError: On an adversary/prior mismatch.
+        ValueError: On an adversary/prior mismatch, or a non-constant
+            ``lr_schedule`` without ``max_steps``.
     """
     if baseline is None:
         reward = RawLossReward(loss_fn)
@@ -75,11 +89,34 @@ def build_scheme(
             prior, ema=cfg.family_ema, ess_target_frac=cfg.ess_target_frac, beta_max=cfg.beta_max
         )
     optimizer = torch.optim.AdamW(model.trainable_parameters(), lr=lr, weight_decay=0.0)
+    scheduler = None
+    if lr_schedule != "constant":
+        if max_steps is None:
+            raise ValueError(f"lr_schedule={lr_schedule!r} needs max_steps")
+        scheduler = torch.optim.lr_scheduler.LambdaLR(
+            optimizer,
+            lambda s: lr_multiplier(
+                s,
+                total=max_steps,
+                warmup=warmup_steps,
+                schedule=lr_schedule,
+                min_frac=min_lr_frac,
+                decay_frac=decay_frac,
+            ),
+        )
     anchor = None
     if cfg.anchor == "l2sp":
         anchor = L2SPAnchor(model, cfg.gamma)
     elif cfg.anchor == "distill":
         anchor = DistillAnchor(model, cfg.gamma)
     return TrainingScheme(
-        model, adversary, reward, loss_fn, optimizer, cfg, anchor=anchor, grad_clip=grad_clip
+        model,
+        adversary,
+        reward,
+        loss_fn,
+        optimizer,
+        cfg,
+        anchor=anchor,
+        grad_clip=grad_clip,
+        scheduler=scheduler,
     )
