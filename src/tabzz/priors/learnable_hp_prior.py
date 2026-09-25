@@ -399,6 +399,13 @@ class LearnableHPPrior(nn.Module, Prior):
                 ):
                     rejected += 1
                     attempts += 1
+                    # Reseed before redrawing prior_type/HP values (audit F14/M1):
+                    # without this, the redraw consumes whatever global RNG state
+                    # Phase 2 left behind, which depends on thread completion
+                    # order under n_jobs > 1 — making rejection-loop redraws
+                    # backend-dependent. +1 offsets this seed from the one used
+                    # below to reseed the SCM regeneration itself.
+                    seed_all(ds_seeds[i] + 1000 * attempts + 1)
                     ptype = sample_prior_type(
                         allow_tree=True, reparam=self.reparam, mix_probas=_MIX_PROBAS
                     )
