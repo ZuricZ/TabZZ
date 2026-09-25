@@ -23,6 +23,7 @@ Examples:
 """
 
 import argparse
+import re
 import shlex
 import subprocess
 import sys
@@ -185,7 +186,10 @@ def summarize(settings: list[Setting], root: Path, reference_csv: Path) -> pd.Da
         reference_csv: G1 records.
 
     Returns:
-        One row per (lr, γ): mean diff, task SE, CI, p, n_seeds and ``pass``.
+        One row per (lr, γ): mean diff, task SE, CI, p, n_seeds, ``passed``, the mean
+        best validation loss and its step (NaN without validation), and ``selected``:
+        the lowest validation loss. Choose settings by ``selected``, never by test
+        CRPS: the test columns are reported once for the chosen setting.
     """
     from tabzz.eval.stats import paired_task_level
 
@@ -208,11 +212,32 @@ def summarize(settings: list[Setting], root: Path, reference_csv: Path) -> pd.Da
                 p=r.p_value,
                 frac_tasks_better=r.frac_tasks_favoring_a,
                 passed=r.mean <= r.se_task,
+                **_best_val(root, cells),
             )
         )
-    out = pd.DataFrame(rows).sort_values("diff")
+    out = pd.DataFrame(rows)
+    has_val = out["val_loss"].notna()
+    out["selected"] = has_val & (out["val_loss"] == out.loc[has_val, "val_loss"].min())
+    out = out.sort_values(["val_loss", "diff"])
     out.to_csv(root / "summary.csv", index=False)
     return out
+
+
+_BEST = re.compile(r"restored best weights from step (\d+) \(val_loss=([0-9.eE+-]+)\)")
+
+
+def _best_val(root: Path, cells: list[Setting]) -> dict[str, float]:
+    """Mean best validation loss / step over seeds, parsed from the training logs."""
+    vals, steps = [], []
+    for c in cells:
+        log = root / f"logs/{c.tag}_train.log"
+        hits = _BEST.findall(log.read_text(encoding="utf-8")) if log.exists() else []
+        if hits:
+            steps.append(int(hits[-1][0]))
+            vals.append(float(hits[-1][1]))
+    if len(vals) != len(cells):
+        return {"val_loss": float("nan"), "best_step": float("nan")}
+    return {"val_loss": sum(vals) / len(vals), "best_step": sum(steps) / len(steps)}
 
 
 def _group(settings: list[Setting]) -> dict[tuple[float, float], list[Setting]]:

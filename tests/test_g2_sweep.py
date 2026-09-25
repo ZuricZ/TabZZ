@@ -68,3 +68,28 @@ def test_summary_pass_rule(tmp_path: Path):
     by_lr = out.set_index("lr")
     assert bool(by_lr.loc[1e-6, "passed"]) and not bool(by_lr.loc[3e-6, "passed"])
     assert (tmp_path / "summary.csv").exists()
+
+
+def test_summary_selects_on_validation_not_test(tmp_path: Path):
+    _records(0.0, 0).to_csv(tmp_path / "g1.csv", index=False)
+    a, b = Setting(1e-5, 0.0, 0), Setting(1e-4, 0.0, 0)
+    _records(-0.01, 0).to_csv(tmp_path / f"{a.tag}.csv", index=False)  # better on test
+    _records(0.0, 0).to_csv(tmp_path / f"{b.tag}.csv", index=False)
+    (tmp_path / "logs").mkdir()
+    (tmp_path / f"logs/{a.tag}_train.log").write_text(
+        "  restored best weights from step 300 (val_loss=0.41000)\n"
+    )
+    (tmp_path / f"logs/{b.tag}_train.log").write_text(
+        "  restored best weights from step 700 (val_loss=0.40000) — early stop\n"
+    )
+    out = summarize([a, b], tmp_path, tmp_path / "g1.csv").set_index("lr")
+    assert out.loc[1e-4, "val_loss"] == 0.4 and out.loc[1e-4, "best_step"] == 700
+    assert bool(out.loc[1e-4, "selected"]) and not bool(out.loc[1e-5, "selected"])
+
+
+def test_summary_without_validation_selects_nothing(tmp_path: Path):
+    _records(0.0, 0).to_csv(tmp_path / "g1.csv", index=False)
+    s = Setting(1e-6, 0.0, 0)
+    _records(0.0, 0).to_csv(tmp_path / f"{s.tag}.csv", index=False)
+    out = summarize([s], tmp_path, tmp_path / "g1.csv")
+    assert out["val_loss"].isna().all() and not out["selected"].any()
