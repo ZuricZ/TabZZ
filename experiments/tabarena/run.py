@@ -108,6 +108,14 @@ def main() -> None:
         help="Keep only the first N tasks in the pool (small panels / smoke runs).",
     )
     p.add_argument("--out", default=None, help="CSV output path.")
+    p.add_argument(
+        "--skip-overlap-check",
+        action="store_true",
+        help="Bypass the dev-pool/eval-set overlap guard (audit F19). Only applies to "
+        "--benchmark beyondarena, where the guard loads the OpenML dev pool (suite "
+        "--suite) to check it against the BeyondArena tasks about to be evaluated. "
+        "Skipping means eval numbers are NOT verified free of dev-tuning contamination.",
+    )
     args = p.parse_args()
 
     if args.benchmark == "beyondarena":
@@ -132,6 +140,36 @@ def main() -> None:
     ]
     if args.max_tasks is not None:
         specs = specs[: args.max_tasks]
+
+    if args.skip_overlap_check:
+        print(
+            "WARNING: --skip-overlap-check set; the dev-pool/eval-set overlap guard "
+            "(audit F19) was NOT run. Eval numbers are not verified free of dev-tuning "
+            "contamination."
+        )
+    elif args.benchmark == "beyondarena":
+        # BeyondArena is the independent eval suite F19 is about; the OpenML suite is
+        # the dev pool method development is tuned on. Checking requires loading that
+        # dev pool here, which this benchmark choice would not otherwise touch (needs
+        # the optional `openml` dependency and its own network/cache access).
+        from tabzz.eval.tabarena.overlap import assert_disjoint, load_dev_pool
+
+        print(f"Checking dev-pool (OpenML suite {args.suite}) / eval-set (BeyondArena) overlap (F19)...")
+        dev_pool = load_dev_pool(suite_id=args.suite)
+        eval_pool = [(s.name, source.load_task(s.task_id)) for s in specs]
+        try:
+            overlap_warnings = assert_disjoint(dev_pool, eval_pool)
+        except ValueError as e:
+            raise SystemExit(
+                f"{e}\nRefusing to evaluate: eval-set dataset(s) also appear in the OpenML "
+                "dev pool (audit F19). Pass --skip-overlap-check to bypass (not recommended "
+                "for numbers that will be reported)."
+            ) from e
+        for w in overlap_warnings:
+            print(w)
+        print(f"Overlap check OK: {len(dev_pool)} dev datasets vs {len(eval_pool)} eval datasets.")
+    # --benchmark openml_suite has no separate eval suite loaded in this run (dev and
+    # held_out are both drawn from the same OpenML catalog), so F19 does not apply here.
 
     loss_fn = CRPSLoss(num_quantiles=args.num_quantiles)
     if args.reward == "tabpfn":

@@ -7,8 +7,8 @@ Usage::
 
 import argparse
 
-from tabzz.eval.tabarena import BeyondArenaSource, build_partition, default_source
-from tabzz.eval.tabarena.overlap import assert_disjoint
+from tabzz.eval.tabarena import BeyondArenaSource
+from tabzz.eval.tabarena.overlap import assert_disjoint, load_dev_pool
 
 
 def main() -> None:
@@ -19,14 +19,13 @@ def main() -> None:
     p.add_argument("--max-instances", type=int, default=10000)
     args = p.parse_args()
 
-    dev_src = default_source(suite_id=args.suite)
-    specs = dev_src.list_regression_tasks()
-    dev_ids = build_partition([s.task_id for s in specs], held_out_frac=0.4, seed=0)["dev"]
-    dev = [(str(t), dev_src.load_task(t)) for t in dev_ids]
+    dev = load_dev_pool(suite_id=args.suite)
 
     ev_src = BeyondArenaSource(max_instances=args.max_instances, task_types=tuple(args.split_types.split(",")))
     ev = [(s.name, ev_src.load_task(s.task_id)) for s in ev_src.list_regression_tasks()]
-    assert_disjoint(dev, ev)
+    warnings = assert_disjoint(dev, ev)
+    for w in warnings:
+        print(w)
     print(f"OK: {len(dev)} dev datasets and {len(ev)} eval datasets are disjoint")
 
 
