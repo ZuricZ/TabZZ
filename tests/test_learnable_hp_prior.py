@@ -318,7 +318,7 @@ def test_phi0_log_std_is_log_of_quarter_band():
     p = _prior()
     cfg = DEFAULT_SAMPLED_HP["noise_std"]
     band = (math.log(cfg["max_mean"]) - math.log(cfg["min_mean"])) / 4.0
-    assert abs(float(p.phi["noise_std_log_std"].exp()) - band) < 1e-5
+    assert abs(float(p.phi["noise_std_log_std"].detach().exp()) - band) < 1e-5
 
 
 def test_trunc_hps_stay_in_band_at_phi0():

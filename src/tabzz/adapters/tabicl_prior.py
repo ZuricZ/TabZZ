@@ -10,7 +10,7 @@ from tabzz.config.base import PriorConfig
 from tabzz.interfaces.dataset import SyntheticBatch
 from tabzz.interfaces.prior import Prior
 from tabzz.priors.degenerate import is_degenerate
-from tabzz.utils.seed import seed_all, seed_globals_from
+from tabzz.utils.seed import preserved_global_rng, seed_all, seed_globals_from
 
 
 class TabICLPrior(Prior):
@@ -96,37 +96,41 @@ class TabICLPrior(Prior):
             A SyntheticBatch with continuous float targets and task="regression".
         """
         cfg = self.cfg
-        seed_globals_from(generator)
+        # Data generation must not leak into the caller's global RNG state
+        # (audit F14): training randomness (e.g. dropout) must not depend on
+        # what happened during prior sampling.
+        with preserved_global_rng():
+            seed_globals_from(generator)
 
-        seq_len = cfg.max_seq_len
-        train_frac = np.random.uniform(cfg.min_train_size, cfg.max_train_size)
-        train_size = max(2, int(seq_len * train_frac))
+            seq_len = cfg.max_seq_len
+            train_frac = np.random.uniform(cfg.min_train_size, cfg.max_train_size)
+            train_size = max(2, int(seq_len * train_frac))
 
-        hps = sample_upstream_hp_dicts(batch_size, cfg.batch_size_per_gp, device="cpu")
-        # Per-dataset seeds (audit F14): each dataset (and each rejection-loop
-        # retry) depends only on its own seed, not on generation order.
-        ds_seeds = torch.randint(0, 2**31 - 1, (batch_size,), generator=generator).tolist()
-        X_list, y_list, d_list = [], [], []
-        rejected = 0
-        for i in range(batch_size):
-            nf = int(np.random.randint(cfg.min_features, cfg.max_features + 1))
-            for attempt in range(cfg.max_resample + 1):
-                seed_all(ds_seeds[i] + 1000 * attempt)
-                X, y, d = generate_scm_dataset(
-                    hp_dict=hps[i], seq_len=seq_len, num_features=nf, train_size=train_size,
-                    max_features=cfg.max_features, max_classes=cfg.max_classes,
-                    device=self.device, task="regression", allow_tree=True,
-                )
-                if not is_degenerate(X, y, train_size, cfg.min_target_std, "regression"):
-                    break
-                if attempt < cfg.max_resample:
-                    rejected += 1
-                    hps[i] = sample_upstream_hp_dicts(1, 1)[0]
-            X_list.append(torch.nan_to_num(X))
-            y_list.append(torch.nan_to_num(y))
-            d_list.append(d)
-        self.last_hps = hps
-        self.last_rejection_rate = rejected / max(1, batch_size + rejected)
+            hps = sample_upstream_hp_dicts(batch_size, cfg.batch_size_per_gp, device="cpu")
+            # Per-dataset seeds (audit F14): each dataset (and each rejection-loop
+            # retry) depends only on its own seed, not on generation order.
+            ds_seeds = torch.randint(0, 2**31 - 1, (batch_size,), generator=generator).tolist()
+            X_list, y_list, d_list = [], [], []
+            rejected = 0
+            for i in range(batch_size):
+                nf = int(np.random.randint(cfg.min_features, cfg.max_features + 1))
+                for attempt in range(cfg.max_resample + 1):
+                    seed_all(ds_seeds[i] + 1000 * attempt)
+                    X, y, d = generate_scm_dataset(
+                        hp_dict=hps[i], seq_len=seq_len, num_features=nf, train_size=train_size,
+                        max_features=cfg.max_features, max_classes=cfg.max_classes,
+                        device=self.device, task="regression", allow_tree=True,
+                    )
+                    if not is_degenerate(X, y, train_size, cfg.min_target_std, "regression"):
+                        break
+                    if attempt < cfg.max_resample:
+                        rejected += 1
+                        hps[i] = sample_upstream_hp_dicts(1, 1)[0]
+                X_list.append(torch.nan_to_num(X))
+                y_list.append(torch.nan_to_num(y))
+                d_list.append(d)
+            self.last_hps = hps
+            self.last_rejection_rate = rejected / max(1, batch_size + rejected)
 
         X = torch.stack(X_list).to(self.device)
         y = torch.stack(y_list).to(self.device)

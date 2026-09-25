@@ -18,7 +18,7 @@ from tabzz.config.base import LearnableHPConfig, PriorConfig
 from tabzz.interfaces.dataset import SyntheticBatch
 from tabzz.interfaces.prior import Prior
 from tabzz.priors.degenerate import is_degenerate
-from tabzz.utils.seed import seed_all, seed_globals_from
+from tabzz.utils.seed import preserved_global_rng, seed_all, seed_globals_from
 
 # Continuous scale HPs that DifferentiableMLPSCM consumes pathwise in Phase B.
 # In reparam mode these are drawn with rsample and EXCLUDED from log_prob: using
@@ -275,128 +275,129 @@ class LearnableHPPrior(nn.Module, Prior):
         """
         from tabzz.priors.differentiable_scm import generate_reparam_dataset
 
-        seed_globals_from(generator)
+        with preserved_global_rng():
+            seed_globals_from(generator)
 
-        cfg = self.prior_cfg
-        seq_len = cfg.max_seq_len
-        train_frac = np.random.uniform(cfg.min_train_size, cfg.max_train_size)
-        train_size = max(2, int(seq_len * train_frac))
+            cfg = self.prior_cfg
+            seq_len = cfg.max_seq_len
+            train_frac = np.random.uniform(cfg.min_train_size, cfg.max_train_size)
+            train_size = max(2, int(seq_len * train_frac))
 
-        # Phase 1: serial — HP sampling + log_prob (grad-carrying) + RNG draws
-        hp_dicts, log_probs_list, num_features_list, reparam_list, ptypes = [], [], [], [], []
-        for _ in range(batch_size):
-            ptype = sample_prior_type(allow_tree=True, reparam=self.reparam, mix_probas=_MIX_PROBAS)
-            hp_dict, lp, rt = self._sample_hp_values(used=self._used_hps(ptype))
-            hp_dicts.append(hp_dict)
-            log_probs_list.append(lp)
-            reparam_list.append(rt)
-            ptypes.append(ptype)
-            num_features_list.append(int(np.random.randint(cfg.min_features, cfg.max_features + 1)))
+            # Phase 1: serial — HP sampling + log_prob (grad-carrying) + RNG draws
+            hp_dicts, log_probs_list, num_features_list, reparam_list, ptypes = [], [], [], [], []
+            for _ in range(batch_size):
+                ptype = sample_prior_type(allow_tree=True, reparam=self.reparam, mix_probas=_MIX_PROBAS)
+                hp_dict, lp, rt = self._sample_hp_values(used=self._used_hps(ptype))
+                hp_dicts.append(hp_dict)
+                log_probs_list.append(lp)
+                reparam_list.append(rt)
+                ptypes.append(ptype)
+                num_features_list.append(int(np.random.randint(cfg.min_features, cfg.max_features + 1)))
 
-        # Per-dataset seeds (audit F14): each dataset's generation depends only
-        # on its own seed, not on thread scheduling, so batches are bit-identical
-        # across runs and across n_jobs/joblib_backend choices.
-        ds_seeds = torch.randint(0, 2**31 - 1, (batch_size,), generator=generator).tolist()
+            # Per-dataset seeds (audit F14): each dataset's generation depends only
+            # on its own seed, not on thread scheduling, so batches are bit-identical
+            # across runs and across n_jobs/joblib_backend choices.
+            ds_seeds = torch.randint(0, 2**31 - 1, (batch_size,), generator=generator).tolist()
 
-        # Phase 2: dataset generation.
-        if self.reparam:
-            # Phase B: serial, grad-carrying via DifferentiableMLPSCM (no no_grad,
-            # no joblib — the autograd graph must stay alive and in-process).
-            results = [
-                generate_reparam_dataset(
-                    hp_dict=h,
-                    reparam_tensors=rt,
-                    seq_len=seq_len,
-                    num_features=nf,
-                    train_size=train_size,
-                    max_features=cfg.max_features,
-                    device=self.device,
-                )
-                for h, rt, nf in zip(hp_dicts, reparam_list, num_features_list, strict=True)
-            ]
-        else:
-            # Phase A: no grad, parallelisable.
-            n_jobs = self.cfg.n_jobs
-            backend = self.cfg.joblib_backend if n_jobs != 1 else None
-            # seed_all() + generate_scm_dataset() mutate the process-global
-            # torch/numpy/random RNGs. Under "threading" the workers are real
-            # OS threads sharing that state, so two datasets' seed+draw
-            # sequences can interleave whenever a call releases the GIL,
-            # corrupting both (audit F14). Serialize the whole per-dataset
-            # section in that case. "loky" workers are separate processes with
-            # independent global RNGs, so no lock is needed there.
-            _gen_lock = threading.Lock() if backend == "threading" else None
-
-            def _gen(hp_dict: dict, nf: int, ptype: str, seed: int) -> tuple:
-                def _do() -> tuple:
-                    seed_all(seed)
-                    return generate_scm_dataset(
-                        hp_dict=hp_dict,
+            # Phase 2: dataset generation.
+            if self.reparam:
+                # Phase B: serial, grad-carrying via DifferentiableMLPSCM (no no_grad,
+                # no joblib — the autograd graph must stay alive and in-process).
+                results = [
+                    generate_reparam_dataset(
+                        hp_dict=h,
+                        reparam_tensors=rt,
                         seq_len=seq_len,
                         num_features=nf,
                         train_size=train_size,
                         max_features=cfg.max_features,
-                        max_classes=cfg.max_classes,
-                        device="cpu",
-                        task=cfg.task,
-                        reparam=False,
-                        prior_type=ptype,
+                        device=self.device,
                     )
+                    for h, rt, nf in zip(hp_dicts, reparam_list, num_features_list, strict=True)
+                ]
+            else:
+                # Phase A: no grad, parallelisable.
+                n_jobs = self.cfg.n_jobs
+                backend = self.cfg.joblib_backend if n_jobs != 1 else None
+                # seed_all() + generate_scm_dataset() mutate the process-global
+                # torch/numpy/random RNGs. Under "threading" the workers are real
+                # OS threads sharing that state, so two datasets' seed+draw
+                # sequences can interleave whenever a call releases the GIL,
+                # corrupting both (audit F14). Serialize the whole per-dataset
+                # section in that case. "loky" workers are separate processes with
+                # independent global RNGs, so no lock is needed there.
+                _gen_lock = threading.Lock() if backend == "threading" else None
 
-                if _gen_lock is not None:
-                    with _gen_lock:
-                        return _do()
-                return _do()
+                def _gen(hp_dict: dict, nf: int, ptype: str, seed: int) -> tuple:
+                    def _do() -> tuple:
+                        seed_all(seed)
+                        return generate_scm_dataset(
+                            hp_dict=hp_dict,
+                            seq_len=seq_len,
+                            num_features=nf,
+                            train_size=train_size,
+                            max_features=cfg.max_features,
+                            max_classes=cfg.max_classes,
+                            device="cpu",
+                            task=cfg.task,
+                            reparam=False,
+                            prior_type=ptype,
+                        )
 
-            if n_jobs != 1:
-                kw = {"n_jobs": n_jobs, "backend": backend}
-                if backend == "loky":
-                    kw["inner_max_num_threads"] = 1
-                with joblib.parallel_config(**kw):
-                    results = joblib.Parallel()(
-                        joblib.delayed(_gen)(h, nf, pt, s)
+                    if _gen_lock is not None:
+                        with _gen_lock:
+                            return _do()
+                    return _do()
+
+                if n_jobs != 1:
+                    kw = {"n_jobs": n_jobs, "backend": backend}
+                    if backend == "loky":
+                        kw["inner_max_num_threads"] = 1
+                    with joblib.parallel_config(**kw):
+                        results = joblib.Parallel()(
+                            joblib.delayed(_gen)(h, nf, pt, s)
+                            for h, nf, pt, s in zip(
+                                hp_dicts, num_features_list, ptypes, ds_seeds, strict=True
+                            )
+                        )
+                else:
+                    results = [
+                        _gen(h, nf, pt, s)
                         for h, nf, pt, s in zip(
                             hp_dicts, num_features_list, ptypes, ds_seeds, strict=True
                         )
-                    )
-            else:
-                results = [
-                    _gen(h, nf, pt, s)
-                    for h, nf, pt, s in zip(
-                        hp_dicts, num_features_list, ptypes, ds_seeds, strict=True
-                    )
-                ]
+                    ]
 
-        # F7: reject and resample datasets that are non-finite or (regression)
-        # have a near-constant train target, before sanitizing/averaging them
-        # away silently.
-        rejected = 0
-        results = list(results)
-        for i in range(batch_size):
-            attempts = 0
-            while attempts < cfg.max_resample and is_degenerate(
-                results[i][0], results[i][1], train_size, cfg.min_target_std, cfg.task
-            ):
-                rejected += 1
-                attempts += 1
-                ptype = sample_prior_type(allow_tree=True, reparam=self.reparam, mix_probas=_MIX_PROBAS)
-                hp_dict, lp, rt = self._sample_hp_values(used=self._used_hps(ptype))
-                hp_dicts[i], log_probs_list[i], reparam_list[i], ptypes[i] = hp_dict, lp, rt, ptype
-                results[i] = (
-                    generate_reparam_dataset(
-                        hp_dict=hp_dict,
-                        reparam_tensors=rt,
-                        seq_len=seq_len,
-                        num_features=num_features_list[i],
-                        train_size=train_size,
-                        max_features=cfg.max_features,
-                        device=self.device,
+            # F7: reject and resample datasets that are non-finite or (regression)
+            # have a near-constant train target, before sanitizing/averaging them
+            # away silently.
+            rejected = 0
+            results = list(results)
+            for i in range(batch_size):
+                attempts = 0
+                while attempts < cfg.max_resample and is_degenerate(
+                    results[i][0], results[i][1], train_size, cfg.min_target_std, cfg.task
+                ):
+                    rejected += 1
+                    attempts += 1
+                    ptype = sample_prior_type(allow_tree=True, reparam=self.reparam, mix_probas=_MIX_PROBAS)
+                    hp_dict, lp, rt = self._sample_hp_values(used=self._used_hps(ptype))
+                    hp_dicts[i], log_probs_list[i], reparam_list[i], ptypes[i] = hp_dict, lp, rt, ptype
+                    results[i] = (
+                        generate_reparam_dataset(
+                            hp_dict=hp_dict,
+                            reparam_tensors=rt,
+                            seq_len=seq_len,
+                            num_features=num_features_list[i],
+                            train_size=train_size,
+                            max_features=cfg.max_features,
+                            device=self.device,
+                        )
+                        if self.reparam
+                        else _gen(hp_dict, num_features_list[i], ptype, ds_seeds[i] + 1000 * attempts)
                     )
-                    if self.reparam
-                    else _gen(hp_dict, num_features_list[i], ptype, ds_seeds[i] + 1000 * attempts)
-                )
-        self.last_rejection_rate = rejected / max(1, batch_size + rejected)
-        self.last_prior_types = ptypes
+            self.last_rejection_rate = rejected / max(1, batch_size + rejected)
+            self.last_prior_types = ptypes
 
         X_list, y_list, d_list = zip(*results, strict=True)
 

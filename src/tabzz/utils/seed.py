@@ -1,4 +1,6 @@
+import contextlib
 import random
+from collections.abc import Iterator
 
 import numpy as np
 import torch
@@ -55,3 +57,34 @@ def seed_all(seed: int) -> None:
     torch.manual_seed(seed)
     np.random.seed(seed & 0xFFFFFFFF)
     random.seed(seed & 0xFFFFFFFF)
+
+
+@contextlib.contextmanager
+def preserved_global_rng() -> Iterator[None]:
+    """Snapshot and restore every global RNG state around a block.
+
+    Prior ``sample()`` routes through ``seed_globals_from``/``seed_all`` to
+    reach the vendored SCM generators, which only read the process-global
+    torch/numpy/``random`` RNGs — so a sample() call otherwise leaves those
+    globals sitting on whatever the last dataset's seed produced. Training
+    randomness (e.g. dropout under ``TabICLModel``'s ``.train()``) must not
+    depend on data generation (audit F14), so callers wrap their entire
+    RNG-consuming generation section in this context manager: the incoming
+    global state is snapshotted on entry and restored in a ``finally`` block
+    on exit, regardless of what happens inside (including exceptions).
+
+    Yields:
+        None. Use as ``with preserved_global_rng(): ...``.
+    """
+    torch_state = torch.get_rng_state()
+    cuda_states = torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None
+    np_state = np.random.get_state()
+    random_state = random.getstate()
+    try:
+        yield
+    finally:
+        torch.set_rng_state(torch_state)
+        if cuda_states is not None:
+            torch.cuda.set_rng_state_all(cuda_states)
+        np.random.set_state(np_state)
+        random.setstate(random_state)

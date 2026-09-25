@@ -26,7 +26,7 @@ def _train(anchor_gamma: float, kind: str, opt: str = "sgd") -> float:
         optimizer.zero_grad()
         (loss_fn(model.forward_train(b), b).mean() + anchor.penalty(model, b)).backward()
         optimizer.step()
-    return float(_drift(model, ref))
+    return float(_drift(model, ref).detach())
 
 
 def test_l2sp_reduces_drift():
