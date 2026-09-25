@@ -12,6 +12,8 @@ import torch.nn.functional as F
 from tabicl.prior._mlp_scm import MLPSCM
 from torch import Tensor
 
+from tabzz.adapters.scm_factory import restandardize_by_train
+
 
 class DifferentiableGaussianNoise(nn.Module):
     """Gaussian noise with reparameterisable noise_std for Phase B.
@@ -224,7 +226,7 @@ def generate_reparam_dataset(
         reparam_tensors: {"init_std": Tensor, "noise_std": Tensor}, grad to phi.
         seq_len: Total sequence length (train + test rows).
         num_features: Active features for this dataset.
-        train_size: Train/test split position (unused; kept for call symmetry).
+        train_size: Train/test split position.
         max_features: Padding target for X's last dim.
         device: Torch device string.
 
@@ -254,5 +256,6 @@ def generate_reparam_dataset(
     )
     X_raw, y_raw = scm()  # grad-carrying — no torch.no_grad()
     X, y = _diff_standardize_pad(X_raw, y_raw, max_features)
+    y = restandardize_by_train(y, train_size)
     d = torch.tensor(num_features, device=device, dtype=torch.long)
     return X.float(), y.float(), d

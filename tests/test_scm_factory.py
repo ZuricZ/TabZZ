@@ -99,3 +99,22 @@ def test_reparam_regression_runs_mlp_only():
     )
     assert y.dtype == torch.float32
     assert torch.isfinite(y).all()
+
+
+def test_regression_targets_standardized_on_train_rows():
+    """F15: train rows have mean 0 / sd 1; test rows don't enter the statistics."""
+    torch.manual_seed(0)
+    X, y, d = generate_scm_dataset(hp_dict={}, seq_len=64, num_features=4, train_size=40,
+                                   max_features=5, max_classes=2, device="cpu", task="regression")
+    ytr = y[:40]
+    assert abs(float(ytr.mean())) < 1e-4 and abs(float(ytr.std(unbiased=False)) - 1.0) < 1e-3
+
+
+def test_restandardize_is_differentiable_and_safe_on_constant():
+    from tabzz.adapters.scm_factory import restandardize_by_train
+
+    y = torch.randn(20, requires_grad=True)
+    restandardize_by_train(y, 10).sum().backward()
+    assert y.grad is not None
+    c = restandardize_by_train(torch.full((20,), 3.0), 10)
+    assert torch.isfinite(c).all() and float(c.abs().max()) == 0.0

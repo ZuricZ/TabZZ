@@ -12,6 +12,28 @@ from tabicl.prior._tree_scm import TreeSCM
 from torch import Tensor
 
 
+def restandardize_by_train(y: Tensor, train_size: int) -> Tensor:
+    """Standardize targets with context-row statistics only (audit F15).
+
+    Reg2Cls scales y over train+test rows; evaluation scales with train rows
+    only, so training saw a slightly different target scale. Near-constant
+    context (sd < 1e-6) is only centered, to avoid blowing up noise.
+
+    Args:
+        y: (T,) targets (may carry grad).
+        train_size: Number of context rows.
+
+    Returns:
+        (T,) standardized targets.
+    """
+    ytr = y[:train_size]
+    mu = ytr.mean()
+    sd = ytr.std(unbiased=False)
+    if float(sd.detach()) < 1e-6:
+        return y - mu
+    return (y - mu) / sd
+
+
 def _sample_prior_type(allow_tree: bool, reparam: bool, mix_probas: tuple[float, float]) -> str:
     """Choose an SCM type for one dataset.
 
@@ -204,6 +226,8 @@ def generate_scm_dataset(
         if sane:
             y_out = y_b.squeeze(0)
             y_out = y_out.float() if task == "regression" else y_out.long()
+            if task == "regression":
+                y_out = restandardize_by_train(y_out.float(), train_size)
             return X_b.squeeze(0).float(), y_out, d_b.squeeze(0)
 
     # Fallback: return a zero dataset (sanity check failed all retries)
