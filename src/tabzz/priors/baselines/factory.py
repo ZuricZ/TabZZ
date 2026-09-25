@@ -47,9 +47,10 @@ def make_baseline(name: str, loss_fn=None) -> Baseline:
             return OracleBaseline(loss_fn)
         if name == "regret_tabpfn":
             # Foundation-model competitor (TabPFN); proper CRPS, GPU forward pass.
+            # n_estimators=1 to match TabICL's non-ensembled forward_train (I5).
             from .tabpfn import TabPFNRegretBaseline
 
-            return TabPFNRegretBaseline(loss_fn)
+            return TabPFNRegretBaseline(loss_fn, n_estimators=1)
         # regret_rmse: heuristic RMSE reference (cheap MSE GBDT); the training
         # loss stays proper (CRPS), only the reward metric collapses to RMSE.
         return RegretBaseline(loss_fn, metric="rmse" if name == "regret_rmse" else "crps")

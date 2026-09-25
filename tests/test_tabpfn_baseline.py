@@ -71,3 +71,43 @@ def test_tabpfn_baseline_last_valid(monkeypatch):
 def test_factory_regret_tabpfn():
     rb = make_baseline("regret_tabpfn", CRPSLoss(99))
     assert isinstance(rb, TabPFNRegretBaseline) and rb.requires_proper_loss is True
+
+
+def test_factory_regret_tabpfn_uses_single_estimator():
+    """I5/F18: training-time TabPFN reference must match TabICL's non-ensembled
+    forward_train — n_estimators=1, not the multi-estimator default."""
+    rb = make_baseline("regret_tabpfn", CRPSLoss(99))
+    assert rb.n_estimators == 1
+
+
+def test_tabpfn_baseline_matches_loss_fn_on_matched_quantiles(monkeypatch):
+    """F18: when the reference's _predict_quantiles returns exactly the
+    quantiles the model side would produce, the baseline CRPS equals
+    loss_fn(model_quantiles) per dataset within 1e-4. num_ref_quantiles is
+    set equal to num_quantiles so the anchor->grid interpolation is an
+    identity (np.interp at matching breakpoints returns the anchors exactly),
+    ruling out interpolation as a source of mismatch."""
+    B, T, H, train_n = 3, 32, 5, 24
+    num_q = 99
+    test_size = T - train_n
+    batch = _reg_batch(B=B, T=T, H=H, train_n=train_n)
+    loss_fn = CRPSLoss(num_q)
+
+    torch.manual_seed(0)
+    base = torch.randn(B, test_size, 1)
+    model_quantiles = base + torch.linspace(-1.0, 1.0, num_q).view(1, 1, num_q)
+    model_quantiles, _ = torch.sort(model_quantiles, dim=-1)
+
+    calls = {"i": 0}
+
+    def _fake(self, X_tr, y_tr, X_te):
+        q = model_quantiles[calls["i"]].numpy()
+        calls["i"] += 1
+        return q
+
+    monkeypatch.setattr(TabPFNRegretBaseline, "_predict_quantiles", _fake)
+    rb = TabPFNRegretBaseline(loss_fn, num_quantiles=num_q, num_ref_quantiles=num_q)
+
+    expected = loss_fn(model_quantiles, batch)
+    out = rb(batch)
+    assert torch.allclose(out, expected, atol=1e-4)
