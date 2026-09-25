@@ -15,7 +15,7 @@ from tabzz.training.scheme.unified import TrainingScheme, validate_combination
 from tests.helpers import RegressionMockPrior, tiny_regression_model
 
 
-def _scheme(adversary_cls=ReweightAdversary, prior=None, baseline=None, **cfg_kw):
+def _scheme(adversary_cls=ReweightAdversary, prior=None, baseline=None, make_anchor=None, **cfg_kw):
     torch.manual_seed(0)
     model = tiny_regression_model()
     loss_fn = make_loss("crps", num_quantiles=999)
@@ -23,7 +23,8 @@ def _scheme(adversary_cls=ReweightAdversary, prior=None, baseline=None, **cfg_kw
     reward = RegretReward(loss_fn, baseline or OracleBaseline(loss_fn))
     opt = torch.optim.AdamW(model.trainable_parameters(), lr=1e-3, weight_decay=0.0)
     cfg = SchemeConfig(init="scratch", **cfg_kw)
-    return TrainingScheme(model, adversary_cls(prior), reward, loss_fn, opt, cfg)
+    anchor = make_anchor(model) if make_anchor is not None else None
+    return TrainingScheme(model, adversary_cls(prior), reward, loss_fn, opt, cfg, anchor=anchor)
 
 
 def test_each_batch_trains_exactly_once():
@@ -65,6 +66,23 @@ def test_ess_frac_valid_equals_ess_frac_when_all_valid():
     """M2: with no invalid datasets, ess_frac_valid is exactly ess_frac."""
     m = _scheme().step(torch.Generator().manual_seed(0))
     assert m["ess_frac_valid"] == pytest.approx(m["ess_frac"])
+
+
+def test_anchor_refresh_every_resnapshots_reference_after_step():
+    """M7: with anchor='l2sp' and anchor_refresh_every=1, the anchor's
+    reference is re-snapshotted to the post-step parameters every step."""
+    from tabzz.training.scheme.anchors import L2SPAnchor
+
+    s = _scheme(
+        make_anchor=lambda model: L2SPAnchor(model, gamma=0.1),
+        anchor="l2sp",
+        gamma=0.1,
+        anchor_refresh_every=1,
+    )
+    s.step(torch.Generator().manual_seed(0))
+    current = [p.detach() for p in s.model.trainable_parameters()]
+    for r, p in zip(s.anchor.ref, current, strict=True):
+        assert torch.equal(r, p)
 
 
 def test_ess_frac_valid_ignores_the_invalid_datasets_weight():
