@@ -135,3 +135,23 @@ def test_guard_penalty_kl_scales_as_inverse_beta():
     g1 = kl_grad_norm(1.0)
     g2 = kl_grad_norm(2.0)
     assert g1 > 0 and abs(g2 - g1 / 2.0) < 1e-4 * g1
+
+
+def test_guard_penalty_clamps_effective_beta_at_guard_beta_max():
+    """I3: the ESS-solved beta can reach 1e4; without a clamp the KL term is
+    divided by 1e4 and the trust region is effectively erased. The penalty at
+    a saturated beta must equal the penalty at guard_beta_max."""
+    from tabzz.config.base import LearnableHPConfig, PriorConfig
+    from tabzz.priors.learnable_hp_prior import LearnableHPPrior
+    from tabzz.training.scheme.adversaries import guard_penalty
+
+    prior = LearnableHPPrior(cfg=LearnableHPConfig(), prior_cfg=PriorConfig(task="regression"),
+                             device="cpu")
+    key = next(iter(prior.phi))
+    with torch.no_grad():
+        prior.phi[key] += 0.5
+
+    guard = LearnableHPConfig(kl_scale=1.0, entropy_weight=0.0, guard_beta_max=10.0)
+    penalty_saturated, _ = guard_penalty(prior.phi, prior.phi_0, guard, 1e4)
+    penalty_at_max, _ = guard_penalty(prior.phi, prior.phi_0, guard, guard.guard_beta_max)
+    assert torch.isclose(penalty_saturated, penalty_at_max)

@@ -93,12 +93,16 @@ def guard_penalty(
     """Trust-region penalty for the φ update: (kl_scale/β)·KL + entropy floor.
 
     β is floored at 1e-3: at β → 0 the tilt is uniform and the trust region
-    should pin φ, not divide by zero.
+    should pin φ, not divide by zero. β is also capped at
+    ``guard_cfg.guard_beta_max`` (I3): the ESS solver can return β as large as
+    1e4 when the reward spread saturates, and dividing the KL term by that
+    would erase the trust region just when it matters most.
 
     Args:
         phi: Current prior meta-parameters.
         phi_0: Initial meta-parameters.
-        guard_cfg: LearnableHPConfig with kl_scale, entropy_weight, min_entropy.
+        guard_cfg: LearnableHPConfig with kl_scale, entropy_weight, min_entropy,
+            guard_beta_max.
         effective_beta: The tilt temperature.
 
     Returns:
@@ -108,7 +112,8 @@ def guard_penalty(
 
     kl = kl_from_init(phi, phi_0)
     ent = entropy_floor(phi, guard_cfg.min_entropy)
-    penalty = (guard_cfg.kl_scale / max(effective_beta, 1e-3)) * kl + guard_cfg.entropy_weight * ent
+    clamped_beta = min(max(effective_beta, 1e-3), guard_cfg.guard_beta_max)
+    penalty = (guard_cfg.kl_scale / clamped_beta) * kl + guard_cfg.entropy_weight * ent
     return penalty, kl
 
 
