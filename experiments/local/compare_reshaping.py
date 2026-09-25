@@ -6,7 +6,6 @@ written by ``experiments.tabarena.run`` at ``kaggle/output/heldout_reshaping_{on
 
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
 
 
