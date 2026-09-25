@@ -20,6 +20,7 @@ identical to BeyondArena's official folds.
 """
 
 import csv
+import importlib.util
 from pathlib import Path
 
 import numpy as np
@@ -28,12 +29,45 @@ from tabzz.eval.tabarena.loader import Split, TaskData, TaskSpec
 
 _META_PATH = Path(__file__).parent / "data" / "beyondarena_regression.csv"
 _HF_REPO = "TabArena/BeyondArena"
+# HF ``datasets`` hard-requires pyarrow, which crashes after torch on the Windows env.
+_HAS_PYARROW = importlib.util.find_spec("pyarrow") is not None
 
 
 def load_metadata() -> list[dict]:
     """Read the vendored BeyondArena regression metadata rows."""
     with open(_META_PATH, newline="", encoding="utf-8") as f:
         return list(csv.DictReader(f))
+
+
+def _load_table(dataset_name: str):
+    """Load one BeyondArena dataset as a DataFrame.
+
+    Uses HF ``datasets`` when pyarrow is installed. Otherwise downloads the
+    dataset's ``dataset.parquet`` files from the hub and reads them with
+    pandas (fastparquet), concatenated in sorted path order.
+
+    Args:
+        dataset_name: The HF config / folder name.
+
+    Returns:
+        pandas.DataFrame with every column of the raw table.
+    """
+    import pandas as pd
+
+    if _HAS_PYARROW:
+        from datasets import load_dataset
+
+        return load_dataset(_HF_REPO, dataset_name, split="train").to_pandas()
+
+    import huggingface_hub
+
+    root = huggingface_hub.snapshot_download(
+        repo_id=_HF_REPO, repo_type="dataset", allow_patterns=[f"{dataset_name}/*/dataset.parquet"]
+    )
+    files = sorted((Path(root) / dataset_name).rglob("dataset.parquet"))
+    if not files:
+        raise FileNotFoundError(f"no dataset.parquet for {dataset_name!r} in {_HF_REPO}")
+    return pd.concat([pd.read_parquet(f) for f in files], ignore_index=True)
 
 
 class BeyondArenaSource:
@@ -87,10 +121,9 @@ class BeyondArenaSource:
     def load_task(self, task_id: int) -> TaskData:
         """Load one dataset's raw table from HF; cache the split key; drop it."""
         import pandas as pd
-        from datasets import load_dataset
 
         r = self._meta[task_id]
-        df = load_dataset(_HF_REPO, r["dataset_name"], split="train").to_pandas()
+        df = _load_table(r["dataset_name"])
         target = r["target_name"]
         y = df[target].to_numpy(dtype=float)
 

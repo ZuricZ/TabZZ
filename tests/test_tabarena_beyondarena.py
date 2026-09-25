@@ -72,3 +72,27 @@ def test_temporal_splits_are_time_ordered():
         assert times[sp.train_idx].max() <= times[sp.test_idx].min()
         if len(sp.val_idx):
             assert times[sp.val_idx].max() <= times[sp.test_idx].min()
+
+
+def test_table_loads_without_pyarrow_via_hub_parquet(tmp_path, monkeypatch):
+    """No pyarrow (Windows env): read the dataset's parquet files via the hub + fastparquet."""
+    import pandas as pd
+
+    from tabzz.eval.tabarena import beyondarena
+
+    for v, rows in (("1", [1.0, 2.0]), ("2", [3.0])):
+        d = tmp_path / "toy" / v
+        d.mkdir(parents=True)
+        pd.DataFrame({"x": rows, "y": rows}).to_parquet(d / "dataset.parquet", engine="fastparquet")
+
+    calls = {}
+
+    def fake_snapshot(repo_id, repo_type, allow_patterns):
+        calls["args"] = (repo_id, repo_type, allow_patterns)
+        return str(tmp_path)
+
+    monkeypatch.setattr(beyondarena, "_HAS_PYARROW", False)
+    monkeypatch.setattr("huggingface_hub.snapshot_download", fake_snapshot)
+    df = beyondarena._load_table("toy")
+    assert calls["args"] == ("TabArena/BeyondArena", "dataset", ["toy/*/dataset.parquet"])
+    assert df["y"].tolist() == [1.0, 2.0, 3.0]
