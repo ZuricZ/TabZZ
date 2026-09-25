@@ -1,5 +1,17 @@
 # Paper 1 — Experimental Results
 
+> **⚠ 2026-09-24 audit — the results below are invalidated.** None of them tested the method.
+> See `docs/design/2026-09-24-d1-audit-and-reset-design.md` §2.
+>
+> | Result | Why it is invalid |
+> |---|---|
+> | Stage-1 headline vs uniform | β=1 on g≈0.03 is a no-op tilt (F4); the loss column is on memorized batches (F1) |
+> | TabPFN-regret tilt, random base | Random base, plus F1, F2 and F4 |
+> | TabPFN-regret tilt, released base (+0.027; 0.256→0.43) | The degradation is the recipe (F1 batch reuse ×100, F2 non-LoRA weights trainable); the tilt effect is 1.4σ at task level |
+> | φ-reshaping on/off (0.469 vs 0.489) | φ₀ bug (F5), no HP diversity (F6), barely-trained models; about 1σ at task level |
+>
+> Re-run on branch `fix/d1-audit` after the Phase-1 gates G1 and G2 pass.
+
 Living record of the paper1 runs, with full configuration. All numbers are
 reproducible from the named configs in `experiments/paper1/configs.py` via
 `python -m experiments.paper1.run_experiment <config> --seed <s> --device cuda`.
