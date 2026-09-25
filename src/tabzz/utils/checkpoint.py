@@ -59,7 +59,9 @@ def load_checkpoint(
     return {"epoch": checkpoint["epoch"], "loss": checkpoint["loss"]}
 
 
-def save_training_state(path: str | Path, scheme, generator: torch.Generator) -> None:
+def save_training_state(
+    path: str | Path, scheme, generator: torch.Generator, extra: dict | None = None
+) -> None:
     """Write a resumable mid-run checkpoint, atomically.
 
     Saves the scheme state (model, optimizer, scheduler, adversary, reward,
@@ -71,6 +73,7 @@ def save_training_state(path: str | Path, scheme, generator: torch.Generator) ->
         path: Destination file.
         scheme: A TrainingScheme at a refresh boundary.
         generator: The data-stream generator passed to ``scheme.step``.
+        extra: Caller state to store alongside (e.g. early-stopping state).
 
     Raises:
         RuntimeError: If the scheme is mid refresh window.
@@ -80,6 +83,7 @@ def save_training_state(path: str | Path, scheme, generator: torch.Generator) ->
     state = {
         "scheme": scheme.state_dict(),
         "generator": generator.get_state(),
+        "extra": extra,
         "rng": {
             "torch": torch.get_rng_state(),
             "cuda": torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None,
@@ -101,7 +105,7 @@ def load_training_state(path: str | Path, scheme, generator: torch.Generator) ->
         generator: The data-stream generator; its state is overwritten.
 
     Returns:
-        Dict with ``"step"``: the number of steps already taken.
+        Dict with ``"step"`` (steps already taken) and ``"extra"`` (caller state or None).
     """
     # weights_only=False: the numpy RNG state is not a tensor. These files are our own.
     state = torch.load(path, map_location="cpu", weights_only=False)
@@ -113,4 +117,4 @@ def load_training_state(path: str | Path, scheme, generator: torch.Generator) ->
         torch.cuda.set_rng_state_all(rng["cuda"])
     np.random.set_state(rng["numpy"])
     random.setstate(rng["random"])
-    return {"step": int(state["scheme"]["step"])}
+    return {"step": int(state["scheme"]["step"]), "extra": state.get("extra")}

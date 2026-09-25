@@ -76,6 +76,44 @@ def _components(cfg, device: str):
     return model, prior, loss_fn, make_baseline(cfg.reward, loss_fn)
 
 
+def _make_validator(cfg, loss_fn, device: str):
+    """Fixed validation batches from the OpenML suite's held-out tasks (never trained on).
+
+    The draw uses a constant seed, so every run and sweep setting is scored on the
+    same batches. The test set (BeyondArena held-out) is never touched here.
+
+    Args:
+        cfg: ExperimentConfig (``prior`` must be "real").
+        loss_fn: Scoring rule.
+        device: Torch device string.
+
+    Returns:
+        A Validator.
+
+    Raises:
+        ValueError: If the config does not train on the real-data prior.
+    """
+    from tabzz.eval.tabarena import build_partition, default_source
+    from tabzz.priors.real_data_prior import RealDataPrior
+    from tabzz.training.runner import Validator
+
+    if cfg.prior != "real":
+        raise ValueError("validation (val_every > 0) is implemented for prior='real' only")
+    tc = cfg.training_cfg
+    source = default_source()
+    specs = source.list_regression_tasks()
+    val_ids = build_partition([s.task_id for s in specs], held_out_frac=0.4, seed=0)["held_out"]
+    val_prior = RealDataPrior(
+        source, val_ids, total_rows=tc.val_seq_len or cfg.prior_cfg.max_seq_len,
+        train_frac=0.7, device=device, batch_size=cfg.prior_cfg.batch_size,
+    )
+    g = torch.Generator().manual_seed(12345)
+    batches = [val_prior.sample(val_prior.batch_size, generator=g) for _ in range(tc.val_batches)]
+    print(f"  validation: {len(batches)} fixed batches from {len(val_ids)} OpenML held-out "
+          f"tasks, {val_prior.total_rows} rows each", flush=True)
+    return Validator(loss_fn, batches)
+
+
 class _StopFlag:
     """Set by SIGTERM (spot preemption notice): checkpoint at the next boundary and exit."""
 
@@ -119,10 +157,8 @@ def _run(
     Returns:
         (optimizer, last loss, finished) — finished is False when stopped early.
     """
-    from pathlib import Path
-
+    from tabzz.training.runner import EarlyStopper, run_loop
     from tabzz.training.scheme import build_scheme
-    from tabzz.utils.checkpoint import load_training_state, save_training_state
 
     scheme = build_scheme(
         cfg.scheme_cfg,
@@ -141,25 +177,11 @@ def _run(
     )
     g = torch.Generator()
     g.manual_seed(seed)
-    metrics = {"loss": float("nan")}
-    n = cfg.training_cfg.max_steps
-    start = 0
-    if state_path is not None and Path(state_path).exists():
-        start = load_training_state(state_path, scheme, g)["step"]
-        print(f"  resumed from {state_path} at step {start}")
-    last_saved = start
-    for step in range(start, n):
-        metrics = scheme.step(g)
-        done = step + 1
-        stopping = stop is not None and stop.set
-        due = ckpt_every > 0 and done - last_saved >= ckpt_every
-        if state_path is not None and (due or stopping) and done < n and scheme.at_refresh_boundary:
-            save_training_state(state_path, scheme, g)
-            last_saved = done
-            print(f"  checkpoint: step {done} -> {state_path}")
-            if stopping:
-                return scheme.optimizer, metrics["loss"], False
-        if step % cfg.training_cfg.eval_every == 0 or step == n - 1:
+    tc = cfg.training_cfg
+    validator = _make_validator(cfg, loss_fn, device=str(prior.device)) if tc.val_every else None
+
+    def log_metrics(step: int, metrics: dict) -> None:
+        if step % tc.eval_every == 0 or step == tc.max_steps:
             extra = "".join(
                 f"  {k}={v:.4f}" for k, v in metrics.items()
                 if k.startswith(("kl_phi", "pi_", "family_beta"))
@@ -168,9 +190,17 @@ def _run(
                 f"  step={step:5d}  loss={metrics['loss']:.4f}  excess={metrics['mean_excess']:.4f}"
                 f"  beta={metrics['beta']:.3f}{'(SAT)' if metrics['beta_saturated'] else ''}"
                 f"  ess={metrics['ess_frac']:.3f}  valid={metrics['valid_frac']:.2f}"
-                f"  anchor={metrics['anchor']:.4g}  lr={metrics['lr']:.3g}{extra}"
+                f"  anchor={metrics['anchor']:.4g}  lr={metrics['lr']:.3g}{extra}",
+                flush=True,
             )
-    return scheme.optimizer, metrics["loss"], True
+
+    out = run_loop(
+        scheme, g, tc.max_steps,
+        validator=validator, val_every=tc.val_every, stopper=EarlyStopper(tc.patience),
+        state_path=state_path, ckpt_every=ckpt_every, stop=stop, log_every=tc.log_every,
+        on_metrics=log_metrics,
+    )
+    return scheme.optimizer, out.last_loss, out.finished
 
 
 def main() -> None:
@@ -245,6 +275,7 @@ def main() -> None:
         "--out is written. A rerun with the same --out resumes from it.",
     )
     args = parser.parse_args()
+    sys.stdout.reconfigure(line_buffering=True)  # logs are tailed while runs go
 
     from experiments.paper1.configs import CONFIGS
 

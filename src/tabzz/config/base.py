@@ -85,6 +85,15 @@ class TrainingConfig:
         min_lr_frac: Floor of the decay, as a fraction of the peak lr.
             Annealing to a low (not zero) lr gives the best final eval.
         decay_frac: WSD only — fraction of the steps spent in the final decay.
+        val_every: Steps between validation checks on tasks never trained on
+            (0 = off). With validation, the best-scoring weights (the starting
+            model included) are what the run returns.
+        val_batches: Fixed validation batches, drawn once per run.
+        val_seq_len: Rows per validation dataset (None = the training length).
+            Set it near the eval context length to catch long-context erosion.
+        patience: Validation checks without improvement before stopping early
+            (0 = run the full budget).
+        log_every: Steps between running-mean training-loss log lines.
     """
 
     seed: int = 42
@@ -97,6 +106,11 @@ class TrainingConfig:
     min_lr_frac: float = 0.0
     decay_frac: float = 0.2
     eval_every: int = 500
+    val_every: int = 0
+    val_batches: int = 16
+    val_seq_len: int | None = None
+    patience: int = 0
+    log_every: int = 50
     checkpoint_every: int = 1000
     device: str = "cuda"
 

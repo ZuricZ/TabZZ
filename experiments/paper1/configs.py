@@ -159,6 +159,11 @@ def _make_headline(
     max_steps: int | None = None,
     lr_schedule: str | None = None,
     warmup_steps: int | None = None,
+    max_seq_len: int | None = None,
+    batch_size: int | None = None,
+    val_every: int = 0,
+    val_seq_len: int | None = None,
+    patience: int = 0,
 ) -> ExperimentConfig:
     """Build one experiment config. ``update`` is a preset label (spec F0).
 
@@ -186,6 +191,11 @@ def _make_headline(
         max_steps: Override the step budget.
         lr_schedule: Override training_cfg.lr_schedule ("constant" default).
         warmup_steps: Override training_cfg.warmup_steps.
+        max_seq_len: Override rows per training dataset (full size only).
+        batch_size: Override datasets per batch (full size only).
+        val_every: Validation cadence on OpenML held-out tasks (0 = off).
+        val_seq_len: Rows per validation dataset (None = training length).
+        patience: Early-stopping patience in validation checks (0 = off).
 
     Returns:
         ExperimentConfig.
@@ -233,6 +243,14 @@ def _make_headline(
         training_cfg.lr_schedule = lr_schedule
     if warmup_steps is not None:
         training_cfg.warmup_steps = warmup_steps
+    if not tiny:
+        if max_seq_len is not None:
+            prior_cfg.max_seq_len = max_seq_len
+        if batch_size is not None:
+            prior_cfg.batch_size = batch_size
+    training_cfg.val_every = val_every
+    training_cfg.val_seq_len = val_seq_len
+    training_cfg.patience = patience
 
     scheme_cfg = SchemeConfig(
         init=init,
@@ -415,6 +433,14 @@ _FULL_SPECS: list[dict] = [
          anchor=0.003, seeds=[0, 1, 2], lora_rank=0, trainable="full", lr=1e-6,
          adversary="none", anchor_kind="l2sp", max_steps=2000,
          lr_schedule="cosine", warmup_steps=100),
+    # G2-long: tests whether short (256-row) training contexts erode long-context skill.
+    # Longer contexts, upstream fine-tuning lr, and validation on OpenML held-out tasks
+    # at a long context with early stopping; the best checkpoint (step 0 included) is kept.
+    dict(name="g2_long", prior="real", reward="oracle", loss="crps", update="round",
+         anchor=0.0, seeds=[0, 1, 2], lora_rank=0, trainable="full", lr=1e-5,
+         adversary="none", anchor_kind="l2sp", max_steps=2000,
+         lr_schedule="cosine", warmup_steps=100, max_seq_len=1024, batch_size=4,
+         val_every=100, val_seq_len=1024, patience=5),
 ]
 
 # Build the CONFIGS dict: full + tiny variants

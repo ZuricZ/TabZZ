@@ -167,3 +167,14 @@ def test_headline_rmse_reward_scores_model_side_with_rmse_metric():
     assert isinstance(s.reward, RegretReward)
     assert isinstance(s.reward.loss_fn, RMSEMetric)
     assert s.loss_fn is loss_fn  # training still backprops CRPS, not RMSE
+
+
+def test_g2_long_validates_on_held_out_tasks_with_early_stopping():
+    from experiments.paper1.configs import CONFIGS
+
+    c = CONFIGS["g2_long"]
+    assert c.prior == "real"
+    assert (c.prior_cfg.max_seq_len, c.prior_cfg.batch_size) == (1024, 4)
+    tc = c.training_cfg
+    assert (tc.lr, tc.val_every, tc.val_seq_len, tc.patience) == (1e-5, 100, 1024, 5)
+    assert CONFIGS["g2_uniform_full"].training_cfg.val_every == 0  # running sweep unchanged

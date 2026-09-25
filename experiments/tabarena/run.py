@@ -181,7 +181,10 @@ def main() -> None:
             print(f"{len(ws)} {kind} warning(s):")
             for w in ws:
                 print(f"  {w}")
-        print(f"Overlap check OK: {len(dev_pool)} dev datasets vs {len(eval_pool)} eval datasets.")
+        print(
+            f"Overlap check OK: {len(dev_pool)} OpenML train+val datasets vs "
+            f"{len(eval_pool)} eval datasets."
+        )
     # --benchmark openml_suite has no separate eval suite loaded in this run (dev and
     # held_out are both drawn from the same OpenML catalog), so F19 does not apply here.
 
