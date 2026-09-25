@@ -6,12 +6,12 @@ import joblib
 import numpy as np
 import torch
 import torch.nn as nn
-from tabicl.prior._activations import get_activations
 from torch import Tensor
 
 from tabzz.adapters.scm_factory import (
     DEFAULT_SAMPLED_HP,
     generate_scm_dataset,
+    get_activations,
     sample_prior_type,
 )
 from tabzz.config.base import LearnableHPConfig, PriorConfig

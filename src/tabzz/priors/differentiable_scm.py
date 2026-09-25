@@ -4,15 +4,12 @@ import random
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-
-# Deliberate import from third_party inside priors/: differentiable_scm.py owns the
-# reparam gradient path (Phase B), which requires direct subclassing of MLPSCM.
-# scm_factory.py owns the standard Phase A path. Both are adapter-boundary exceptions
-# with explanatory comments; no other priors/ files import from tabicl.
-from tabicl.prior._mlp_scm import MLPSCM
 from torch import Tensor
 
-from tabzz.adapters.scm_factory import restandardize_by_train
+# MLPSCM is subclassed directly by DifferentiableMLPSCM below (Phase B's reparam
+# gradient path). Imported from the adapter, not tabicl, to keep the adapter
+# seam intact (I6) — priors/ never imports tabicl directly.
+from tabzz.adapters.scm_factory import MLPSCM, restandardize_by_train
 
 
 class DifferentiableGaussianNoise(nn.Module):

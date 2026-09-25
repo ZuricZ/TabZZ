@@ -2,14 +2,25 @@ import joblib
 import numpy as np
 import torch
 import torch.nn as nn
+from tabicl.prior._activations import get_activations
 from tabicl.prior._dataset import Prior
 
 # vendored TabICL imports — only adapters/ may import from third_party
 from tabicl.prior._mlp_scm import MLPSCM
-from tabicl.prior._prior_config import DEFAULT_SAMPLED_HP  # noqa: F401 — re-export for tests
+from tabicl.prior._prior_config import DEFAULT_SAMPLED_HP  # re-exported for priors/ (adapter seam)
 from tabicl.prior._reg2cls import Reg2Cls
 from tabicl.prior._tree_scm import TreeSCM
 from torch import Tensor
+
+__all__ = [
+    "DEFAULT_SAMPLED_HP",
+    "MLPSCM",
+    "TreeSCM",
+    "generate_scm_dataset",
+    "get_activations",
+    "restandardize_by_train",
+    "sample_prior_type",
+]
 
 
 def restandardize_by_train(y: Tensor, train_size: int) -> Tensor:

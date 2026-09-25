@@ -32,8 +32,7 @@ def test_sample_prior_type_mix_probas_extremes():
 
 
 def test_build_scm_returns_requested_class():
-    from tabicl.prior._mlp_scm import MLPSCM
-    from tabicl.prior._tree_scm import TreeSCM
+    from tabzz.adapters.scm_factory import MLPSCM, TreeSCM
 
     mlp = _build_scm("mlp_scm", {}, seq_len=32, num_features=4, device="cpu")
     tree = _build_scm("tree_scm", {}, seq_len=32, num_features=4, device="cpu")
