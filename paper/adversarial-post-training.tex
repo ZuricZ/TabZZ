@@ -852,45 +852,54 @@ $\theta$ and $\phi$ move together on separate timescales.
 
 \subsection{Score-function estimator for the structural prior}
 
-Most of an SCM generator is discrete and structural (graph depth, node
-counts, activation choices), so sampling is not differentiable in $\phi$
-and a score-function estimator is the natural tool. Some care is needed
-about which density it differentiates. The dataset marginal $p_\phi(D)$
-of \eqref{eq:hierarchy} integrates over $\psi$ and cannot be evaluated,
-so its score is no more available than the density itself. The estimator
-must instead be built on the joint. Writing
-$J(\phi)=\E_{\psi\sim p_\phi}\E_{D\sim p(\cdot\mid\psi)}[g_\theta(D)]$
-and using that $p(D\mid\psi)$ does not depend on $\phi$,
+For the TabICL prior the trainable object $\phi$ is not the SCM's weights
+but the parameters of the \emph{meta-distributions} from which each dataset's
+hyperparameters are drawn: graph depth and hidden width, the number of root
+causes, the activation family, the dropout rate, and the weight- and
+noise-scales (\texttt{DEFAULT\_SAMPLED\_HP} in the released prior, mirrored by
+\texttt{LearnableHPPrior.phi}). Most of these are discrete or structural ---
+depth, width, cause count, and activation choice fix the very shape of the
+computation graph --- so the map from $\phi$ to a dataset is not
+differentiable, and a score-function estimator is the natural tool. Care is
+needed about which density it differentiates. The dataset marginal $p_\phi(D)$
+of \eqref{eq:hierarchy} integrates over the hyperparameter draw $\psi$ and
+cannot be evaluated, so its score is no more available than the density
+itself. The estimator must instead be built on the joint. Writing
+$J(\phi)=\E_{\psi\sim p_\phi}\E_{D\sim p(\cdot\mid\psi)}[g_\theta(D)]$, where
+$\psi$ is the sampled hyperparameter vector and $p(D\mid\psi)$ is the SCM's own
+internal randomness (weight draws, dropout masks, feature/target selection)
+which carries no dependence on $\phi$,
 \begin{equation}\label{eq:scorelatent}
 \nabla_\phi J(\phi)
 =\int\!\!\int g_\theta(D)\,p(D\mid\psi)\,
 \nabla_\phi p_\phi(\psi)\,dD\,d\psi
 =\E\big[g_\theta(D)\,\nabla_\phi\log p_\phi(\psi)\big],
 \end{equation}
-by the identity $\nabla_\phi p_\phi=p_\phi\nabla_\phi\log p_\phi$. The
-score of the \emph{latent path} $\psi$ replaces the intractable score of
-the marginal, and unlike the marginal it is known by construction: the
-sampler draws $\psi$ as an ordered sequence of choices $c_1,c_2,\dots$
-(its execution trace), each with explicit probability given the choices
-before it, so
+by the identity $\nabla_\phi p_\phi=p_\phi\nabla_\phi\log p_\phi$. The score of
+the hyperparameter draw $\psi$ replaces the intractable score of the marginal,
+and unlike the marginal it is known by construction. Here $\psi$ is concretely
+the generator's execution trace: the sampler walks \texttt{DEFAULT\_SAMPLED\_HP}
+in order, drawing each hyperparameter $c_j$ from its meta-distribution given
+those already drawn, so
 \[
 \log p_\phi(\psi)=\sum_j\log p_\phi(c_j\mid c_{<j}),
 \qquad
 \nabla_\phi\log p_\phi(\psi)
 =\sum_j\nabla_\phi\log p_\phi(c_j\mid c_{<j}),
 \]
-accumulated during generation; a parameter shared across several choices
-simply collects one term from each, so a single $\phi$ entering the prior
-at different points needs no special treatment. Each term is elementary.
-For a categorical
-choice over $K$ classes with logit parameterization
-$\pi_k(\phi)=\mathrm{softmax}(\phi)_k$ and realized class $c$,
+accumulated during generation --- one term per hyperparameter, a parameter
+shared across several draws simply collecting one term from each. Each term is
+elementary and matches the code. The activation family is a categorical over
+its $K$ functions with logits $\phi$, $\pi_k(\phi)=\mathrm{softmax}(\phi)_k$,
+whose score at the realized choice $c$ is
 \[
 \nabla_\phi\log\pi_c(\phi)=e_c-\pi(\phi),
 \]
-the one-hot vector of the realized class minus the vector of class
-probabilities; for a continuous choice with density $q_\phi$, the term is
-the usual parametric score.
+the realized one-hot minus the class probabilities (exactly
+\texttt{log\_softmax(logits)[idx]} in \texttt{LearnableHPPrior}); the continuous
+knobs --- depth, width, cause count, drawn log-normally with
+$\phi=(\text{log-mean},\text{log-std})$ --- contribute the usual Gaussian
+parametric score, and the dropout rate, drawn from a Beta, its Beta score.
 
 A baseline costs nothing and removes most of the variance. Since
 $\E[\nabla_\phi\log p_\phi(\psi)]
@@ -929,46 +938,70 @@ estimator, the local expectation gradients of \cite{titsias2015}.
 
 \subsection{Reparameterization for the continuous knobs}
 
-The factors of \eqref{eq:scorelatent} are handled independently, so any
-one whose $\phi$-dependence can be pushed into a differentiable map may
-have its score term replaced by a lower-variance pathwise estimator. This
-is the case for the continuous hyperparameters (noise scales, edge-weight
-scales, mixing coefficients), for which a pathwise estimator is available
-and preferable. Suppose
-the dependence on $\phi$ can be moved out of the distribution and into a
-deterministic map: $D=h_\phi(\xi)$ with $\xi\sim p(\xi)$ fixed, as in a
-noise scale $s_\phi=e^{\phi_s}$ entering through
-$\varepsilon=s_\phi\,\xi$, $\xi\sim\mathcal N(0,1)$. Then, provided
-$g_\theta\circ h_\phi$ is differentiable and locally dominated so that
-differentiation and expectation interchange,
+The terms of \eqref{eq:scorelatent} are handled independently, so any
+hyperparameter that enters the dataset through a differentiable, continuous
+map may have its score term replaced by a lower-variance pathwise estimator.
+In the TabICL prior these are the \emph{scale} knobs --- the weight-init scale
+and the additive-noise scale (\texttt{init\_std}, \texttt{noise\_std} in the
+code, the two entries of \texttt{\_REPARAM\_HPS}). The point is that a scale
+enters the generator smoothly, not as a discrete choice. Concretely, a hidden
+MLP-SCM weight matrix is drawn as
+\begin{equation}\label{eq:weightreparam}
+W=s_\phi\;\big(M\odot\varepsilon\big),\qquad
+\varepsilon\sim\mathcal N(0,1),\quad M\ \text{the (frozen) block-dropout mask},
+\end{equation}
+with only the scale $s_\phi=e^{\phi}$ trainable; the additive noise enters the
+same way as $\sigma_\phi\,\zeta$, $\zeta\sim\mathcal N(0,1)$. We are
+reparameterizing the weight \emph{distribution}, not learning the weights:
+$\varepsilon$ and $M$ are drawn fresh for every dataset, so the prior still
+produces a distribution over SCMs and only its scale is moved by gradient.
+This is the pathwise identity $D=h_\phi(\xi)$ with the frozen draws
+$\xi=(\varepsilon,M,\dots)$ playing the role of the fixed noise: provided
+$g_\theta\circ h_\phi$ is differentiable and locally dominated,
 \begin{equation}\label{eq:reparam}
 \nabla_\phi\,\E_\xi\big[g_\theta(h_\phi(\xi))\big]
 =\E_\xi\big[\big(\partial_\phi h_\phi(\xi)\big)^{\!\top}
 \nabla_D\,g_\theta(h_\phi(\xi))\big],
 \end{equation}
-where $\nabla_D$ denotes the gradient with respect to the dataset values.
-Two consequences are worth stating. First, \eqref{eq:reparam} requires
-differentiating the loss with respect to the data, which means
-backpropagating through the model's input; this is mechanically
-straightforward but adds a backward pass over the transformer per sample.
-Second, the variance comparison with \eqref{eq:reinforce} has a clear
-source: the score-function estimator's magnitude scales with the centered
-loss level $|g_\theta-\bar g|$, whereas the pathwise estimator depends
-only on the local sensitivity $\nabla_D g_\theta$, so wherever both
-apply, \eqref{eq:reparam} is typically far less noisy. In practice the
-two coexist: reparameterization for the continuous knobs, the score
-function (or enumeration) for the discrete structure.
+where $\nabla_D$ is the gradient of the loss with respect to the dataset
+values; in code the gradient flows
+$g_\theta\!\to\!X\!\to\!W\!\to\!s_\phi\!\to\!\phi$ through
+\texttt{DifferentiableMLPSCM}. Two consequences. First, \eqref{eq:reparam}
+backpropagates through the model's input, one extra transformer backward per
+sample. Second, the variance comparison with \eqref{eq:reinforce} is clear: the
+score estimator's magnitude scales with the centered loss level
+$|g_\theta-\bar g|$, the pathwise estimator only with the local sensitivity
+$\nabla_D g_\theta$, so where both apply the pathwise route is far quieter ---
+which is why we take it for the scales.
 
-\paragraph{Instantiation.} We instantiate both estimators for the TabICL
-generator family. The continuous hyperparameters of the SCM prior flow
-through a differentiable reparameterization of the generator, the discrete
-structural choices expose categorical log-probabilities for
+\paragraph{What cannot take this route, and why the estimator is hybrid.}
+The pathwise map exists only where $\phi$ moves a continuous quantity through a
+differentiable channel, and that excludes exactly the parts of the prior that
+carry the most structure. Graph depth, hidden width, and cause count set the
+\emph{shapes} of the tensors and the number of layers, so there is no
+differentiable interpolation between six layers and seven; the feature/target
+selection is a hard permutation (\texttt{torch.randperm}); the block count is
+an integer; and the TreeSCM branch fits sklearn/xgboost trees whose splits are
+step functions. None of these admits a pathwise gradient, and they are the very
+knobs that make the prior expressive, so they stay on the score-function
+estimator \eqref{eq:reinforce}. A middle option exists for the finite,
+fixed-support categoricals such as the activation family: a Gumbel-softmax
+relaxation would give a pathwise gradient by running the $K$ branches and
+blending them. We do not rely on it, because it is biased at any finite
+temperature and costs a forward pass per branch, whereas \eqref{eq:reinforce}
+is unbiased and indifferent to whether the variable is a scale, a category, or
+a layer count. The resulting division is the practical one: pathwise for the
+continuous scales, score-function (or the enumeration of \eqref{eq:enum}) for
+the discrete structure.
+
+\paragraph{Instantiation.} Both estimators run against the TabICL family: the
+scale hyperparameters flow through \eqref{eq:weightreparam}, the discrete
+structural choices expose the categorical and parametric log-probabilities of
 \eqref{eq:reinforce}, and hard guard rails on the hyperparameter ranges
-implement the trust region of \eqref{eq:shapingobj} in its constrained
-form. Feasibility is therefore not hypothetical; the machinery exists and
-runs under test. Its experimental evaluation is nonetheless scoped as an
-ablation, since the headline procedure of this paper does not depend on it,
-for reasons the next section makes structural.
+(\texttt{clamp\_phi}) implement the trust region of \eqref{eq:shapingobj} in its
+constrained form. The machinery exists and runs under test; its evaluation is
+scoped as an ablation, since the headline procedure of this paper does not
+depend on it, for reasons the next section makes structural.
 
 \subsection{The cost of the general game}\label{sec:cost}
 
