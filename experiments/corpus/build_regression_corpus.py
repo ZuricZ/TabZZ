@@ -77,15 +77,17 @@ def main() -> None:
         for i, (tid, name) in enumerate(zip(out["tid"], out["name"], strict=True)):
             try:
                 data = src.load_task(int(tid))
-                warns = assert_disjoint([(name, data)], pools)
-                status.append("ok")
-                notes.append("; ".join(warns))
-            except ValueError as e:
-                status.append("overlap")
-                notes.append(str(e).splitlines()[0])
-            except Exception as e:  # download / parse failures: drop, keep going
+            except Exception as e:  # download / parse / non-numeric target: drop, keep going
                 status.append("error")
                 notes.append(f"{type(e).__name__}: {e}"[:200])
+            else:
+                try:
+                    warns = assert_disjoint([(name, data)], pools)
+                    status.append("ok")
+                    notes.append("; ".join(warns))
+                except ValueError as e:
+                    status.append("overlap")
+                    notes.append(str(e).splitlines()[0])
             print(f"[{i + 1}/{len(out)}] {name}: {status[-1]} {notes[-1][:120]}", flush=True)
         out = out.assign(status=status, note=notes)
         print(pd.Series(status).value_counts().to_string())
