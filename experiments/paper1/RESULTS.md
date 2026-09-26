@@ -12,6 +12,76 @@
 >
 > Re-run on branch `fix/d1-audit` after the Phase-1 gates G1 and G2 pass.
 
+---
+
+## Phase-1 gates G1 / G2 (2026-09-25, branch `fix/d1-audit`) — valid
+
+**Splits.** Train: OpenML suite 335 "dev" partition (10 tasks). Val: suite 335 "held_out"
+partition (7 tasks, never trained on). Test: BeyondArena IID held-out pool (7 tasks, 3 folds →
+21 splits). The F19 overlap guard confirms that neither OpenML pool shares data with the test set.
+Settings are chosen on **val** only. Test CRPS is a paired task-level comparison against G1
+(`paired_task_level`, SE over tasks); "pass" means diff ≤ 1 SE.
+
+**Hardware.** A30 24 GB, 16 vCPU; torch 2.10 cu128. Reproduce with
+`python -m experiments.paper1.g2_sweep` (commits up to `2c09d02`).
+
+### G1 — lr=0 reproduces the released model: **PASS**
+
+`g1_released_lr0` (20 steps at lr 0) → test CRPS **0.2561** vs released 0.2562 ± 0.001, both
+locally (3050 Ti) and on the A30. The checkpoint → eval path is sound.
+
+### G2 — uniform continued training on real data: **no setting improves the model**
+
+Full fine-tune (all 29.4M params), AdamW, cosine schedule with warmup 100, peak lr as listed,
+2000 steps, 16 datasets × 256 rows per batch, fresh batches every step (F1).
+
+| peak lr | L2SP γ | test CRPS | diff vs G1 | SE (task) | p | tasks better | gate |
+|---|---|---|---|---|---|---|---|
+| 3e-7 | 0 | 0.2555 | −0.0006 | 0.0017 | 0.75 | 2/7 | pass |
+| 3e-7 | 0.003 | 0.2555 | −0.0006 | 0.0017 | 0.73 | – | pass |
+| 1e-6 | 0 | 0.2582 | +0.0021 | 0.0020 | 0.33 | 3/7 | fail (by 1e-4) |
+| 3e-6 | 0 | 0.2633 | **+0.0072** | 0.0027 | **0.03** | 1/7 | fail |
+
+The harm grows with lr. At 3e-7 the weights barely move: the L2SP penalty is ~1e-8, and γ=0.003
+matches γ=0. The γ=0.003 cells at 1e-6 / 3e-6 were stopped as uninformative.
+
+**`g2_long`** used 4 datasets × 1024 rows per batch (matching the eval's long contexts), with val
+at 1024 rows every 100 steps, early stopping (patience 5), and the best checkpoint kept (step 0
+included):
+
+| peak lr | val@0 | val@100 | val@200 | val@300 | val@400 | val@500 | outcome |
+|---|---|---|---|---|---|---|---|
+| 1e-5 | **0.1213** | 0.1224 | 0.1231 | 0.1247 | 0.1249 | 0.1246 | early stop → step 0 |
+| 3e-5 | **0.1213** | 0.1245 | 0.1258 | 0.1268 | 0.1280 | 0.1281 | early stop → step 0 |
+| 1e-4 | **0.1213** | 0.1293 | 0.1321 | 0.1347 | 0.1355 | 0.1368 | early stop → step 0 |
+
+Training loss falls throughout (lr 1e-5: 0.32 → 0.25 over the same steps), while val on unseen
+tasks rises from the first check at every lr. Test CRPS of the returned checkpoint equals G1
+exactly (diff 0.0000), which validates the best-checkpoint path end to end.
+
+### Verdict
+
+Continued training of the released TabICL-v2 on this pool **specializes it to the 10 training
+datasets at the expense of unseen ones**. The damage is monotone in lr. Longer (1024-row)
+contexts do not fix it, so a context-length mismatch is not the cause. The G2 recipe as specified
+(spec §3) therefore does not give the adversarial arms a non-destructive base to build on.
+Reweighting a pool whose uniform training only hurts cannot help.
+
+**Next (in progress):** `g2_replay_lora` mixes synthetic-prior batches 50/50 per batch
+(`ReplayPrior`) and trains LoRA r16 only (843k params), with the same val and early-stopping
+protocol. Plan B: a much larger real training corpus.
+
+### Engineering findings from the rented runs
+
+- **Regret arm "hang."** This was compute, not a deadlock. The CatBoost MultiQuantile reference
+  at K=199 costs ~1 min per fit on 22 rows and several minutes on 180, and a refresh needs 128
+  fits. The fits ran in joblib workers, so the parent showed ~0 CPU. `RegretBaseline` now
+  defaults to CatBoost `RMSEWithUncertainty` (Gaussian, per-row variance, ~1 s per fit).
+- **Real-data sampling cost.** It was ~20 s/step because every draw preprocessed the full table
+  (up to 5.4M rows). The draw now preprocesses only the sampled rows (bit-identical), with
+  optional worker processes and an opt-in `fast_draw` row sampler. G2 now runs at ~1.8 s/step.
+- **Memory.** Full fine-tuning peaks at 13–17 GB, so two runs do not fit on one 24 GB card.
+
 Living record of the paper1 runs, with full configuration. All numbers are
 reproducible from the named configs in `experiments/paper1/configs.py` via
 `python -m experiments.paper1.run_experiment <config> --seed <s> --device cuda`.
