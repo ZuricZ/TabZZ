@@ -78,12 +78,12 @@ tid,did,name,n_rows,n_features,cells,n_unique_y,top_frac,missing_frac,lin_r2,gbd
 168889,41539,rainfall_bangladesh,16755.0,3.0,50265.0,1128.0,0.1711131005669949,0.0,0.007817347844441732,0.6657024024029413,,,,,True,True
 168891,41540,black_friday,166821.0,9.0,1501389.0,13876.0,0.0004136169906666427,0.0,0.15982478857040405,0.44998314766469755,,,,,True,True
 168887,41542,CD4,16484.0,62.0,1022008.0,0.0,1.0,0.0,,,,,"few_unique_y,dominant_value,no_signal","few_unique_y,dominant_value,no_signal",False,False
-189931,41700,CPMP-2015-regression,,,,,,,,,could not convert string to float: 'cv_data4-6-16',,unparseable,unparseable,False,False
-359928,42159,colleges,,,,,,,,,could not convert string to float: 'Ashland University',,unparseable,unparseable,False,False
+189931,41700,CPMP-2015-regression,2108.0,25.0,52700.0,1161.0,0.27609108159392787,0.0,0.22513683636983237,0.9346804525243848,,,small,,False,True
+359928,42159,colleges,,,,,,,,,"Found array with 0 feature(s) (shape=(5000, 0)) while a minimum of 1 is required by StandardScaler.",,unparseable,unparseable,False,False
 190418,42183,dataset_sales,10738.0,14.0,150332.0,51.0,0.1540324082696964,0.0,0.5290522774060568,0.7990205213274552,,,,,True,True
 190420,42184,Wine,1599.0,12.0,19188.0,0.0,1.0,0.0,,,,,"small,few_unique_y,dominant_value,no_signal","few_unique_y,dominant_value,no_signal",False,False
 211247,42236,datapm2.5,43800.0,10.0,438000.0,0.0,1.0,0.0,,,,,"few_unique_y,dominant_value,no_signal","few_unique_y,dominant_value,no_signal",False,False
-211862,42351,UCI-student-performance-por,,,,,,,,,could not convert string to float: 'GP',,unparseable,unparseable,False,False
+211862,42351,UCI-student-performance-por,649.0,32.0,20768.0,17.0,0.16024653312788906,0.0,0.8353873093922933,0.7658217836521969,,,"small,few_unique_y","small,few_unique_y",False,False
 211852,42362,ELE-2,1056.0,4.0,4224.0,1011.0,0.003787878787878788,0.0,0.9919774532318115,0.9934013721488762,,,"small,too_easy",too_easy,False,False
 211854,42364,laser,993.0,4.0,3972.0,191.0,0.02014098690835851,0.0,0.7468300859133402,0.9610944734412331,,,small,small,False,False
 211855,42365,optical_interconnection_network,640.0,10.0,6400.0,0.0,1.0,0.0,,,,,"small,few_unique_y,dominant_value,no_signal","small,few_unique_y,dominant_value,no_signal",False,False
@@ -95,52 +95,52 @@ tid,did,name,n_rows,n_features,cells,n_unique_y,top_frac,missing_frac,lin_r2,gbd
 233169,42545,stock_fardamento02,6277.0,6.0,37662.0,113.0,0.2985502628644257,0.0,0.1993269920349121,0.21595488380300742,,,small,,False,True
 360101,42559,medical_charges_nominal,163065.0,11.0,1793715.0,154891.0,5.519271456167786e-05,0.0,0.9785472551981608,0.9587776718451164,,,,,True,True
 359951,42563,house_prices_nominal,1460.0,79.0,115340.0,663.0,0.0136986301369863,0.06038668285070227,0.7615062991778055,0.8639308367984576,,,small,,False,True
-233209,42623,train,891.0,12.0,10692.0,0.0,1.0,0.08099513655069211,,,,,"small,few_unique_y,dominant_value,no_signal","small,few_unique_y,dominant_value,no_signal",False,False
+233209,42623,train,891.0,9.0,8019.0,0.0,1.0,0.022321985284948248,,,,,"small,few_unique_y,dominant_value,no_signal","small,few_unique_y,dominant_value,no_signal",False,False
 363347,42635,house_sales_reduced,21613.0,20.0,432260.0,4028.0,0.007958173321611993,0.0,0.6879035035769144,0.8436403722454501,,,,,True,True
 317615,42712,Bike_Sharing_Demand,17379.0,12.0,208548.0,869.0,0.014960584613614132,0.0,0.3913881580034892,0.9387310296925969,,,,,True,True
-360967,42720,medical_charges,,,,,,,,,could not convert string to float: 'ADENA REGIONAL MEDICAL CENTER',,unparseable,unparseable,False,False
+360967,42720,medical_charges,163065.0,11.0,1793715.0,154891.0,5.519271456167786e-05,0.0,0.9784805178642273,0.9570860907139432,,medical_charges_nominal,,,False,False
 360879,42821,NASA_PHM2008,45918.0,21.0,964278.0,357.0,0.0047475935363038456,0.0,0.574489414691925,0.5974877547456284,,,,,True,True
-362305,42876,WorkersCompensation,,,,,,,,,could not convert string to float: '1989-05-25 14:00:00',,unparseable,unparseable,False,False
-362308,42889,shill-bidding,,,,,,,,,could not convert string to float: 'a***a',,unparseable,unparseable,False,False
+362305,42876,WorkersCompensation,100000.0,11.0,1100000.0,47199.0,0.00524,0.0,0.07591807842254639,-0.14515957693546774,,,no_signal,no_signal,False,False
+362308,42889,shill-bidding,6321.0,11.0,69531.0,2.0,0.8932130991931656,0.0,0.8139645854632059,0.9624708172077344,,,"small,few_unique_y,dominant_value","few_unique_y,dominant_value",False,False
 360950,42903,physicochemical-protein,45730.0,10.0,457300.0,0.0,1.0,0.0,,,,,"few_unique_y,dominant_value,no_signal","few_unique_y,dominant_value,no_signal",False,False
-362309,42931,audit-data,,,,,,,,,could not convert string to float: 'NUH',,unparseable,unparseable,False,False
-362317,43034,dgf_6af37c98-0933-4ae4-8380-5f63212fb52a,,,,,,,,,could not convert string to float: 'ROCADE 2-3',,unparseable,unparseable,False,False
+362309,42931,audit-data,1552.0,36.0,55872.0,2.0,0.5096649484536082,0.34725801832760594,0.5875306526819865,0.992191721308576,,,"small,few_unique_y,dominant_value","few_unique_y,dominant_value",False,False
+362317,43034,dgf_6af37c98-0933-4ae4-8380-5f63212fb52a,132977.0,53.0,7047781.0,4.0,0.4159666709280552,0.07796780291555598,0.1473750869433085,0.29357155717738587,,,few_unique_y,few_unique_y,False,False
 362331,43078,Code_Smells_Blob,,,,,,,,,"Found array with 0 feature(s) (shape=(5000, 0)) while a minimum of 1 is required by StandardScaler.",,unparseable,unparseable,False,False
 362330,43079,Code_Smells_Data_Class,,,,,,,,,"Found array with 0 feature(s) (shape=(5000, 0)) while a minimum of 1 is required by StandardScaler.",,unparseable,unparseable,False,False
 360969,43093,MiamiHousing2016,13932.0,16.0,222912.0,2111.0,0.014068331897789263,0.0,0.7028906941413879,0.8931263995349811,,,,,True,True
-362337,43127,mytestdataset,,,,,,,,,could not convert string to float: 'female',,unparseable,unparseable,False,False
+362337,43127,mytestdataset,992.0,14.0,13888.0,5.0,0.20766129032258066,0.0,-0.03130936622619629,-0.3003093061548025,,,"small,few_unique_y,no_signal","small,few_unique_y,no_signal",False,False
 360991,43174,superconduct,21263.0,81.0,1722303.0,3007.0,0.006725297465080186,0.0,0.7243584990501404,0.8864924800514439,,,,,True,True
-362340,43180,IEEE80211aa-GATS,,,,,,,,,could not convert string to float: 'UR',,unparseable,unparseable,False,False
+362340,43180,IEEE80211aa-GATS,4046.0,33.0,133518.0,3415.0,0.07291151754819575,0.0,0.9691562255223592,0.9821525782419783,,,small,,False,True
 360993,43250,18ProductivityPrediction,1197.0,14.0,16758.0,875.0,0.020050125313283207,0.03019453395393245,0.2574179768562317,0.43358971334633706,,,small,,False,True
-362353,43351,Temperature-Readings--IOT-Devices,,,,,,,,,could not convert string to float: '__export__.temp_log_105465_a8de088d',,unparseable,unparseable,False,False
-362355,43359,Nintendo3DS-Games,,,,,,,,,could not convert string to float: 'urban-trial-freestyle',,unparseable,unparseable,False,False
-362356,43379,Pokmon-Legendary-Data,,,,,,,,,could not convert string to float: 'Bounsweet',,unparseable,unparseable,False,False
+362353,43351,Temperature-Readings--IOT-Devices,97606.0,2.0,195212.0,31.0,0.1045325082474438,0.0,0.158782958984375,0.15878299731965814,,,,,True,True
+362355,43359,Nintendo3DS-Games,1680.0,16.0,26880.0,47.0,0.08695652173913043,0.0494047619047619,0.4203338424364726,0.4257117043672271,,,small,,False,True
+362356,43379,Pokmon-Legendary-Data,801.0,12.0,9612.0,2.0,0.9126092384519351,0.01435705368289638,0.30123937129974365,0.5060645436263114,,,"small,few_unique_y,dominant_value","small,few_unique_y,dominant_value",False,False
 362357,43384,Diabetes-Data-Set,768.0,8.0,6144.0,2.0,0.6510416666666666,0.0,0.2795840899149577,0.11332248563229934,,,"small,few_unique_y,dominant_value","small,few_unique_y,dominant_value",False,False
-362358,43389,The-Estonia-Disaster-Passenger-List,,,,,,,,,could not convert string to float: 'Sweden',,unparseable,unparseable,False,False
+362358,43389,The-Estonia-Disaster-Passenger-List,989.0,4.0,3956.0,2.0,0.8614762386248737,0.0,0.10305325190226237,-0.010223459005785066,,,"small,few_unique_y,dominant_value,no_signal","small,few_unique_y,dominant_value,no_signal",False,False
 362359,43403,Indian-Liver-Patient-Patient-Records-KFolds-5folds,583.0,11.0,6413.0,2.0,0.7135506003430532,0.0,0.08430399497350057,-0.08932575764631978,,,"small,few_unique_y,dominant_value,no_signal","small,few_unique_y,dominant_value,no_signal",False,False
 362360,43429,CERN-Electron-Collision-Data,100000.0,17.0,1700000.0,93244.0,5.004253615573237e-05,0.0,0.4057118097941081,0.9538277459675474,,,,,True,True
-362361,43431,Amazon-Echo-Dot-2-Reviews-Dataset,,,,,,,,,could not convert string to float: 'https://www.amazon.com/All-New-Amazon-Echo-Dot-Add-Alexa-To-Any-Room/product-reviews,,unparseable,unparseable,False,False
-362363,43440,Forest-Fire-Area,,,,,,,,,could not convert string to float: 'oct',,unparseable,unparseable,False,False
-362365,43442,Is-this-a-good-customer,,,,,,,,,could not convert string to float: 'male',,unparseable,unparseable,False,False
-362367,43462,Riga-real-estate-dataset,,,,,,,,,could not convert string to float: 'For rent',,unparseable,unparseable,False,False
+362361,43431,Amazon-Echo-Dot-2-Reviews-Dataset,6855.0,6.0,41130.0,5.0,0.6395331874544128,0.337709700948213,-41.94023543596268,-0.020559260301924304,,,"small,few_unique_y,dominant_value,no_signal","few_unique_y,dominant_value,no_signal",False,False
+362363,43440,Forest-Fire-Area,517.0,12.0,6204.0,251.0,0.47775628626692457,0.0,-0.055823564529418945,-0.26103648382572775,,,"small,no_signal","small,no_signal",False,False
+362365,43442,Is-this-a-good-customer,1723.0,13.0,22399.0,2.0,0.8862449216482878,0.0,0.050780276457468666,-0.14673147471262812,,,"small,few_unique_y,dominant_value,no_signal","few_unique_y,dominant_value,no_signal",False,False
+362367,43462,Riga-real-estate-dataset,4689.0,11.0,51579.0,1055.0,0.01801374733349135,0.05732953333721088,0.5912352005640665,0.8542179251606301,,,small,,False,True
 362368,43465,Boston-house-price-data,506.0,13.0,6578.0,229.0,0.03162055335968379,0.0,0.7148191134134928,0.8629659230405654,,boston,small,small,False,False
 361002,43466,Bank-Note-Authentication-UCI,1372.0,4.0,5488.0,2.0,0.5553935860058309,0.0,0.8620725472768148,0.9693136752487349,,,"small,few_unique_y,dominant_value","few_unique_y,dominant_value",False,False
-362369,43471,Candy-crush,,,,,,,,,could not convert string to float: '9a996eb6acb84f650f8499ce5c4a7ae6',,unparseable,unparseable,False,False
+362369,43471,Candy-crush,16865.0,3.0,50595.0,15.0,0.2,0.0,0.07286912202835083,0.07164705449060312,,,few_unique_y,few_unique_y,False,False
 362372,43483,Pima-Indians-Diabetes-Dataset,768.0,8.0,6144.0,2.0,0.6510416666666666,0.0,0.3197844425837199,0.5745022133752792,,,"small,few_unique_y,dominant_value","small,few_unique_y,dominant_value",False,False
-362374,43549,Pokemon-(Generation-1---Generation-8),,,,,,,,,could not convert string to float: 'Onix',,unparseable,unparseable,False,False
+362374,43549,Pokemon-(Generation-1---Generation-8),1045.0,11.0,11495.0,2.0,0.8784688995215311,0.04280121792083515,0.35055216153462726,0.7931565294849737,,,"small,few_unique_y,dominant_value","few_unique_y,dominant_value",False,False
 362376,43582,Pima-Indians-Diabetes,768.0,8.0,6144.0,2.0,0.6510416666666666,0.0,0.2795840899149577,0.11332248563229934,,,"small,few_unique_y,dominant_value","small,few_unique_y,dominant_value",False,False
-362378,43606,California-Environmental-Conditions-Dataset,,,,,,,,,could not convert string to float: 'Fresno State',,unparseable,unparseable,False,False
+362378,43606,California-Environmental-Conditions-Dataset,128125.0,18.0,2306250.0,2.0,0.9582126829268293,5.983739837398374e-05,0.1109880805015564,0.27820618718682416,,,"few_unique_y,dominant_value","few_unique_y,dominant_value",False,False
 361003,43611,Wisconsin-breast-cancer-cytology-features,699.0,11.0,7689.0,0.0,1.0,0.002080894784757446,,,,,"small,few_unique_y,dominant_value,no_signal","small,few_unique_y,dominant_value,no_signal",False,False
 362380,43617,Medical-Appointment,61214.0,18.0,1101852.0,2.0,0.7897866501127193,0.0,-0.0006396174430847168,-0.07682651012474,,,"few_unique_y,dominant_value,no_signal","few_unique_y,dominant_value,no_signal",False,False
-362382,43665,Indian-Liver-Patient-Records,,,,,,,,,could not convert string to float: 'Male',,unparseable,unparseable,False,False
+362382,43665,Indian-Liver-Patient-Records,583.0,10.0,5830.0,2.0,0.7135506003430532,0.0006861063464837049,0.09414045015970866,-0.04457607942331221,,,"small,few_unique_y,dominant_value,no_signal","small,few_unique_y,dominant_value,no_signal",False,False
 362383,43672,Heart-Disease-Dataset-(Comprehensive),1190.0,11.0,13090.0,2.0,0.5285714285714286,0.0,0.46864640712738037,0.6868902811490356,,,"small,few_unique_y,dominant_value","few_unique_y,dominant_value",False,False
-362387,43714,1000-Cameras-Dataset,,,,,,,,,could not convert string to float: 'Nikon Coolpix 990',,unparseable,unparseable,False,False
-362389,43747,Minneapolis-Air-Quality-Survey,,,,,,,,,could not convert string to float: 'Aug14',,unparseable,unparseable,False,False
-362390,43785,Goodreads-Computer-Books,,,,,,,,,could not convert string to float: 'Computer Programming in C',,unparseable,unparseable,False,False
-362393,43812,Performance-Prediction,,,,,,,,,could not convert string to float: 'Lorenzo Williams',,unparseable,unparseable,False,False
-362394,43828,Another-Dataset-on-used-Fiat-500-(1538-rows),,,,,,,,,could not convert string to float: 'lounge',,unparseable,unparseable,False,False
+362387,43714,1000-Cameras-Dataset,1038.0,11.0,11418.0,43.0,0.10789980732177264,0.0006130670870555263,0.23859445254007974,0.5139626105526102,,,small,,False,True
+362389,43747,Minneapolis-Air-Quality-Survey,4790.0,16.0,76640.0,495.0,0.04801670146137787,0.03913100208768267,-0.0019304156303405762,-0.38424225118542726,,,"small,no_signal",no_signal,False,False
+362390,43785,Goodreads-Computer-Books,1234.0,6.0,7404.0,186.0,0.059967585089141004,0.0,-0.0047896504402160645,-0.08527036671942108,,,"small,no_signal",no_signal,False,False
+362393,43812,Performance-Prediction,1340.0,19.0,25460.0,2.0,0.6201492537313433,0.00043205027494108407,0.1795518398284912,0.03175491870297179,,,"small,few_unique_y,dominant_value,no_signal","few_unique_y,dominant_value,no_signal",False,False
+362394,43828,Another-Dataset-on-used-Fiat-500-(1538-rows),1538.0,7.0,10766.0,222.0,0.04811443433029909,0.0,0.8426703810691833,0.8347032069024992,,,small,,False,True
 361011,43873,sarcos,44484.0,21.0,934164.0,11411.0,0.0030347990288643106,0.0,0.9254151980082194,0.9546269617654032,,,,,True,True
-362397,43874,Diabetes-130-Hospitals_(Fairlearn),,,,,,,,,could not convert string to float: 'AfricanAmerican',,unparseable,unparseable,False,False
+362397,43874,Diabetes-130-Hospitals_(Fairlearn),101766.0,24.0,2442384.0,2.0,0.8884008411453728,0.0,0.9999998013178507,1.0,,,"few_unique_y,dominant_value,too_easy","few_unique_y,dominant_value,too_easy",False,False
 362401,43889,law-school-admission-bianry,20800.0,11.0,228800.0,2.0,0.6781730769230769,0.0,0.6367355585098267,1.0,,,"few_unique_y,dominant_value","few_unique_y,dominant_value",False,False
 361026,43918,energy_efficiency,768.0,8.0,6144.0,587.0,0.0078125,0.0,0.91334201892217,0.9973676270804499,,,small,small,False,False
 362417,43926,ames_housing,2930.0,80.0,234400.0,1032.0,0.011604095563139932,0.0,0.825037956237793,0.898134592814087,,,small,,False,True
@@ -152,20 +152,20 @@ tid,did,name,n_rows,n_features,cells,n_unique_y,top_frac,missing_frac,lin_r2,gbd
 361090,44026,fifa,18063.0,5.0,90315.0,133.0,0.15617560759563748,0.0,0.345990518728892,0.6467993142818369,,,,,True,True
 362522,44052,compass,16644.0,17.0,282948.0,2.0,0.5,0.0,0.15891987085342407,0.1668663919454475,,,few_unique_y,few_unique_y,False,False
 362545,44150,VulNoneVul,5692.0,16.0,91072.0,2.0,0.9906886858749122,0.0,-0.022251009941101074,-0.2134739912235214,,,"small,few_unique_y,dominant_value,no_signal","few_unique_y,dominant_value,no_signal",False,False
-362548,44179,IEEE80211aa-GATS-NS3.35,,,,,,,,,could not convert string to float: 'DMS',,unparseable,unparseable,False,False
-362555,44201,Intersectional-Bias-Assessment-(Training-Data),,,,,,,,,could not convert string to float: 'Male',,unparseable,unparseable,False,False
-362556,44203,Intersectional-Bias-Assessment-(Testing-Data),,,,,,,,,could not convert string to float: 'Female',,unparseable,unparseable,False,False
+362548,44179,IEEE80211aa-GATS-NS3.35,,,,,,,,,"Found array with 0 feature(s) (shape=(2160, 0)) while a minimum of 1 is required by StandardScaler.",,unparseable,unparseable,False,False
+362555,44201,Intersectional-Bias-Assessment-(Training-Data),10000.0,18.0,180000.0,2.0,0.5036,0.0,0.8232836723327637,0.9348515988336122,,,"few_unique_y,dominant_value","few_unique_y,dominant_value",False,False
+362556,44203,Intersectional-Bias-Assessment-(Testing-Data),1000.0,18.0,18000.0,2.0,0.588,0.0,0.8083787361780802,0.9008854910013104,,,"small,few_unique_y,dominant_value","small,few_unique_y,dominant_value",False,False
 361131,44212,Reading_Hydro,1000.0,26.0,26000.0,82.0,0.051,0.0,0.8893914421399435,0.9725522563586093,,,small,small,False,False
 361132,44214,Reading_Hydro_upstream,1000.0,1.0,1000.0,82.0,0.051,0.0,0.8171201546986898,0.9739816432499722,,Reading_Hydro,small,small,False,False
 361139,44221,Reading_Hydro_downstream,1000.0,1.0,1000.0,55.0,0.08,0.0,0.6456030607223511,0.9121781996055814,,,small,small,False,False
-362566,44228,Churn_Telco_Europa,,,,,,,,,could not convert string to float: '12827961K',,unparseable,unparseable,False,False
-362568,44230,Data_Science_Nigeria_Telecoms_Churn,,,,,,,,,could not convert string to float: 'ADF0427',,unparseable,unparseable,False,False
+362566,44228,Churn_Telco_Europa,190776.0,18.0,3433968.0,2.0,0.8433555583511553,0.0065475275250089695,0.22554163138071695,0.6004320732475875,,,"few_unique_y,dominant_value","few_unique_y,dominant_value",False,False
+362568,44230,Data_Science_Nigeria_Telecoms_Churn,1401.0,14.0,19614.0,2.0,0.5,0.01707963699398389,0.10528890291849773,0.4377534020249405,,,"small,few_unique_y",few_unique_y,False,False
 362570,44231,mobile_churn,66469.0,65.0,4320485.0,2.0,0.7907746468278446,0.0,0.41865525643030804,0.3866806346381498,,,"few_unique_y,dominant_value","few_unique_y,dominant_value",False,False
-362571,44233,DSN,,,,,,,,,could not convert string to float: 'ADF0427',,unparseable,unparseable,False,False
-362574,44236,test_dsn,,,,,,,,,could not convert string to float: 'ADF0427',,unparseable,unparseable,False,False
-362587,44269,turing_binary,,,,,,,,,could not convert string to float: 'Male',,unparseable,unparseable,False,False
-362588,44270,turing_course_binary_data,,,,,,,,,could not convert string to float: 'Male',,unparseable,unparseable,False,False
-362589,44311,Job_Profitability,,,,,,,,,could not convert string to float: 'Marketed Lead',,unparseable,unparseable,False,False
+362571,44233,DSN,1401.0,14.0,19614.0,2.0,0.5,0.01707963699398389,0.10528890291849773,0.4377534020249405,,,"small,few_unique_y",few_unique_y,False,False
+362574,44236,test_dsn,1400.0,14.0,19600.0,2.0,0.5,0.016377551020408162,0.10528890291849773,0.4377534020249405,,,"small,few_unique_y",few_unique_y,False,False
+362587,44269,turing_binary,10000.0,22.0,220000.0,2.0,0.6261,0.011163636363636363,0.16279979546864828,0.07994722692161967,,,"few_unique_y,dominant_value","few_unique_y,dominant_value",False,False
+362588,44270,turing_course_binary_data,10000.0,52.0,520000.0,2.0,0.6317,0.004761538461538461,0.18909931182861328,0.1290792659072999,,,"few_unique_y,dominant_value","few_unique_y,dominant_value",False,False
+362589,44311,Job_Profitability,14480.0,29.0,419920.0,7275.0,0.23798342541436465,0.0,0.024073819319407146,0.3940424506664522,,,,,True,True
 361236,44958,auction_verification,2043.0,7.0,14301.0,2039.0,0.0009789525208027412,0.0,0.3703143795331319,0.9888572089639917,,,small,,False,True
 361244,44966,solar_flare,1066.0,10.0,10660.0,8.0,0.8292682926829268,0.0,0.12532963355382284,0.013475933554317865,,,"small,few_unique_y,dominant_value,no_signal","few_unique_y,dominant_value,no_signal",False,False
 361246,44968,synchronous_machine,557.0,4.0,2228.0,306.0,0.019748653500897665,0.0,0.9999992847442627,0.998359065755862,,,"small,too_easy","small,too_easy",False,False
@@ -185,7 +185,7 @@ tid,did,name,n_rows,n_features,cells,n_unique_y,top_frac,missing_frac,lin_r2,gbd
 363049,45013,jannis,57580.0,54.0,3109320.0,2.0,0.5,0.0,0.25320398807525635,0.3203719406579298,,,few_unique_y,few_unique_y,False,False
 363043,45016,default-of-credit-card-clients,13272.0,20.0,265440.0,2.0,0.5,0.0,0.13130998611450195,0.12992045906093944,,,few_unique_y,few_unique_y,False,False
 363048,45018,electricity,38474.0,7.0,269318.0,2.0,0.5,0.0,0.1718185544013977,0.5006214112048941,,,few_unique_y,few_unique_y,False,False
-363054,45040,Intersectional-Bias-Assessment,,,,,,,,,could not convert string to float: 'train',,unparseable,unparseable,False,False
+363054,45040,Intersectional-Bias-Assessment,11000.0,19.0,209000.0,2.0,0.5112727272727273,0.0,0.6894299586613973,0.7909772181424751,,,"few_unique_y,dominant_value","few_unique_y,dominant_value",False,False
 363057,45052,cmc,1473.0,9.0,13257.0,3.0,0.4270196877121521,0.0,0.09986931085586548,-0.007851205859268387,,,"small,few_unique_y,no_signal","few_unique_y,no_signal",False,False
 362112,45062,shrutime,10000.0,10.0,100000.0,2.0,0.7963,0.0,0.14245982964833578,0.31183988342305247,,,"few_unique_y,dominant_value","few_unique_y,dominant_value",False,False
 363089,45536,Contaminant-detection-in-packaged-cocoa-hazelnut-spread-jars-using-Microwaves-Sensing-and-Machine-Learning-9.0GHz(Urbinati),2400.0,30.0,72000.0,2.0,0.5,0.0,0.5639743010203043,0.7121943261377096,,,"small,few_unique_y",few_unique_y,False,False
@@ -193,12 +193,12 @@ tid,did,name,n_rows,n_features,cells,n_unique_y,top_frac,missing_frac,lin_r2,gbd
 363090,45538,Contaminant-detection-in-packaged-cocoa-hazelnut-spread-jars-using-Microwaves-Sensing-and-Machine-Learning-10.0GHz(Urbinati),2400.0,30.0,72000.0,2.0,0.5,0.0,0.547200878461202,0.7281082757218688,,,"small,few_unique_y",few_unique_y,False,False
 363091,45539,Contaminant-detection-in-packaged-cocoa-hazelnut-spread-jars-using-Microwaves-Sensing-and-Machine-Learning-10.5GHz(Urbinati),2400.0,30.0,72000.0,2.0,0.5,0.0,0.5737354556719462,0.7320403483295381,,,"small,few_unique_y",few_unique_y,False,False
 363093,45540,Contaminant-detection-in-packaged-cocoa-hazelnut-spread-jars-using-Microwaves-Sensing-and-Machine-Learning-11.0GHz(Urbinati),2400.0,30.0,72000.0,2.0,0.5,0.0,0.5576963822046915,0.718331287866557,,,"small,few_unique_y",few_unique_y,False,False
-363097,45586,Bank-Churn,,,,,,,,,could not convert string to float: 'Kambinachi',,unparseable,unparseable,False,False
+363097,45586,Bank-Churn,10000.0,12.0,120000.0,2.0,0.7963,0.0,0.13372733195622763,0.2741442122534907,,,"few_unique_y,dominant_value","few_unique_y,dominant_value",False,False
 363113,45617,SquareF,1000.0,1.0,1000.0,100.0,0.017,0.0,0.9376111229260763,0.9997606188077124,,,small,small,False,False
 363132,45718,3D_Estimation_using_RSSI_of_WLAN_dataset,5760.0,7.0,40320.0,3.0,0.3385416666666667,0.0,0.04275486866633097,0.9985155270857509,,,"small,few_unique_y",few_unique_y,False,False
-363133,45720,3D_Estimation_using_RSSI_of_WLAN_dataset_complete_1_target,,,,,,,,,could not convert string to float: 'train',,unparseable,unparseable,False,False
-363136,45742,covertype,,,,,,,,,could not convert string to float: 'Rhubarb Custard Bars',,unparseable,unparseable,False,False
-363138,45744,CookbookReviews,,,,,,,,,could not convert string to float: 'Rhubarb Custard Bars',,unparseable,unparseable,False,False
+363133,45720,3D_Estimation_using_RSSI_of_WLAN_dataset_complete_1_target,14400.0,15.0,216000.0,3.0,0.3333333333333333,0.0,0.035872439543406166,0.9989512896321405,,,few_unique_y,few_unique_y,False,False
+363136,45742,covertype,18182.0,9.0,163638.0,6.0,0.7605873941260587,0.0,0.02374712626139323,-0.04389390913996075,,,"few_unique_y,dominant_value,no_signal","few_unique_y,dominant_value,no_signal",False,False
+363138,45744,CookbookReviews,18182.0,9.0,163638.0,6.0,0.7605873941260587,0.0,0.02374712626139323,-0.04389390913996075,,covertype,"few_unique_y,dominant_value,no_signal","few_unique_y,dominant_value,no_signal",False,False
 362080,46131,gbsg,2232.0,8.0,17856.0,1230.0,0.19086021505376344,0.0,0.45613980293273926,0.3667217160532048,,,small,,False,True
 363198,46142,metabric,1903.0,10.0,19030.0,1685.0,0.0021019442984760903,0.0,0.2048120697339376,0.09093732901852618,,,small,,False,True
 363199,46144,support,4000.0,15.0,60000.0,1331.0,0.02475,0.0,0.5091480215390524,0.49437524235209906,,,small,,False,True
@@ -234,47 +234,47 @@ tid,did,name,n_rows,n_features,cells,n_unique_y,top_frac,missing_frac,lin_r2,gbd
 362091,46285,beijing_pm,41757.0,11.0,459327.0,581.0,0.014991498431400723,0.0,0.26625893513361615,0.6310937836473667,,,,,True,True
 362089,46288,kegg_metabolic_directed,53413.0,22.0,1175086.0,10479.0,0.39173983861606726,0.0,0.538494865099589,0.916617120162059,,,,,True,True
 362090,46289,medical_cost,1338.0,6.0,8028.0,1337.0,0.0014947683109118087,0.0,0.7430375615755717,0.8258059844568063,,,small,,False,True
-362096,46297,seoul_bike_sharing_demand,,,,,,,,,could not convert string to float: '2018-05-10',,unparseable,unparseable,False,False
+362096,46297,seoul_bike_sharing_demand,8760.0,13.0,113880.0,2166.0,0.03367579908675799,0.0,0.5474026600519816,0.8736732921589291,,,small,,False,True
 362104,46299,electrical_grid_stability_simulated_regression,10000.0,12.0,120000.0,10000.0,0.0001,0.0,0.6388655503590902,0.938367248147887,,grid_stability,,,False,False
-363253,46301,UNSW_NB15,,,,,,,,,could not convert string to float: 'tcp',,unparseable,unparseable,False,False
-362115,46320,forest_fires_cat,517.0,12.0,6204.0,251.0,0.47775628626692457,0.0,-0.055823564529418945,-0.26103648382572775,,,"small,no_signal","small,no_signal",False,False
-362117,46328,seoul_bike_sharing_demand_cat,8760.0,17.0,148920.0,2166.0,0.03367579908675799,0.0,0.5490007201830546,0.937849601686644,,,small,,False,True
+363253,46301,UNSW_NB15,54296.0,45.0,2443320.0,2.0,0.5188964196257552,0.0,0.7957414189974467,1.0,,,"few_unique_y,dominant_value","few_unique_y,dominant_value",False,False
+362115,46320,forest_fires_cat,517.0,12.0,6204.0,251.0,0.47775628626692457,0.0,-0.055823564529418945,-0.26103648382572775,,Forest-Fire-Area,"small,no_signal","small,no_signal",False,False
+362117,46328,seoul_bike_sharing_demand_cat,8760.0,17.0,148920.0,2166.0,0.03367579908675799,0.0,0.5490007201830546,0.937849601686644,,seoul_bike_sharing_demand,small,,False,False
 362125,46337,Conso_RTE,105168.0,15.0,1577520.0,104794.0,2.8525787311729804e-05,0.0,0.8222328027089437,0.9921393048916384,,,,,True,True
-363263,46340,french_load_consumption,,,,,,,,,could not convert string to float: '2019-11-24T15:00:00Z',,unparseable,unparseable,False,False
-363265,46356,GermanCreditData,,,,,,,,,could not convert string to float: 'no_acc',,unparseable,unparseable,False,False
-363273,46457,Credit_Score_Classification_downsampled,,,,,,,,,"could not convert string to float: '12,000'",,unparseable,unparseable,False,False
+363263,46340,french_load_consumption,105168.0,15.0,1577520.0,104794.0,2.8525787311729804e-05,0.0,0.8222328027089437,0.9921393048916384,,Conso_RTE,,,False,False
+363265,46356,GermanCreditData,1000.0,21.0,21000.0,2.0,0.7,0.0,0.0936147967974345,0.1273881984004901,,,"small,few_unique_y,dominant_value","small,few_unique_y,dominant_value",False,False
+363273,46457,Credit_Score_Classification_downsampled,32862.0,13.0,427206.0,3.0,0.429888625159759,0.06823640117414081,0.13479765256245932,0.12157478326564826,,,few_unique_y,few_unique_y,False,False
 363280,46533,dataset_credit,16714.0,10.0,167140.0,2.0,0.5,0.0,0.09211230278015137,0.30887356833032203,,,few_unique_y,few_unique_y,False,False
 363285,46538,dataset_default_of_credit_card_clients,30000.0,23.0,690000.0,2.0,0.7788,0.0,0.12430773178736369,0.09535860637956202,,,"few_unique_y,dominant_value","few_unique_y,dominant_value",False,False
-363399,46586,QSAR_Bioconcentration_regression,,,,,,,,,could not convert string to float: '82097-50-5',,unparseable,unparseable,False,False
-363418,46613,infrared_thermography_temperature,,,,,,,,,could not convert string to float: 'Male',,unparseable,unparseable,False,False
-363396,46621,Wheat,,,,,,,,,could not convert string to float: 'PhD2021',,unparseable,unparseable,False,False
-363375,46656,ae_price_prediction,,,,,,,,,could not convert string to float: 'Aerie Padded Lace Racerback Bralette',,unparseable,unparseable,False,False
-363370,46657,google_qa_answer_type_reason_explanation,,,,,,,,,could not convert string to float: 'Maximal ideals of commutative unital C* algebra using Gelfand-Naimark theorem',,unparseable,unparseable,False,False
-363371,46658,google_qa_question_type_reason_explanation,,,,,,,,,could not convert string to float: 'Maximal ideals of commutative unital C* algebra using Gelfand-Naimark theorem',,unparseable,unparseable,False,False
-363374,46659,women_clothing_review,,,,,,,,,could not convert string to float: 'Cute but',,unparseable,unparseable,False,False
-363377,46660,mercari_price_suggestion100K,,,,,,,,,could not convert string to float: 'Arnica bundle',,unparseable,unparseable,False,False
-363373,46661,jc_penney_products,,,,,,,,,could not convert string to float: 'Shark® Rocket® True Pet Vacuum Cleaner',,unparseable,unparseable,False,False
-363376,46662,news_popularity2,,,,,,,,,could not convert string to float: 'Troll Appreciation Day Tickets',,unparseable,unparseable,False,False
-363372,46663,bookprice_prediction,,,,,,,,,could not convert string to float: 'Faber Classics Lord of the Flies (Ff Classics)',,unparseable,unparseable,False,False
-363387,46695,convai2_inferred,,,,,,,,,"could not convert string to float: ""i've ten cats and i take care of them""",,unparseable,unparseable,False,False
-363388,46696,light_inferred,,,,,,,,,"could not convert string to float: ""alright, we're free... there we go...""",,unparseable,unparseable,False,False
-363394,46710,UCC,,,,,,,,,could not convert string to float: 'She is super smart and well informed.',,unparseable,unparseable,False,False
-363431,46723,Violent_Crime_by_County_1975_to_2016,,,,,,,,,could not convert string to float: 'Frederick County',,unparseable,unparseable,False,False
-363433,46724,cybersecurity_attacks,,,,,,,,,could not convert string to float: '2023-03-26 08:40:01',,unparseable,unparseable,False,False
-363434,46726,climate_change_impact_on_agriculture_2024,,,,,,,,,could not convert string to float: 'India',,unparseable,unparseable,False,False
-363435,46727,all-natural-disasters-19002021-eosdis,,,,,,,,,could not convert string to float: 'TC-2007-000137',,unparseable,unparseable,False,False
-363437,46729,climate_insights_dataset,,,,,,,,,could not convert string to float: '2008-03-23 23:31:55.031503136',,unparseable,unparseable,False,False
-363439,46731,temperature_emissions_environmental_trends_2000_2024,,,,,,,,,could not convert string to float: 'Indonesia',,unparseable,unparseable,False,False
-363440,46732,pakistan_hunger_data,,,,,,,,,could not convert string to float: 'Faisalabad',,unparseable,unparseable,False,False
-363443,46735,sustainable_development_report_zero_hunger,,,,,,,,,could not convert string to float: 'BHS',,unparseable,unparseable,False,False
-363444,46736,methane_emissions_rice_crop,,,,,,,,,could not convert string to float: 'GT',,unparseable,unparseable,False,False
-363447,46747,IoT_Agriculture_2024,,,,,,,,,could not convert string to float: '2024-01-16 06:59:00',,unparseable,unparseable,False,False
-363448,46748,coffee_distribution_across_94_counties,,,,,,,,,could not convert string to float: 'Guatemala',,unparseable,unparseable,False,False
+363399,46586,QSAR_Bioconcentration_regression,779.0,10.0,7790.0,391.0,0.010269576379974325,0.0,0.6460778713226318,0.6884010079272543,,,small,small,False,False
+363418,46613,infrared_thermography_temperature,1020.0,33.0,33660.0,53.0,0.10882352941176471,5.9417706476530004e-05,0.5770588119824728,0.5288558307768707,,,small,small,False,False
+363396,46621,Wheat,859.0,27.0,23193.0,77.0,0.03669724770642202,0.48217134480231105,0.7287994623184204,0.8589422703978914,,,small,small,False,False
+363375,46656,ae_price_prediction,22662.0,12.0,271944.0,42.0,0.2417703644868061,0.07635763245374047,0.5253739356994629,0.9615471361480136,,,,,True,True
+363370,46657,google_qa_answer_type_reason_explanation,4863.0,32.0,155616.0,5.0,0.3129755295085338,0.0,0.4725769559542338,0.4709345431145578,,,"small,few_unique_y",few_unique_y,False,False
+363371,46658,google_qa_question_type_reason_explanation,4863.0,32.0,155616.0,5.0,0.40612790458564674,0.0,0.48601728677749634,0.5184777802547408,,,"small,few_unique_y",few_unique_y,False,False
+363374,46659,women_clothing_review,18788.0,8.0,150304.0,5.0,0.5555141579731744,0.00021955503512880562,0.6168604095776876,0.5642315118408192,,,"few_unique_y,dominant_value","few_unique_y,dominant_value",False,False
+363377,46660,mercari_price_suggestion100K,100000.0,9.0,900000.0,415.0,0.06618,0.048965555555555554,0.5622349182764689,0.9938465977298563,,,,,True,True
+363373,46661,jc_penney_products,10860.0,2.0,21720.0,2402.0,0.022651933701657457,0.4625230202578269,-0.0026922225952148438,-0.02888833718055624,,,no_signal,no_signal,False,False
+363376,46662,news_popularity2,24007.0,3.0,72021.0,1290.0,0.05931603282375974,0.0,0.002842108408610026,-0.12460229846393751,,,no_signal,no_signal,False,False
+363372,46663,bookprice_prediction,4989.0,3.0,14967.0,1454.0,0.01723792343154941,0.05552214872719984,0.04032627741495768,0.17006940503825665,,,small,,False,True
+363387,46695,convai2_inferred,147040.0,3.0,441120.0,6119.0,0.061201033732317736,0.0,0.3604236642519633,0.39191601686955707,,,,,True,True
+363388,46696,light_inferred,125249.0,3.0,375747.0,5804.0,0.002978067689163187,0.0,0.16776971022288004,0.19260403492554964,,,,,True,True
+363394,46710,UCC,44355.0,17.0,754035.0,1841.0,0.8077556081614249,0.0,0.5888371467590332,0.5257015717850912,,,dominant_value,dominant_value,False,False
+363431,46723,Violent_Crime_by_County_1975_to_2016,1008.0,37.0,37296.0,930.0,0.002976190476190476,0.008365508365508366,0.9999996622403463,0.9954061027621718,,,"small,too_easy","small,too_easy",False,False
+363433,46724,cybersecurity_attacks,40000.0,16.0,640000.0,9826.0,0.0003,0.125121875,-0.006053527196248372,-0.12164538450593947,,,no_signal,no_signal,False,False
+363434,46726,climate_change_impact_on_agriculture_2024,10000.0,14.0,140000.0,9631.0,0.0004,0.0,0.5350794196128845,0.47877743108137194,,,,,True,True
+363435,46727,all-natural-disasters-19002021-eosdis,11617.0,33.0,383361.0,5073.0,0.018163036928639062,0.34518378238787983,0.9999996423721313,0.5926018159688361,,,too_easy,too_easy,False,False
+363437,46729,climate_insights_dataset,10000.0,6.0,60000.0,10000.0,0.0001,0.0,-0.0036875009536743164,-0.1178999938364546,,,no_signal,no_signal,False,False
+363439,46731,temperature_emissions_environmental_trends_2000_2024,1000.0,9.0,9000.0,473.0,0.008,0.0,-0.004764358202616374,-0.23343170472971927,,,"small,no_signal","small,no_signal",False,False
+363440,46732,pakistan_hunger_data,500.0,7.0,3500.0,99.0,0.02,0.0,-0.07663579781850179,-0.32722117424513114,,,"small,no_signal","small,no_signal",False,False
+363443,46735,sustainable_development_report_zero_hunger,4140.0,20.0,82800.0,547.0,0.00676328502415459,0.0,0.651791532834371,0.9701520301546821,,,small,,False,True
+363444,46736,methane_emissions_rice_crop,,,,,,,,,"Found array with 0 feature(s) (shape=(5000, 0)) while a minimum of 1 is required by StandardScaler.",,unparseable,unparseable,False,False
+363447,46747,IoT_Agriculture_2024,37922.0,11.0,417142.0,101.0,0.6783924898475818,0.0,0.8892053763071696,0.9625401320544551,,,dominant_value,dominant_value,False,False
+363448,46748,coffee_distribution_across_94_counties,6016.0,20.0,120320.0,2065.0,0.3228058510638298,0.0,0.9999955693880717,0.982500507102681,,,"small,too_easy",too_easy,False,False
 363463,46763,football-player-position,3611.0,11.0,39721.0,4.0,0.43699806147881476,0.0,0.39085060358047485,0.5387961404714443,,,"small,few_unique_y",few_unique_y,False,False
 363471,46772,munich-rent-index-1999,3082.0,8.0,24656.0,2723.0,0.0012978585334198572,0.0,0.9003012379010519,0.9899809579204555,,,small,,False,True
-363615,46907,Another-Dataset-on-used-Fiat-500,1538.0,7.0,10766.0,222.0,0.04811443433029909,0.0,0.8417919476826986,0.839996978583982,,,small,,False,True
+363615,46907,Another-Dataset-on-used-Fiat-500,1538.0,7.0,10766.0,222.0,0.04811443433029909,0.0,0.8417919476826986,0.839996978583982,,Another-Dataset-on-used-Fiat-500-(1538-rows),small,,False,False
 363652,46946,NHANES_age,2278.0,7.0,15946.0,69.0,0.04697102721685689,0.0,0.1692744493484497,0.21371242816931255,,,small,,False,True
 363720,46993,bike-sharing-domain-generalization,17379.0,5.0,86895.0,869.0,0.014960584613614132,0.0,0.336431364218394,0.32026983058438824,,,,,True,True
-363731,47013,TRS_SCZ,,,,,,,,,could not convert string to float: 'Hispanic',,unparseable,unparseable,False,False
+363731,47013,TRS_SCZ,10000.0,26.0,260000.0,2.0,0.6995,0.0466,0.03485987583796183,-0.08204483392279778,,,"few_unique_y,dominant_value,no_signal","few_unique_y,dominant_value,no_signal",False,False
 363791,47107,bkd1kmc1,1797.0,64.0,115008.0,10.0,0.1018363939899833,0.0,0.5637302994728088,0.8610830760426018,,,"small,few_unique_y",few_unique_y,False,False
 363792,47108,bkd1kmc1Dataset5,1797.0,64.0,115008.0,10.0,0.1018363939899833,0.0,0.5637302994728088,0.8610830760426018,,bkd1kmc1,"small,few_unique_y",few_unique_y,False,False
