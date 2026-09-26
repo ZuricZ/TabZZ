@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # One-shot environment for a rented Linux GPU box (Ubuntu + NVIDIA driver, CUDA >= 12.8).
 #
+#   cd "$HOME"   # on paused/spot boxes often only $HOME persists (e.g. /home); / and /root are wiped
 #   git clone <repo> tabzz && cd tabzz && git checkout fix/d1-audit
 #   bash scripts/cloud/setup.sh            # ~3-5 min: uv, Python 3.13 venv, deps, prefetch, checks
 #   source .venv/bin/activate
