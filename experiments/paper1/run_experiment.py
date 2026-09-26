@@ -29,8 +29,30 @@ def _data_workers(device: str) -> int:
     return min(8, (os.cpu_count() or 2) // 2) if device.startswith("cuda") else 0
 
 
+_REAL_PRIORS = ("real", "replay", "corpus", "corpus_replay")
+CORPUS_CSV = "experiments/corpus/train_corpus.csv"
+
+
+def corpus_task_ids(path: str = CORPUS_CSV) -> list[int]:
+    """Kept OpenML task ids of the screened, leakage-audited training corpus.
+
+    Args:
+        path: ``train_corpus.csv`` written by ``experiments.corpus.finalize_corpus``.
+
+    Returns:
+        Task ids with ``keep == True``.
+    """
+    import pandas as pd
+
+    corpus = pd.read_csv(path)
+    return corpus.loc[corpus["keep"], "tid"].astype(int).tolist()
+
+
 def _real_prior(cfg, device: str):
-    """RealDataPrior over the OpenML suite's dev tasks (the training pool).
+    """RealDataPrior over the training pool.
+
+    "real"/"replay" draw from the OpenML suite-335 dev tasks; "corpus"/"corpus_replay"
+    from the screened corpus in ``CORPUS_CSV``.
 
     Args:
         cfg: ExperimentConfig.
@@ -42,12 +64,18 @@ def _real_prior(cfg, device: str):
     from tabzz.eval.tabarena import build_partition, default_source
     from tabzz.priors.real_data_prior import RealDataPrior
 
-    source = default_source()
-    specs = source.list_regression_tasks()
-    dev_ids = build_partition([s.task_id for s in specs], held_out_frac=0.4, seed=0)["dev"]
+    if cfg.prior.startswith("corpus"):
+        from tabzz.eval.tabarena.corpus import OpenMLTaskListSource
+
+        ids = corpus_task_ids()
+        source = OpenMLTaskListSource(ids)
+    else:
+        source = default_source()
+        specs = source.list_regression_tasks()
+        ids = build_partition([s.task_id for s in specs], held_out_frac=0.4, seed=0)["dev"]
     return RealDataPrior(
         source,
-        dev_ids,
+        ids,
         total_rows=cfg.prior_cfg.max_seq_len,
         train_frac=0.7,
         device=device,
@@ -67,9 +95,9 @@ def _make_prior(cfg, device: str):
     Returns:
         A Prior instance (RealDataPrior, ReplayPrior, LearnableHPPrior, or TabICLPrior).
     """
-    if cfg.prior in ("real", "replay"):
+    if cfg.prior in _REAL_PRIORS:
         real = _real_prior(cfg, device)
-        if cfg.prior == "real":
+        if not cfg.prior.endswith("replay"):
             return real
         from tabzz.adapters.tabicl_prior import TabICLPrior
         from tabzz.priors.replay_prior import ReplayPrior
@@ -132,8 +160,8 @@ def _make_validator(cfg, loss_fn, device: str):
     from tabzz.priors.real_data_prior import RealDataPrior
     from tabzz.training.runner import Validator
 
-    if cfg.prior not in ("real", "replay"):
-        raise ValueError("validation (val_every > 0) needs prior='real' or 'replay'")
+    if cfg.prior not in _REAL_PRIORS:
+        raise ValueError(f"validation (val_every > 0) needs a real-data prior {_REAL_PRIORS}")
     tc = cfg.training_cfg
     source = default_source()
     specs = source.list_regression_tasks()

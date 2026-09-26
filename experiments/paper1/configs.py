@@ -199,7 +199,7 @@ def _make_headline(
         val_seq_len: Rows per validation dataset (None = training length).
         patience: Early-stopping patience in validation checks (0 = off).
         fast_draw: RealDataPrior row sampling without a full-table shuffle.
-        synthetic_frac: prior="replay" only — share of synthetic-prior batches.
+        synthetic_frac: prior="replay"/"corpus_replay" only — share of synthetic batches.
 
     Returns:
         ExperimentConfig.
@@ -261,7 +261,7 @@ def _make_headline(
 
     scheme_cfg = SchemeConfig(
         init=init,
-        data="real" if prior in ("real", "replay") else "synthetic",
+        data="real" if prior in ("real", "replay", "corpus", "corpus_replay") else "synthetic",
         adversary=adversary,
         reward_refresh_every=refresh,
         anchor=anchor_kind or ("distill" if anchor > 0 else "none"),
@@ -455,6 +455,21 @@ _FULL_SPECS: list[dict] = [
          adversary="none", anchor_kind="l2sp", max_steps=2000,
          lr_schedule="cosine", warmup_steps=100, max_seq_len=1024, batch_size=4,
          val_every=100, val_seq_len=1024, patience=5, fast_draw=True, synthetic_frac=0.5),
+    # Plan B: the screened, leakage-audited real corpus (experiments/corpus/train_corpus.csv)
+    # instead of the 10 suite-335 dev tasks.
+    # (1) The recipe that proved non-destructive, on the corpus.
+    dict(name="g2_corpus_replay_lora", prior="corpus_replay", reward="oracle", loss="crps",
+         update="round", anchor=0.0, seeds=[0, 1, 2], lora_rank=16, trainable="lora", lr=1e-4,
+         adversary="none", anchor_kind="l2sp", max_steps=4000,
+         lr_schedule="cosine", warmup_steps=100, max_seq_len=1024, batch_size=4,
+         val_every=100, val_seq_len=1024, patience=8, fast_draw=True, synthetic_frac=0.5),
+    # (2) Real-TabPFN-style: real data only, full fine-tune, L2-SP 0.003, one dataset per step
+    # with a long context (Real-TabPFN: up to 20k rows; here what fits a 24 GB card).
+    dict(name="g2_corpus_full", prior="corpus", reward="oracle", loss="crps", update="round",
+         anchor=0.003, seeds=[0, 1, 2], lora_rank=0, trainable="full", lr=1e-6,
+         adversary="none", anchor_kind="l2sp", max_steps=4000,
+         lr_schedule="cosine", warmup_steps=100, max_seq_len=4096, batch_size=1,
+         val_every=100, val_seq_len=1024, patience=8, fast_draw=True),
 ]
 
 # Build the CONFIGS dict: full + tiny variants

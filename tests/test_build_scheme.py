@@ -189,3 +189,19 @@ def test_g2_replay_lora_trains_lora_on_mixed_batches():
     assert c.scheme_cfg.data == "real" and c.scheme_cfg.adversary == "none"
     tc = c.training_cfg
     assert (tc.lr, tc.val_every, tc.val_seq_len, tc.patience) == (1e-4, 100, 1024, 5)
+
+
+def test_corpus_presets_read_the_kept_corpus_tasks(tmp_path):
+    import pandas as pd
+
+    from experiments.paper1.configs import CONFIGS
+    from experiments.paper1.run_experiment import corpus_task_ids
+
+    assert CONFIGS["g2_corpus_replay_lora"].prior == "corpus_replay"
+    full = CONFIGS["g2_corpus_full"]
+    assert (full.prior, full.prior_cfg.batch_size) == ("corpus", 1)
+    assert full.model_cfg.trainable == "full"
+    assert (full.scheme_cfg.anchor, full.scheme_cfg.gamma) == ("l2sp", 0.003)
+    csv = tmp_path / "c.csv"
+    pd.DataFrame({"tid": [3, 5, 7], "keep": [True, False, True]}).to_csv(csv, index=False)
+    assert corpus_task_ids(str(csv)) == [3, 7]
