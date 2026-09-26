@@ -67,9 +67,23 @@ contexts do not fix it, so a context-length mismatch is not the cause. The G2 re
 (spec §3) therefore does not give the adversarial arms a non-destructive base to build on.
 Reweighting a pool whose uniform training only hurts cannot help.
 
-**Next (in progress):** `g2_replay_lora` mixes synthetic-prior batches 50/50 per batch
-(`ReplayPrior`) and trains LoRA r16 only (843k params), with the same val and early-stopping
-protocol. Plan B: a much larger real training corpus.
+### G2-replay — synthetic replay + LoRA: non-destructive, but still no gain (2026-09-26)
+
+`g2_replay_lora` draws each batch whole from the real pool or the synthetic TabICL prior, 50/50
+(`ReplayPrior`), and trains LoRA r16 only (843k of 29.4M params). Everything else matches
+`g2_long` (1024 rows, val every 100 steps, patience 5). A fresh box reproduced G1 at 0.2561, and
+the overlap guard confirmed all 17 OpenML train+val datasets are disjoint from test.
+
+| peak lr | val@0 | @100 | @200 | @300 | @400 | @500 | outcome |
+|---|---|---|---|---|---|---|---|
+| 1e-4 | **0.12132** | 0.12142 | 0.12140 | 0.12164 | 0.12163 | 0.12168 | early stop → step 0 |
+| 3e-4 | **0.12132** | 0.12151 | 0.12164 | 0.12211 | 0.12195 | 0.12178 | early stop → step 0 |
+
+At step 500 and lr 1e-4, val is +0.3% here against +12.8% for full fine-tuning on real data
+alone, so replay + LoRA removes ~97% of the damage. It still never goes below the released
+model's val loss. **Replay makes post-training safe, not useful.** The remaining post-training
+lever is data: the 10-task pool may simply hold nothing the model does not already know. Plan B
+trains on the verified 279-dataset OpenML corpus (`experiments/corpus/regression_corpus.csv`).
 
 ### Engineering findings from the rented runs
 
