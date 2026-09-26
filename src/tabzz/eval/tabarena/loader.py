@@ -79,6 +79,47 @@ class Split:
     split_type: str = "iid"
 
 
+_MAX_TEXT_LEVELS = 50
+_MAX_TEXT_LEVEL_FRAC = 0.05
+
+
+def sanitize_features(X_df, categorical) -> tuple[np.ndarray, np.ndarray, list[str]]:
+    """Make an OpenML feature frame safe for numeric preprocessing.
+
+    OpenML "string" columns arrive as object dtype with ``categorical=False``, and the
+    training preprocessing then fails on them (77 of 279 corpus candidates did). Each such
+    column becomes numeric if every non-missing value parses as a number, categorical if
+    it has at most 50 distinct values or at most 5% of the rows, and is dropped otherwise
+    (free text, identifiers). Numeric and nominal columns pass through unchanged.
+
+    Args:
+        X_df: Feature DataFrame.
+        categorical: Per-column categorical flags from the source.
+
+    Returns:
+        (X, categorical_mask, feature_names) for the kept columns.
+    """
+    import pandas as pd
+
+    cols, cat, names = [], [], []
+    for c, is_cat in zip(X_df.columns, categorical, strict=True):
+        s = X_df[c]
+        if not is_cat and (s.dtype == object or pd.api.types.is_string_dtype(s)):
+            num = pd.to_numeric(s, errors="coerce")
+            if num.notna().sum() == s.notna().sum():
+                s, is_cat = num, False
+            else:
+                levels = s.nunique(dropna=True)
+                if levels > max(_MAX_TEXT_LEVELS, _MAX_TEXT_LEVEL_FRAC * len(s)):
+                    continue
+                is_cat = True
+        cols.append(s)
+        cat.append(bool(is_cat))
+        names.append(str(c))
+    X = pd.concat(cols, axis=1).to_numpy() if cols else np.empty((len(X_df), 0))
+    return X, np.asarray(cat, dtype=bool), names
+
+
 @dataclass(frozen=True)
 class TaskData:
     """Materialized design matrix and target for one task.
@@ -239,12 +280,13 @@ class _OpenMLSource:
         task = openml.tasks.get_task(task_id)
         dataset = task.get_dataset()
         X_df, y, categorical, _ = dataset.get_data(target=dataset.default_target_attribute)
+        X, cat_mask, names = sanitize_features(X_df, categorical)
         return TaskData(
             task_id=task_id,
-            X=X_df.to_numpy(),
+            X=X,
             y=np.asarray(y, dtype=float),
-            categorical_mask=np.asarray(categorical, dtype=bool),
-            feature_names=[str(c) for c in X_df.columns],
+            categorical_mask=cat_mask,
+            feature_names=names,
         )
 
     def load_splits(self, task_id: int) -> list[Split]:

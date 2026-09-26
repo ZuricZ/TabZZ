@@ -1,10 +1,11 @@
 """Build the training corpus from the screen and the BeyondArena leakage audit.
 
-Keep rule: parses, >= 20 distinct target values (else classification/ordinal in disguise),
-not near-deterministic (linear R^2 < 0.999), not a within-corpus duplicate, no leak into any
-BeyondArena dataset, and not a manual drop. Zero-inflated, low-R^2 and linear-ish datasets
-are kept: CRPS rewards a correct predictive distribution even when the mean is hard to
-predict. Writes ``train_corpus.csv`` (every candidate with ``keep`` and ``reason``).
+Keep rule: >= 1024 rows (one full 1024-row training context); parses; >= 20 distinct
+target values (else classification/ordinal in disguise); not near-deterministic (linear
+R^2 < 0.999); not a within-corpus duplicate; no leak into any BeyondArena dataset; not a
+manual drop. Zero-inflated, low-R^2 and linear-ish datasets are kept: CRPS rewards a
+correct predictive distribution even when the mean is hard to predict. Writes
+``train_corpus.csv`` (every candidate with ``keep`` and ``reason``).
 
 Example:
     python -m experiments.corpus.finalize_corpus
@@ -15,6 +16,7 @@ from pathlib import Path
 import pandas as pd
 
 HERE = Path(__file__).parent
+MIN_ROWS = 1024
 MANUAL_DROP = {
     "2dplanes": "synthetic generator",
     "fried": "synthetic generator (Friedman)",
@@ -38,6 +40,8 @@ def main() -> None:
         if isinstance(r.error, str) and r.error:
             why.append("unparseable")
         else:
+            if r.n_rows < MIN_ROWS:
+                why.append("small")
             if r.n_unique_y < 20:
                 why.append("few_unique_y")
             if r.lin_r2 >= 0.999:
