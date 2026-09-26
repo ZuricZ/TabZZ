@@ -160,7 +160,13 @@ class BeyondArenaSource:
             [str(dt) in ("object", "category", "bool") for dt in X_df.dtypes], dtype=bool
         )
         self._nrows[task_id] = len(y)
-        return TaskData(task_id=task_id, X=X_df.to_numpy(), y=y, categorical_mask=cat_mask)
+        return TaskData(
+            task_id=task_id,
+            X=X_df.to_numpy(),
+            y=y,
+            categorical_mask=cat_mask,
+            feature_names=[str(c) for c in X_df.columns],
+        )
 
     def load_splits(self, task_id: int) -> list[Split]:
         """Native leak-safe splits dispatched on task_type."""

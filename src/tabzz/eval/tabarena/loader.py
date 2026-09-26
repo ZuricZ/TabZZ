@@ -90,12 +90,15 @@ class TaskData:
         y: Continuous regression target of shape (n_rows,).
         categorical_mask: Boolean mask of shape (n_features,); True marks a
             categorical column.
+        feature_names: Column names, when the source provides them (the overlap
+            guard uses them to catch re-uploads whose target was rescaled).
     """
 
     task_id: int
     X: np.ndarray
     y: np.ndarray
     categorical_mask: np.ndarray
+    feature_names: list[str] | None = None
 
 
 @runtime_checkable
@@ -186,6 +189,7 @@ class _TabArenaPackageSource:
             X=X_df.to_numpy(),
             y=np.asarray(y, dtype=float),
             categorical_mask=cat_mask,
+            feature_names=[str(c) for c in X_df.columns],
         )
 
     def load_splits(self, task_id: int) -> list[Split]:
@@ -240,6 +244,7 @@ class _OpenMLSource:
             X=X_df.to_numpy(),
             y=np.asarray(y, dtype=float),
             categorical_mask=np.asarray(categorical, dtype=bool),
+            feature_names=[str(c) for c in X_df.columns],
         )
 
     def load_splits(self, task_id: int) -> list[Split]:

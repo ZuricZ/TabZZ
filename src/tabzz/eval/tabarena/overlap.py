@@ -55,6 +55,13 @@ _MIN_DISTINCT = 5
 _SOURCE_PREFIXES = {"openml", "uci"}
 _FUZZY_RATIO = 0.85
 _FUZZY_MIN_LEN = 5
+# Column-name overlap (Jaccard of normalized names): catches re-uploads whose target was
+# rescaled or rounded, which the target fingerprint misses (e.g. medical_cost vs
+# healthcare_insurance_expenses: identical columns and rows, different target encoding).
+_COL_HARD = 0.8
+_COL_WARN = 0.5
+_COL_MIN = 3
+_GENERIC_COL = re.compile(r"(x|v|f|a|c|col|column|feature|feat|attr|att|var|input|in)\d+")
 
 
 def _finite_target(data: TaskData) -> np.ndarray:
@@ -176,19 +183,34 @@ def normalize_name(name: str) -> str:
     return "".join(tokens)
 
 
+def _column_set(data: TaskData) -> set[str] | None:
+    """Normalized informative feature names, or None when too few to be evidence."""
+    if not data.feature_names:
+        return None
+    names = {re.sub(r"[^a-z0-9]", "", n.lower()) for n in data.feature_names}
+    names = {n for n in names if n and not _GENERIC_COL.fullmatch(n)}
+    return names if len(names) >= _COL_MIN else None
+
+
 def assert_disjoint(
     dev: list[tuple[str, TaskData]], eval_: list[tuple[str, TaskData]]
 ) -> list[str]:
     """Check the dev pool and an eval set for shared datasets.
 
-    Two hard-error signals, checked first — any match raises:
+    Three hard-error signals, checked first — any match raises:
 
     * an exact :func:`fingerprint` match (same content, up to an affine
       rescale/shift, at the same row count);
-    * an exact :func:`normalize_name` match.
+    * an exact :func:`normalize_name` match;
+    * a **column-name** match: Jaccard >= 0.8 between the normalized,
+      non-generic feature-name sets (at least 3 names each; names like
+      ``x3``/``V12`` are ignored). This catches re-uploads whose target was
+      rounded or re-encoded, which evade the target fingerprint.
 
-    Two soft, review-only signals, returned as warnings when neither hard
+    Three soft, review-only signals, returned as warnings when no hard
     signal fired:
+
+    * a **columns** match: feature-name Jaccard >= 0.5;
 
     * a **coarse-content** match: the eval dataset's raw (unrounded)
       7-quantile z-scored vector is within ``_COARSE_TOL`` (max per-quantile
@@ -215,9 +237,9 @@ def assert_disjoint(
         eval_: (name, data) pairs of the evaluation set.
 
     Returns:
-        "possible overlap [<kind>]: ..." strings for coarse-content and
-        fuzzy-name matches that were not raised as hard errors, where
-        ``<kind>`` is ``coarse-content`` or ``fuzzy-name``.
+        "possible overlap [<kind>]: ..." strings for columns, coarse-content
+        and fuzzy-name matches that were not raised as hard errors, where
+        ``<kind>`` is ``columns``, ``coarse-content`` or ``fuzzy-name``.
 
     Raises:
         ValueError: Listing every exact content or exact normalized-name
@@ -227,7 +249,11 @@ def assert_disjoint(
     by_name: dict[str, str] = {}
     dev_names: list[tuple[str, str]] = []
     dev_coarse: list[tuple[np.ndarray, str]] = []
+    dev_cols: list[tuple[set[str], str]] = []
     for n, d in dev:
+        cs = _column_set(d)
+        if cs is not None:
+            dev_cols.append((cs, n))
         sfp = fingerprint(d)
         if sfp is not None:
             by_strict.setdefault(sfp, n)
@@ -251,8 +277,23 @@ def assert_disjoint(
         if norm and not norm.isdigit() and norm in by_name:
             errors.append(f"{n} ~ {by_name[norm]} (name)")
             exact_hit = True
+        cols = _column_set(d)
+        col_warn = None
+        if cols is not None:
+            best, best_name = 0.0, ""
+            for dcs, dorig in dev_cols:
+                jac = len(cols & dcs) / len(cols | dcs)
+                if jac > best:
+                    best, best_name = jac, dorig
+            if best >= _COL_HARD:
+                errors.append(f"{n} ~ {best_name} (columns, jaccard {best:.2f})")
+                exact_hit = True
+            elif best >= _COL_WARN:
+                col_warn = f"possible overlap [columns]: {n} ~ {best_name} (jaccard {best:.2f})"
         if exact_hit:
             continue
+        if col_warn:
+            warnings.append(col_warn)
 
         cq = _coarse_quantiles(d)
         if cq is not None:

@@ -171,3 +171,44 @@ def test_fuzzy_name_match_warns_but_does_not_raise():
         [("concrete_compressive_strength_extra", _td(2, np.arange(9.0)))],
     )
     assert any("fuzzy-name" in w for w in warnings)
+
+
+def _named(y, cols, seed=0):
+    rng = np.random.default_rng(seed)
+    X = rng.normal(size=(len(y), len(cols)))
+    return TaskData(0, X, np.asarray(y, float), np.zeros(len(cols), bool), feature_names=list(cols))
+
+
+_INSURANCE = ["age", "sex", "bmi", "children", "smoker", "region"]
+
+
+def test_matching_column_names_raise_even_when_target_differs():
+    """A re-upload with a rescaled/rounded target evades the target fingerprint; columns do not."""
+    rng = np.random.default_rng(0)
+    dev = [("medical_cost", _named(rng.normal(size=1338), _INSURANCE))]
+    ev = [("healthcare_insurance_expenses", _named(rng.gamma(2.0, size=1338), _INSURANCE, 1))]
+    with pytest.raises(ValueError, match="columns"):
+        assert_disjoint(dev, ev)
+
+
+def test_partial_column_overlap_warns():
+    rng = np.random.default_rng(1)
+    dev = [("a", _named(rng.normal(size=500), ["age", "bmi", "smoker", "income", "zip", "tenure"]))]
+    ev = [("b", _named(rng.gamma(2.0, size=500), ["age", "bmi", "smoker", "income", "debt"], 1))]
+    warns = assert_disjoint(dev, ev)
+    assert any("[columns]" in w for w in warns)
+
+
+def test_generic_column_names_are_not_evidence():
+    rng = np.random.default_rng(2)
+    cols = [f"x{i}" for i in range(8)]
+    dev = [("kin8nm", _named(rng.normal(size=800), cols))]
+    ev = [("other", _named(rng.gamma(2.0, size=800), cols, 1))]
+    assert not any("[columns]" in w for w in assert_disjoint(dev, ev))
+
+
+def test_missing_feature_names_skip_the_column_check():
+    rng = np.random.default_rng(3)
+    dev = [("a", TaskData(0, rng.normal(size=(50, 3)), rng.normal(size=50), np.zeros(3, bool)))]
+    ev = [("b", TaskData(0, rng.normal(size=(50, 3)), rng.gamma(2.0, size=50), np.zeros(3, bool)))]
+    assert all("[columns]" not in w for w in assert_disjoint(dev, ev))
