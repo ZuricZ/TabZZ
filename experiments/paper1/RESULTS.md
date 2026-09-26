@@ -85,6 +85,58 @@ model's val loss. **Replay makes post-training safe, not useful.** The remaining
 lever is data: the 10-task pool may simply hold nothing the model does not already know. Plan B
 trains on the verified 279-dataset OpenML corpus (`experiments/corpus/regression_corpus.csv`).
 
+### Plan B — corpus post-training WORKS; the regret tilt does not help (2026-09-26/27)
+
+**Setup.**
+- Training data: 105 real OpenML regression datasets (`experiments/corpus/train_corpus.csv`). They
+  are screened (>= 1024 rows, >= 20 distinct targets, parseable, not near-deterministic, deduped)
+  and leakage-audited against all 44 BeyondArena datasets by name, target fingerprint and
+  column-name Jaccard, which dropped 18 renamed copies.
+- Val: the 7 OpenML-335 held-out tasks, as before (val@0 = 0.12132).
+- **Test: all 17 BeyondArena <= 10k-row IID datasets** (`--pool all`; `mercedes_benz` is
+  excluded as a val task). G1 = **0.3470** (the chunked eval scores all 17, including
+  `qsar_tid_11`).
+- The overlap guard confirmed all 122 OpenML train+val datasets are disjoint from the 17 test
+  datasets.
+
+**Uniform continued pretraining beats the released model** (test diffs vs G1, paired, SE over tasks):
+
+| arm | seeds | diff vs G1 | SE | 95% CI | p | tasks better |
+|---|---|---|---|---|---|---|
+| replay 50/50 + LoRA r16, lr 1e-4 (`g2_corpus_replay_lora`) | 0,1,2 | **−0.00170** (−0.49%) | 0.00067 | [−0.0031, −0.0003] | 0.022 | 76% |
+| full FT, L2-SP 0.003, lr 3e-7 (val-selected over {3e-7,1e-6,3e-6}) | 0 | −0.00119 | 0.00054 | | 0.04 | 71% |
+
+Per seed, replay + LoRA gave −0.0013 / −0.0030 / −0.0008 (best val steps 200 / 700 / 100). Full
+FT at lr 1e-6 gave −0.0018 (p 0.06); at 3e-6, val never improved, so step 0 was kept. Two
+different recipes reach the same gain, so the data (105 datasets vs 10) is the active ingredient.
+
+**The importance-weighting ablation (the paper's core mechanism): the tilt makes it worse.**
+`g3_corpus_tilt_lora` is identical to the uniform replay + LoRA arm except for the SNIS dataset
+weights ∝ exp(β·regret). Regret is CRPS against a CatBoost RMSEWithUncertainty reference, with β
+set by the ESS rule (target 0.5); a test enforces that this is the only difference.
+
+| | diff | SE | 95% CI | p | tasks favoring first |
+|---|---|---|---|---|---|
+| tilt vs G1 | −0.00046 | 0.00016 | [−0.0008, −0.0001] | 0.010 | 71% |
+| **tilt − uniform** | **+0.00123** | 0.00054 | **[+0.0001, +0.0024]** | **0.035** | 29% |
+
+Per seed, the tilt gave −0.0014 / 0 / 0 vs G1. In seeds 1 and 2 val never went below step 0, so
+the released weights were returned; all three uniform seeds improved on val. The tilt was
+mechanically active: at step 500 of seed 0, β = 72.7, ESS = 0.500 (on target), and valid = 1.0.
+Many batches have all-zero clamped regret (the model beats the reference everywhere, e.g.
+synthetic replay batches) and so get uniform weights.
+
+**Candidate explanations (untested):**
+1. ESS 0.5 halves the effective datasets per step, in a regime where more data is exactly what
+   helps.
+2. Mean regret is tiny (~0.006), so the ESS rule drives β to ~70 and the weights amplify
+   reference noise.
+3. The val differences are ~1e-4, so checkpoint selection is noisy for both arms.
+
+Next options: a milder tilt (ESS 0.8–0.9), family-level tilting, and a matched-step comparison.
+Test statistics use `paired_task_level`: seeds are averaged per split, and the SE is taken over
+the 17 tasks.
+
 ### Engineering findings from the rented runs
 
 - **Regret arm "hang."** This was compute, not a deadlock. The CatBoost MultiQuantile reference
