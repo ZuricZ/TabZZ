@@ -205,3 +205,22 @@ def test_corpus_presets_read_the_kept_corpus_tasks(tmp_path):
     csv = tmp_path / "c.csv"
     pd.DataFrame({"tid": [3, 5, 7], "keep": [True, False, True]}).to_csv(csv, index=False)
     assert corpus_task_ids(str(csv)) == [3, 7]
+
+
+def test_tilt_arm_differs_from_uniform_arm_only_in_weighting():
+    """The IW ablation is clean only if nothing but the reward/adversary changes."""
+    import dataclasses
+
+    from experiments.paper1.configs import CONFIGS
+
+    on, off = CONFIGS["g3_corpus_tilt_lora"], CONFIGS["g2_corpus_replay_lora"]
+    assert (on.reward, on.scheme_cfg.adversary) == ("regret", "reweight")
+    assert (off.reward, off.scheme_cfg.adversary) == ("oracle", "none")
+    assert on.model_cfg == off.model_cfg and on.prior_cfg == off.prior_cfg
+    assert on.training_cfg == off.training_cfg and on.prior == off.prior
+    diff = {
+        f.name for f in dataclasses.fields(on.scheme_cfg)
+        if getattr(on.scheme_cfg, f.name) != getattr(off.scheme_cfg, f.name)
+    }
+    assert diff == {"adversary"}
+    assert on.scheme_cfg.cross_fit and off.scheme_cfg.cross_fit

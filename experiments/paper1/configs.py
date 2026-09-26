@@ -463,6 +463,14 @@ _FULL_SPECS: list[dict] = [
          adversary="none", anchor_kind="l2sp", max_steps=4000,
          lr_schedule="cosine", warmup_steps=100, max_seq_len=1024, batch_size=4,
          val_every=100, val_seq_len=1024, patience=8, fast_draw=True, synthetic_frac=0.5),
+    # Importance-weighting ON arm of the core ablation: identical to g2_corpus_replay_lora
+    # (the OFF arm) except the SNIS dataset weights ∝ exp(β·regret), β by the ESS rule,
+    # regret = CRPS vs a CatBoost RMSEWithUncertainty reference. Cross-fitting is on in both.
+    dict(name="g3_corpus_tilt_lora", prior="corpus_replay", reward="regret", loss="crps",
+         update="round", anchor=0.0, seeds=[0, 1, 2], lora_rank=16, trainable="lora", lr=1e-4,
+         adversary="reweight", anchor_kind="l2sp", max_steps=4000,
+         lr_schedule="cosine", warmup_steps=100, max_seq_len=1024, batch_size=4,
+         val_every=100, val_seq_len=1024, patience=8, fast_draw=True, synthetic_frac=0.5),
     # (2) Real-TabPFN-style: real data only, full fine-tune, L2-SP 0.003, one dataset per step
     # with a long context (Real-TabPFN: up to 20k rows; here what fits a 24 GB card).
     dict(name="g2_corpus_full", prior="corpus", reward="oracle", loss="crps", update="round",
