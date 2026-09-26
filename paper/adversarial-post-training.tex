@@ -103,12 +103,15 @@ GAN-style generator, no characterization of which distribution the adversary
 ought to target, no defense against the obvious failure mode (drifting toward
 unlearnable pure-noise data, on which every model is poor), and the full cost
 of saddle-point training from scratch. A second strand of work fine-tunes
-released checkpoints per downstream dataset \cite{ftTFM2025,exploringFT2026}
-or continues pretraining on curated real data
-\cite{realtabpfn2025,mitra2025}. What is missing is the analogue of what
-language modeling calls post-training: a cheap, targeted second training
-phase, run once by the model builder on the model's own weaknesses, before
-any downstream use.
+released checkpoints per downstream dataset \cite{ftTFM2025,exploringFT2026}.
+Real-TabPFN \cite{realtabpfn2025} and the Real-TabPFN-2.5 variant of
+TabPFN-2.5 \cite{tabpfn25} go further: a builder-run continued-pretraining
+phase on curated real data, before any downstream use. TabDPT
+\cite{tabdpt2025} instead pretrains on real data from the start, and Mitra
+\cite{mitra2025} chooses a static mixture of synthetic priors offline. What
+is missing is a \emph{targeted} version of the builder-run phase: one that
+concentrates on the model's own weaknesses rather than weighting every
+dataset of a fixed corpus uniformly.
 
 We supply both the theory and the procedure, and they turn out to be the same
 construction seen at two levels of generality. We first derive the
@@ -124,8 +127,8 @@ collapses the game. Freezing the generator removes one player; freezing the
 reward at the checkpoint makes the importance weights exact constants;
 restricting the update to low-rank adapters confines the remaining player to
 a neighborhood of a model that is already strong. What remains is reweighted
-supervised fine-tuning in rounds, with a monotone descent guarantee in place
-of a saddle-point hope. It also happens to run on modest hardware, since the
+supervised fine-tuning in rounds, with a conditional per-round improvement
+argument in place of a saddle-point hope. It also happens to run on modest hardware, since the
 expensive object (the checkpoint) is inherited rather than trained.
 
 A reader familiar with post-training for language models will recognize the
@@ -299,7 +302,13 @@ positive exactly where the foundation model is beaten by the benchmark, and
 driving it down is, verbatim, closing the competitive gap. There is a
 residual caveat (a weak reference can manufacture spurious regret on very
 short contexts), handled by flooring the context length and ensembling the
-reference; see Section~\ref{sec:collapse}.
+reference; see Section~\ref{sec:collapse}. We state this as an argument, not
+yet a measurement: we have not shown empirically that the regret tilt avoids
+noise-dominated datasets. One implementation detail defeats it outright. A
+reference whose predictive distribution collapses on a degenerate (for
+example, constant-target) dataset scores near zero there, which makes such
+datasets look high-regret. Degenerate datasets must therefore be rejected
+before scoring, and we treat anti-collapse as a hypothesis to be tested.
 
 A different response to the same failure appears in adversarial pretraining.
 In APT \cite{apt2025}, a fixed fraction of the synthetic generators are
@@ -428,6 +437,28 @@ mining, focal loss \cite{lin2017focal} (the down-weight-easy cousin),
 prioritized experience replay \cite{schaul2016prioritized}, and meta-learned
 sample reweighting \cite{ren2018reweight,shu2019metaweightnet} --- shares the
 same intent.
+
+\paragraph{Regret-driven curricula and task-robust meta-learning.}
+Regret as the adversary's reward is not new. PAIRED \cite{dennis2020paired}
+pays an environment-generating adversary the regret of one agent against
+another in unsupervised environment design, and Graves et
+al.\ \cite{graves2017acl} choose among task families with a nonstationary
+bandit. Relative to these, what is new here is the application to the prior
+of a tabular foundation model, with a KL-optimal reweighting in place of a
+learned generator. In meta-learning, minimax and CVaR reweighting over tasks
+(TR-MAML \cite{collins2020trmaml}, DR-MAML \cite{wang2023drmaml}) and an
+adversarial generator of the task distribution \cite{wang2025arml} buy
+worst-case performance, sometimes at a cost in the average; the same trade
+should be expected here, and tail metrics reported alongside the mean. Two
+findings caution against reweighting as such: Arnold et al.\ \cite{arnold2021uniform}
+find that sampling uniformly over episode difficulty beats hard mining, and
+Byrd and Lipton \cite{byrd2019iw} show that the effect of importance weights
+on over-parameterized networks fades over training. On the prior side,
+O'Prior \cite{bouadi2026shaping} adds stress generators (temporal drift,
+covariate shift, latent confounding) under a fixed curriculum, and
+Structural Coverage \cite{zhao2026coverage} diagnoses which structures a
+prior covers. Our regret signal is a performance-based complement to that
+structural diagnostic.
 
 \subsection{The game}\label{sec:thegame}
 
@@ -1256,7 +1287,8 @@ reference for exactly this reason.
 log score, where $d_S=\KL$, and for CRPS, where $d_S$ is the squared
 Cram\'er distance (below);
 (c) for a non-proper loss the decomposition fails, the excess loses its
-meaning as distance from optimal, and the anti-collapse guarantee is void.
+meaning as distance from optimal, and the anti-collapse argument no longer
+applies.
 \end{lemma}
 
 \begin{proof}
@@ -1509,8 +1541,11 @@ The safeguards were not added by hand; each appeared at the step where its
 failure mode did.
 \begin{enumerate}
 \item \textbf{Regret reward} (Section~\ref{sec:whyregret},
-Lemma~\ref{lem:proper}). Pure-noise data carries a large loss but near-zero
-regret, so the adversary cannot be paid for the unlearnable. The residual
+Lemma~\ref{lem:proper}). Pure-noise data carries a large loss but, in
+expectation, near-zero regret, so the adversary is not paid for the
+unlearnable. This is argued, not yet measured
+(Section~\ref{sec:whyregret}), and it requires rejecting degenerate datasets
+before the reference scores them. The residual
 caveat is inherited from the reference: on very short contexts a weak or
 overfit reference can manufacture spurious regret. We mitigate by flooring
 the context length of the reference fit, ensembling the reference, and
@@ -1793,6 +1828,28 @@ A.~Garg, M.~Ali, N.~Hollmann, L.~Purucker, S.~M\"uller, F.~Hutter.
 Real-TabPFN: Improving tabular foundation models via continued
 pre-training with real-world data. arXiv:2507.03971, 2025.
 
+\bibitem{tabpfn25}
+L.~Grinsztajn, K.~Fl\"oge, O.~Key, F.~Birkel, P.~Jund, B.~Roof, B.~J\"ager,
+D.~Safaric, S.~Alessi, A.~Hayler, et al.
+TabPFN-2.5: Advancing the state of the art in tabular foundation models.
+arXiv:2511.08667, 2025.
+
+\bibitem{tabdpt2025}
+J.~Ma, V.~Thomas, R.~Hosseinzadeh, A.~Labach, H.~Kamkari, J.~C.~Cresswell,
+K.~Golestan, G.~Yu, A.~L.~Caterini, M.~Volkovs.
+TabDPT: Scaling tabular foundation models on real data. \emph{NeurIPS},
+2025. arXiv:2410.18164.
+
+\bibitem{bouadi2026shaping}
+M.~Bouadi, N.~Bouarour, V.~Kulkarni, S.~Dubey, A.~Tanna, V.~K.~Sankarapu.
+Shaping the prior: How synthetic task distributions determine tabular
+foundation model quality. arXiv:2605.18971, 2026.
+
+\bibitem{zhao2026coverage}
+H.~Zhao, R.~Thompson, D.~M.~Steinberg, A.~Rahman, E.~V.~Bonilla, C.~S.~Ong.
+From synthetic priors to model behavior: Structural coverage in tabular
+foundation models. arXiv:2609.06912, 2026.
+
 \bibitem{ftTFM2025}
 I.~Rubachev, A.~Kotelnikov, N.~Kartashev, A.~Babenko.
 On finetuning tabular foundation models. arXiv:2506.08982, 2025.
@@ -1972,6 +2029,42 @@ distributional reinforcement learning. \emph{IJCAI}, 2021.
 G.~Shen, R.~Dai, G.~Wu, S.~Luo, C.~Shi, H.~Zhu.
 Deep distributional learning with non-crossing quantile network.
 arXiv:2504.08215, 2025.
+
+\bibitem{dennis2020paired}
+M.~Dennis, N.~Jaques, E.~Vinitsky, A.~Bayen, S.~Russell, A.~Critch,
+S.~Levine.
+Emergent complexity and zero-shot transfer via unsupervised environment
+design. \emph{NeurIPS}, 2020. arXiv:2012.02096.
+
+\bibitem{graves2017acl}
+A.~Graves, M.~G.~Bellemare, J.~Menick, R.~Munos, K.~Kavukcuoglu.
+Automated curriculum learning for neural networks. \emph{ICML}, 2017.
+arXiv:1704.03003.
+
+\bibitem{collins2020trmaml}
+L.~Collins, A.~Mokhtari, S.~Shakkottai.
+Task-robust model-agnostic meta-learning. \emph{NeurIPS}, 2020.
+arXiv:2002.04766.
+
+\bibitem{wang2023drmaml}
+Q.~Wang, Y.~Lv, Y.~Feng, Z.~Xie, J.~Huang.
+A simple yet effective strategy to robustify the meta learning paradigm.
+arXiv:2310.00708, 2023.
+
+\bibitem{wang2025arml}
+C.~Wang, Y.~Lv, Y.~Mao, Y.~Qu, Y.~Xu, X.~Ji.
+Robust fast adaptation from adversarially explicit task distribution
+generation. \emph{KDD}, 2025. arXiv:2407.19523.
+
+\bibitem{arnold2021uniform}
+S.~M.~R.~Arnold, G.~S.~Dhillon, A.~Ravichandran, S.~Soatto.
+Uniform sampling over episode difficulty. \emph{NeurIPS}, 2021.
+arXiv:2108.01662.
+
+\bibitem{byrd2019iw}
+J.~Byrd, Z.~C.~Lipton.
+What is the effect of importance weighting in deep learning? \emph{ICML},
+2019. arXiv:1812.03372.
 
 \end{thebibliography}
 
