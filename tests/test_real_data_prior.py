@@ -114,3 +114,20 @@ def test_fast_draw_picks_distinct_rows_deterministically():
     assert len({tuple(r) for r in a}) == 64
     slow = RealDataPrior(_FakeSource(), task_ids=[10], total_rows=64)
     assert not np.array_equal(a, slow._draw(10, torch.Generator().manual_seed(1))[0])
+
+
+def test_rows_with_missing_targets_are_dropped_on_load():
+    """Some OpenML corpus datasets have NaN targets; TabICL fails on a NaN in y."""
+    rng = np.random.default_rng(4)
+    y = rng.normal(size=400).astype("float32")
+    y[::5] = np.nan
+
+    class _Src:
+        def load_task(self, task_id):
+            X = rng.normal(size=(400, 3)).astype("float32")
+            return TaskData(task_id, X, y, np.zeros(3, bool))
+
+    prior = RealDataPrior(_Src(), task_ids=[1], total_rows=64)
+    batch = prior.sample(2, generator=torch.Generator().manual_seed(0))
+    assert torch.isfinite(batch.y).all()
+    assert prior._load(1).X.shape[0] == 320

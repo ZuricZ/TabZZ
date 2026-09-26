@@ -8,6 +8,7 @@ batch-max width H, emitting the per-dataset active-feature count d — the layou
 TabICLModel expects (col_feature_group=False).
 """
 
+import dataclasses
 import multiprocessing as mp
 import sys
 from concurrent.futures import ProcessPoolExecutor
@@ -71,7 +72,11 @@ class RealDataPrior(Prior):
 
     def _load(self, task_id: int):
         if task_id not in self._cache:
-            self._cache[task_id] = self.source.load_task(task_id)
+            data = self.source.load_task(task_id)
+            ok = np.isfinite(np.asarray(data.y, dtype=float))
+            if not ok.all():  # rows without a target cannot be trained on (NaN breaks TabICL)
+                data = dataclasses.replace(data, X=data.X[ok], y=data.y[ok])
+            self._cache[task_id] = data
         return self._cache[task_id]
 
     def _draw(self, task_id: int, generator: torch.Generator):

@@ -30,6 +30,7 @@ def _data_workers(device: str) -> int:
 
 
 _REAL_PRIORS = ("real", "replay", "corpus", "corpus_replay")
+_VAL_BATCH = 4
 CORPUS_CSV = "experiments/corpus/train_corpus.csv"
 
 
@@ -168,7 +169,8 @@ def _make_validator(cfg, loss_fn, device: str):
     val_ids = build_partition([s.task_id for s in specs], held_out_frac=0.4, seed=0)["held_out"]
     val_prior = RealDataPrior(
         source, val_ids, total_rows=tc.val_seq_len or cfg.prior_cfg.max_seq_len,
-        train_frac=0.7, device=device, batch_size=cfg.prior_cfg.batch_size,
+        # Fixed at 4 datasets per batch so every preset scores the same val batches.
+        train_frac=0.7, device=device, batch_size=_VAL_BATCH,
         n_workers=_data_workers(device),
         fast_draw=cfg.prior_cfg.fast_draw,
     )
