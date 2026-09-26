@@ -11,7 +11,9 @@ Usage::
 """
 
 import argparse
+import os
 import sys
+import threading
 
 import torch
 
@@ -150,14 +152,38 @@ def _make_validator(cfg, loss_fn, device: str):
 
 
 class _StopFlag:
-    """Set by SIGTERM (spot preemption notice): checkpoint at the next boundary and exit."""
+    """SIGTERM handler (spot preemption notice): checkpoint at the next boundary and exit.
 
-    def __init__(self) -> None:
+    A run stuck inside a long call never reaches a boundary (the regret arm once spent
+    minutes per reference fit), so a timer force-exits after ``grace_s``. A second
+    signal exits at once. Either way the exit code is 143, which the sweep driver
+    treats as "preempted, rerun to resume" from the last checkpoint.
+
+    Args:
+        grace_s: Seconds to wait for a boundary before force-exiting.
+    """
+
+    def __init__(self, grace_s: float = 90.0) -> None:
         self.set = False
+        self.grace_s = grace_s
+        self._timer: threading.Timer | None = None
 
     def __call__(self, signum, frame) -> None:
-        print(f"  signal {signum}: checkpointing at the next refresh boundary, then exiting")
+        if self.set:
+            print(f"  signal {signum} again: exiting now", flush=True)
+            os._exit(143)
+            return
+        print(f"  signal {signum}: checkpointing at the next refresh boundary, then exiting "
+              f"(force exit in {self.grace_s:.0f}s)", flush=True)
         self.set = True
+        self._timer = threading.Timer(self.grace_s, os._exit, args=(143,))
+        self._timer.daemon = True
+        self._timer.start()
+
+    def cancel(self) -> None:
+        """Stop the force-exit timer (the run reached a boundary and is exiting cleanly)."""
+        if self._timer is not None:
+            self._timer.cancel()
 
 
 def _run(

@@ -51,3 +51,30 @@ def test_uniform_control_tiny_saves_loadable_checkpoint(tmp_path):
 
     ckpt = torch.load(out, map_location="cpu", weights_only=True)
     assert "model_state_dict" in ckpt and "optimizer_state_dict" in ckpt
+
+
+def test_stop_flag_force_exits_when_the_run_is_stuck(monkeypatch):
+    """SIGTERM sets the flag; if no boundary is reached within the grace period, exit 143."""
+    import threading
+
+    from experiments.paper1 import run_experiment as rx
+
+    exited = threading.Event()
+    codes = []
+    monkeypatch.setattr(rx.os, "_exit", lambda code: (codes.append(code), exited.set()))
+    flag = rx._StopFlag(grace_s=0.05)
+    flag(15, None)
+    assert flag.set
+    assert exited.wait(2.0) and codes == [143]
+
+
+def test_stop_flag_second_signal_exits_immediately(monkeypatch):
+    from experiments.paper1 import run_experiment as rx
+
+    codes = []
+    monkeypatch.setattr(rx.os, "_exit", codes.append)
+    flag = rx._StopFlag(grace_s=60)
+    flag(15, None)
+    flag(15, None)
+    assert codes == [143]
+    flag.cancel()
