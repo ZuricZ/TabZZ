@@ -35,6 +35,12 @@ _HF_REPO = "TabArena/BeyondArena"
 _USE_HF_DATASETS = importlib.util.find_spec("fastparquet") is None
 
 
+# Dropped from the "all" test pool: same data as a task we train or validate on.
+EVAL_EXCLUDE = {
+    "mercedes_benz_greener_manufacturing": "same data as an OpenML-335 validation task",
+}
+
+
 def load_metadata() -> list[dict]:
     """Read the vendored BeyondArena regression metadata rows."""
     with open(_META_PATH, newline="", encoding="utf-8") as f:

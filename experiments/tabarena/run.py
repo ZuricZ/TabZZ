@@ -34,10 +34,51 @@ from tabzz.losses.crps import CRPSLoss
 from tabzz.priors.baselines import RegretBaseline
 
 
+def select_eval_specs(
+    all_specs: list[TaskSpec], pool: str, *, exclude: dict[str, str] | None = None
+) -> list[TaskSpec]:
+    """Tasks of one pool, labeled with it.
+
+    "dev" / "held_out" come from the fixed partition (built on *all* tasks, so exclusions
+    never shift it); "all" is every task minus ``exclude``.
+
+    Args:
+        all_specs: Every task of the benchmark.
+        pool: "dev", "held_out" or "all".
+        exclude: {task name: reason} dropped from the "all" pool.
+
+    Returns:
+        TaskSpecs with ``pool`` set.
+    """
+    if pool == "all":
+        keep = [s for s in all_specs if s.name not in (exclude or {})]
+    else:
+        part = build_partition([s.task_id for s in all_specs], held_out_frac=0.4, seed=0)
+        ids = set(part[pool])
+        keep = [s for s in all_specs if s.task_id in ids]
+    return [
+        TaskSpec(task_id=s.task_id, name=s.name, n_rows=s.n_rows, n_features=s.n_features,
+                 pool=pool)
+        for s in keep
+    ]
+
+
 def main() -> None:
     """Parse CLI args, run the benchmark, print and save the summary."""
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--pool", choices=["dev", "held_out"], default="dev")
+    p.add_argument(
+        "--pool",
+        choices=["dev", "held_out", "all"],
+        default="dev",
+        help="Task pool. 'all' = every task of the benchmark minus EVAL_EXCLUDE (needs "
+        "--allow-held-out); use it when nothing trains on the benchmark, for more tasks.",
+    )
+    p.add_argument(
+        "--train-corpus",
+        default=None,
+        help="train_corpus.csv of a corpus-trained checkpoint: its kept tasks join the "
+        "overlap guard's dev pool, so the eval set is checked against them too.",
+    )
     p.add_argument("--mode", choices=["in_context", "finetune"], default="in_context")
     p.add_argument("--splits-per-task", type=int, default=None)
     p.add_argument("--num-quantiles", type=int, default=999)
@@ -136,17 +177,12 @@ def main() -> None:
         )
     else:
         source = default_source(suite_id=args.suite)
-    # Derive the dev/held-out partition live from the curated suite (deterministic).
-    all_specs = source.list_regression_tasks()
-    part = build_partition([s.task_id for s in all_specs], held_out_frac=0.4, seed=0)
-    pool_ids = set(part[args.pool])
-    specs = [
-        TaskSpec(
-            task_id=s.task_id, name=s.name, n_rows=s.n_rows, n_features=s.n_features, pool=args.pool
-        )
-        for s in all_specs
-        if s.task_id in pool_ids
-    ]
+    exclude = {}
+    if args.benchmark == "beyondarena":
+        from tabzz.eval.tabarena.beyondarena import EVAL_EXCLUDE
+
+        exclude = EVAL_EXCLUDE
+    specs = select_eval_specs(source.list_regression_tasks(), args.pool, exclude=exclude)
     if args.max_tasks is not None:
         specs = specs[: args.max_tasks]
 
@@ -167,7 +203,13 @@ def main() -> None:
             f"Checking dev-pool (OpenML suite {args.suite}) / eval-set (BeyondArena) "
             "overlap (F19)..."
         )
-        dev_pool = load_dev_pool(suite_id=args.suite)
+        extra = None
+        if args.train_corpus:
+            import pandas as pd
+
+            corpus = pd.read_csv(args.train_corpus)
+            extra = corpus.loc[corpus["keep"], "tid"].astype(int).tolist()
+        dev_pool = load_dev_pool(suite_id=args.suite, extra_task_ids=extra)
         eval_pool = [(s.name, source.load_task(s.task_id)) for s in specs]
         try:
             overlap_warnings = assert_disjoint(dev_pool, eval_pool)

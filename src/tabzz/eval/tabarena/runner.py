@@ -168,7 +168,7 @@ def run_tabarena(
         pool_specs: Task specs to evaluate (already filtered to one pool).
         predictor: Model-side strategy.
         reference: GBDT reference callable ``reference(batch) -> Tensor(B,)``.
-        pool: "dev" or "held_out" (used only for the guard and labeling).
+        pool: "dev", "held_out" or "all" (used only for the guard and labeling).
         mode: "in_context" or "finetune" (recorded for reporting).
         num_quantiles: Quantile-grid size.
         splits_per_task: Optional cap on splits per task.
@@ -180,9 +180,10 @@ def run_tabarena(
         A :class:`RunResult` with all per-split records.
 
     Raises:
-        PermissionError: If ``pool == "held_out"`` and ``allow_held_out`` is False.
+        PermissionError: If ``pool`` is "held_out" or "all" (both contain the
+            final-reporting tasks) and ``allow_held_out`` is False.
     """
-    if pool == "held_out" and not allow_held_out:
+    if pool in ("held_out", "all") and not allow_held_out:
         raise PermissionError(
             "Refusing to score the held-out pool without allow_held_out=True "
             "(this is the final-reporting split; do not peek during development)."

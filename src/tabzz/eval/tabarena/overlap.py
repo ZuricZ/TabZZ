@@ -336,23 +336,32 @@ def group_warnings(warnings: list[str]) -> dict[str, list[str]]:
     return groups
 
 
-def load_dev_pool(suite_id: int = 335) -> list[tuple[str, TaskData]]:
+def load_dev_pool(
+    suite_id: int = 335, extra_task_ids: list[int] | None = None
+) -> list[tuple[str, TaskData]]:
     """Load every OpenML task that training or validation touches.
 
-    Training draws from the suite's "dev" partition and validation (early
-    stopping, model selection) from its "held_out" partition, so both must be
-    disjoint from the eval set. Shared by ``experiments/tabarena/check_overlap.py``
-    and ``experiments/tabarena/run.py``. Requires network access (or a warm
-    OpenML cache) and the optional ``openml``/``tabarena`` dependency, since it
-    materializes each task's data in order to fingerprint it.
+    Training draws from the suite's "dev" partition (and, for corpus runs, from
+    ``extra_task_ids``) and validation from its "held_out" partition, so all of them
+    must be disjoint from the eval set. Shared by ``experiments/tabarena/check_overlap.py``
+    and ``experiments/tabarena/run.py``. Requires network access (or a warm OpenML
+    cache) and the optional ``openml``/``tabarena`` dependency, since it materializes
+    each task's data in order to fingerprint it.
 
     Args:
         suite_id: OpenML benchmark-suite id.
+        extra_task_ids: Further OpenML task ids to include (a training corpus).
 
     Returns:
         (name, data) pairs for all train and validation tasks; name is the task id (str).
     """
+    from tabzz.eval.tabarena.corpus import OpenMLTaskListSource
+
     dev_src = default_source(suite_id=suite_id)
     specs = dev_src.list_regression_tasks()
     part = build_partition([s.task_id for s in specs], held_out_frac=0.4, seed=0)
-    return [(str(t), dev_src.load_task(t)) for t in [*part["dev"], *part["held_out"]]]
+    pool = [(str(t), dev_src.load_task(t)) for t in [*part["dev"], *part["held_out"]]]
+    if extra_task_ids:
+        extra = OpenMLTaskListSource(list(extra_task_ids))
+        pool += [(str(t), extra.load_task(t)) for t in extra.task_ids]
+    return pool

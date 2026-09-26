@@ -93,3 +93,12 @@ def test_summary_without_validation_selects_nothing(tmp_path: Path):
     _records(0.0, 0).to_csv(tmp_path / f"{s.tag}.csv", index=False)
     out = summarize([s], tmp_path, tmp_path / "g1.csv")
     assert out["val_loss"].isna().all() and not out["selected"].any()
+
+
+def test_eval_uses_all_pool_and_passes_train_corpus(tmp_path: Path):
+    calls: list = []
+    sweep = Sweep(tmp_path, device="cpu", runner=_fake_runner(calls), train_corpus="c.csv")
+    sweep.reference()
+    ev = calls[1]
+    assert ev[ev.index("--pool") + 1] == "all"
+    assert ev[ev.index("--train-corpus") + 1] == "c.csv"

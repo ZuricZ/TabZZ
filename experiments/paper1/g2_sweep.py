@@ -39,8 +39,6 @@ G1_CONFIG = "g1_released_lr0"
 EVAL_ARGS = (
     "--benchmark",
     "beyondarena",
-    "--pool",
-    "held_out",
     "--allow-held-out",
     "--mode",
     "in_context",
@@ -82,13 +80,31 @@ def train_cmd(config: str, out: Path, device: str, ckpt_every: int, extra: list[
     ]
 
 
-def eval_cmd(config: str, ckpt: Path, csv: Path, device: str, seed: int, skip_overlap: bool):
-    """Command that scores ``ckpt`` on the BeyondArena held-out pool into ``csv``."""
+def eval_cmd(
+    config: str,
+    ckpt: Path,
+    csv: Path,
+    device: str,
+    seed: int,
+    skip_overlap: bool,
+    pool: str = "all",
+    train_corpus: str | None = None,
+):
+    """Command that scores ``ckpt`` on a BeyondArena test pool into ``csv``.
+
+    ``pool="all"`` (every BeyondArena task minus EVAL_EXCLUDE) is the test set for new
+    runs; the 2026-09-25 G2 numbers used "held_out". ``train_corpus`` adds the training
+    corpus to the overlap guard.
+    """
+    corpus = ["--train-corpus", train_corpus] if train_corpus else []
     cmd = [
         PY,
         "-m",
         "experiments.tabarena.run",
         *EVAL_ARGS,
+        "--pool",
+        pool,
+        *corpus,
         "--loaded-checkpoint",
         str(ckpt),
         "--loaded-config",
@@ -128,12 +144,16 @@ class Sweep:
         ckpt_every: int = 200,
         sync: str | None = None,
         runner: Callable[[list[str], Path], int] = _default_runner,
+        test_pool: str = "all",
+        train_corpus: str | None = None,
     ) -> None:
         self.root = root
         self.device = device
         self.ckpt_every = ckpt_every
         self.sync = sync
         self.runner = runner
+        self.test_pool = test_pool
+        self.train_corpus = train_corpus
 
     def _step(self, out: Path, cmd: list[str], log: Path) -> None:
         if out.exists():
@@ -155,7 +175,8 @@ class Sweep:
         )
         self._step(
             csv,
-            eval_cmd(G1_CONFIG, ckpt, csv, self.device, 0, skip_overlap),
+            eval_cmd(G1_CONFIG, ckpt, csv, self.device, 0, skip_overlap, self.test_pool,
+                     self.train_corpus),
             self.root / "logs/g1_eval.log",
         )
         return csv
@@ -171,7 +192,8 @@ class Sweep:
         )
         self._step(
             csv,
-            eval_cmd(config, ckpt, csv, self.device, s.seed, skip_overlap),
+            eval_cmd(config, ckpt, csv, self.device, s.seed, skip_overlap, self.test_pool,
+                     self.train_corpus),
             self.root / f"logs/{s.tag}_eval.log",
         )
         return csv
@@ -274,6 +296,8 @@ def main() -> None:
     p.add_argument("--device", default="cuda")
     p.add_argument("--ckpt-every", type=int, default=200)
     p.add_argument("--sync", default=None, help="Shell command run after each artifact.")
+    p.add_argument("--test-pool", default="all", choices=["all", "held_out"])
+    p.add_argument("--train-corpus", default=None, help="train_corpus.csv for the guard.")
     p.add_argument(
         "--skip-overlap-check",
         action="store_true",
@@ -295,7 +319,10 @@ def main() -> None:
         for g in _floats(args.gammas)
         for seed in args.seeds.split(",")
     ]
-    sweep = Sweep(root, args.device, args.ckpt_every, args.sync)
+    sweep = Sweep(
+        root, args.device, args.ckpt_every, args.sync,
+        test_pool=args.test_pool, train_corpus=args.train_corpus,
+    )
     ref = sweep.reference(skip_overlap=args.skip_overlap_check)
     for s in settings:
         sweep.setting(args.config, s)
