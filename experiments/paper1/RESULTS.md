@@ -137,8 +137,8 @@ the ESS target. The last column is the share of steps whose weights the tilt act
 
 At ESS 0.9 the tilt barely acts (mean ESS 0.98), yet seeds 1 and 2 still return the released
 weights while every uniform seed improves. So the tilt − uniform gap is probably seed and
-data-order noise, not the weighting. Most likely, the regret computation shifts the RNG stream,
-so each seed draws different batches in the two arms. This is not yet verified. Either way,
+trajectory noise, not the weighting: code reading shows both arms draw identical batches for a
+seed, so the small weight differences alone send the runs apart. Either way,
 **no tilt strength beats uniform**, and the real-data SFT tilt is closed as a headline (see
 `docs/reports/2026-09-27-post-training-report.md`).
 
