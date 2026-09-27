@@ -126,6 +126,22 @@ mechanically active: at step 500 of seed 0, β = 72.7, ESS = 0.500 (on target), 
 Many batches have all-zero clamped regret (the model beats the reference everywhere, e.g.
 synthetic replay batches) and so get uniform weights.
 
+**Milder tilts (2026-09-27): no change.** `g3_corpus_tilt_lora_ess08` / `_ess09` differ only in
+the ESS target. The last column is the share of steps whose weights the tilt actually moved.
+
+| ESS target | diff vs G1 | SE | 95% CI | p | tasks better | best steps (s0/s1/s2) | steps tilted |
+|---|---|---|---|---|---|---|---|
+| 0.5 | −0.00046 | 0.00016 | [−0.0008, −0.0001] | 0.010 | 71% | improved / 0 / 0 | not logged |
+| 0.8 | −0.00044 | 0.00021 | [−0.0009, +0.0000] | 0.052 | 71% | 200 / 0 / 0 | 19.1 / 18.6 / 22.1% |
+| 0.9 | −0.00044 | 0.00020 | [−0.0009, −0.0000] | 0.045 | 71% | 200 / 0 / 0 | 19.1 / 18.9 / 21.8% (mean ESS 0.98) |
+
+At ESS 0.9 the tilt barely acts (mean ESS 0.98), yet seeds 1 and 2 still return the released
+weights while every uniform seed improves. So the tilt − uniform gap is probably seed and
+data-order noise, not the weighting. Most likely, the regret computation shifts the RNG stream,
+so each seed draws different batches in the two arms. This is not yet verified. Either way,
+**no tilt strength beats uniform**, and the real-data SFT tilt is closed as a headline (see
+`docs/reports/2026-09-27-post-training-report.md`).
+
 **Candidate explanations (untested):**
 1. ESS 0.5 halves the effective datasets per step, in a regime where more data is exactly what
    helps.

@@ -1,5 +1,9 @@
 # TabZZ docs
 
+**Project status in one read:** [`reports/2026-09-27-post-training-report.md`](reports/2026-09-27-post-training-report.md).
+It gives the conclusions of the D1 post-training work so far: the corpus result, why the regret
+tilt does not help, and what comes next.
+
 **Start here:** [`design/2026-09-24-d1-audit-and-reset-design.md`](design/2026-09-24-d1-audit-and-reset-design.md).
 It is the current plan. It records the 2026-09-24 audit, the bug-fix list (Phase 1), the
 repositioned method and the evaluation protocol. **It supersedes the earlier D1 results.**
@@ -15,6 +19,7 @@ Other places that hold docs:
 | `design/` | Design specs: *what* we build and *why* |
 | `plans/` | Step-by-step implementation plans, each executing a spec |
 | `reviews/` | Reviews and audits of the code, the project and the paper |
+| `reports/` | Project-level summaries of results and conclusions |
 | `research/` | Literature notes and background |
 | `theory/` | LaTeX theory notes, with rendered PDFs |
 
@@ -67,6 +72,12 @@ Every plan except the first is **historical**. Each executes the spec with the s
 | [2026-07-15-section5-reshaping-code-audit](reviews/2026-07-15-section5-reshaping-code-audit.md) | historical | Section-5 code vs paper. Items 1–2 fixed on `feat/reshaping-fidelity` |
 
 The full 2026-09-24 audit lives in the current design doc, not here.
+
+### reports/
+
+| Doc | Status | Notes |
+|---|---|---|
+| [2026-09-27-post-training-report](reports/2026-09-27-post-training-report.md) | **current** | D1 conclusions: corpus post-training −0.49%; regret tilt null at ESS 0.5/0.8/0.9; next is the synthetic tilt |
 
 ### research/
 
