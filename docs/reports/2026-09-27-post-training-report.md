@@ -154,4 +154,5 @@ a gain.
    miscalibration of the predicted quantiles (PIT error), ties in the uncertainty angle.
    - **Known risk:** because the model is near-Bayes on this prior, the tilt mostly shifts
      the effective prior. Whether that transfers to real data is an empirical question.
+   - Code for (1) is in (plan 2026-09-27-synthetic-oracle-tilt-plan); box stages: probe → lr → main.
 2. **Optional:** a 5-seed confirmation of the uniform corpus gain.
