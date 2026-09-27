@@ -59,6 +59,32 @@ def crps_scorer(q: np.ndarray, y: np.ndarray, tau: np.ndarray) -> np.ndarray:
     ).numpy()
 
 
+def crps_ensemble(samples: Tensor, y: Tensor) -> Tensor:
+    """Fair (unbiased) CRPS of an M-member ensemble, elementwise.
+
+    CRPS_M(y) = mean_j |X_j - y| - 1/(2M(M-1)) sum_{j!=k} |X_j - X_k|. The pairwise
+    term is computed in O(M log M) from the sorted members:
+    sum_{j,k} |X_j - X_k| = 2 sum_i (2i - M - 1) X_(i), with i 1-based.
+
+    Args:
+        samples: (..., M) ensemble members.
+        y: (...) realized targets.
+
+    Returns:
+        (...) per-element CRPS.
+
+    Raises:
+        ValueError: If M < 2.
+    """
+    m = samples.shape[-1]
+    if m < 2:
+        raise ValueError(f"the fair ensemble CRPS needs at least 2 members, got {m}")
+    xs = samples.sort(dim=-1).values
+    i = torch.arange(1, m + 1, dtype=samples.dtype, device=samples.device)
+    spread = ((2 * i - m - 1) * xs).sum(dim=-1) / (m * (m - 1))
+    return (samples - y.unsqueeze(-1)).abs().mean(dim=-1) - spread
+
+
 class CRPSLoss(Loss):
     """Per-dataset mean CRPS over test rows (unreduced).
 
