@@ -58,3 +58,23 @@ def test_split_query_rows_keeps_oracle_aligned():
 def test_detach_keeps_oracle():
     b = detach_batch(_batch_with_oracle())
     assert b.y_oracle is not None and not b.y_oracle.requires_grad
+
+
+def test_oracle_generation_reports_generator_info():
+    mlp: dict = {}
+    _gen(allow_tree=False, info=mlp)
+    assert mlp["prior_type"] == "mlp_scm" and isinstance(mlp["is_causal"], bool)
+    tree: dict = {}
+    _gen(mix_probas=(0.0, 1.0), info=tree)
+    assert tree == {"prior_type": "tree_scm", "is_causal": False}
+
+
+def test_prior_records_oracle_info_per_dataset():
+    cfg = PriorConfig(task="regression", batch_size=3, max_seq_len=48, oracle_samples=4)
+    on = TabICLPrior(cfg)
+    on.sample(3, generator=torch.Generator().manual_seed(0))
+    assert len(on.last_oracle_info) == 3
+    assert all(i["prior_type"] in ("mlp_scm", "tree_scm") for i in on.last_oracle_info)
+    off = TabICLPrior(PriorConfig(task="regression", batch_size=2, max_seq_len=48))
+    off.sample(2, generator=torch.Generator().manual_seed(0))
+    assert off.last_oracle_info == []

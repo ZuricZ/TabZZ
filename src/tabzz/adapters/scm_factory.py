@@ -327,6 +327,7 @@ def generate_scm_dataset_with_oracle(
     n_oracle: int,
     allow_tree: bool = True,
     mix_probas: tuple[float, float] = (0.7, 0.3),
+    info: dict | None = None,
 ) -> tuple[Tensor, Tensor, Tensor, Tensor]:
     """Regression dataset plus ``n_oracle`` oracle re-draws of its target.
 
@@ -344,6 +345,8 @@ def generate_scm_dataset_with_oracle(
         n_oracle: Oracle draws per row (>= 2).
         allow_tree: If True, TreeSCM datasets are drawn per ``mix_probas``.
         mix_probas: (p_mlp, p_tree).
+        info: If given, filled with ``prior_type`` ("mlp_scm" | "tree_scm") and ``is_causal``
+            of the SCM that produced the returned dataset (the last attempt for the fallback).
 
     Returns:
         X (T, max_features), y (T,), d (scalar), and y_oracle (T, n_oracle) in y's target
@@ -355,6 +358,8 @@ def generate_scm_dataset_with_oracle(
         with torch.no_grad(), joblib.parallel_config(backend="threading"):
             scm = _force_serial_tree_fits(_build_scm(ptype, hp_dict, seq_len, num_features, device))
             X_raw, y_raw, y_orc_raw = sample_with_oracle(scm, n_oracle)
+        if info is not None:
+            info.update(prior_type=ptype, is_causal=bool(scm.is_causal))
         out = _postprocess(X_raw, y_raw, params, num_features, train_size, device, "regression")
         if out is not None:
             return (*out, oracle_to_target_space(y_orc_raw, y_raw, train_size).float())

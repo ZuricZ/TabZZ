@@ -37,6 +37,7 @@ class TabICLPrior(Prior):
         self._dataset: PriorDataset | None = None
         self.last_hps: list[dict] = []
         self.last_rejection_rate: float = 0.0
+        self.last_oracle_info: list[dict] = []
         if cfg.task != "regression":
             self._dataset = PriorDataset(
                 prior_type=cfg.prior_type,
@@ -117,17 +118,18 @@ class TabICLPrior(Prior):
             # Per-dataset seeds (audit F14): each dataset (and each rejection-loop
             # retry) depends only on its own seed, not on generation order.
             ds_seeds = torch.randint(0, 2**31 - 1, (batch_size,), generator=generator).tolist()
-            X_list, y_list, d_list, o_list = [], [], [], []
+            X_list, y_list, d_list, o_list, info_list = [], [], [], [], []
             rejected = 0
             for i in range(batch_size):
                 nf = int(np.random.randint(cfg.min_features, cfg.max_features + 1))
                 for attempt in range(cfg.max_resample + 1):
                     seed_all(ds_seeds[i] + 1000 * attempt)
                     if cfg.oracle_samples:
+                        info: dict = {}
                         X, y, d, y_orc = generate_scm_dataset_with_oracle(
                             hp_dict=hps[i], seq_len=seq_len, num_features=nf,
                             train_size=train_size, max_features=cfg.max_features,
-                            device=self.device, n_oracle=cfg.oracle_samples,
+                            device=self.device, n_oracle=cfg.oracle_samples, info=info,
                         )
                     else:
                         X, y, d = generate_scm_dataset(
@@ -145,7 +147,9 @@ class TabICLPrior(Prior):
                 d_list.append(d)
                 if cfg.oracle_samples:
                     o_list.append(y_orc)
+                    info_list.append(info)
             self.last_hps = hps
+            self.last_oracle_info = info_list
             self.last_rejection_rate = rejected / max(1, batch_size + rejected)
 
         X = torch.stack(X_list).to(self.device)
