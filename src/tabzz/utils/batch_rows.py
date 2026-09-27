@@ -15,15 +15,16 @@ from tabzz.interfaces.dataset import SyntheticBatch
 
 
 def detach_batch(batch: SyntheticBatch) -> SyntheticBatch:
-    """Return a view of ``batch`` with X and y detached from any autograd graph.
+    """Return a view of ``batch`` with X, y (and y_oracle) detached from any autograd graph.
 
     Args:
         batch: A SyntheticBatch, possibly carrying grad to prior parameters.
 
     Returns:
-        The same batch with detached X and y.
+        The same batch with detached tensors.
     """
-    return replace(batch, X=batch.X.detach(), y=batch.y.detach())
+    y_oracle = None if batch.y_oracle is None else batch.y_oracle.detach()
+    return replace(batch, X=batch.X.detach(), y=batch.y.detach(), y_oracle=y_oracle)
 
 
 def select_query_rows(batch: SyntheticBatch, idx: Tensor) -> SyntheticBatch:
@@ -46,6 +47,7 @@ def select_query_rows(batch: SyntheticBatch, idx: Tensor) -> SyntheticBatch:
         y=batch.y[:, keep],
         seq_lens=torch.full_like(batch.seq_lens, t_new),
         train_sizes=torch.full_like(batch.train_sizes, n),
+        y_oracle=None if batch.y_oracle is None else batch.y_oracle[:, keep],
     )
 
 

@@ -12,11 +12,14 @@ from tabicl.prior._reg2cls import Reg2Cls
 from tabicl.prior._tree_scm import TreeSCM
 from torch import Tensor
 
+from tabzz.adapters.oracle_samples import oracle_to_target_space, sample_with_oracle
+
 __all__ = [
     "DEFAULT_SAMPLED_HP",
     "MLPSCM",
     "TreeSCM",
     "generate_scm_dataset",
+    "generate_scm_dataset_with_oracle",
     "get_activations",
     "restandardize_by_train",
     "sample_prior_type",
@@ -156,6 +159,103 @@ def _force_serial_tree_fits(scm: nn.Module) -> nn.Module:
     return scm
 
 
+def _reg2cls_params(
+    seq_len: int,
+    num_features: int,
+    max_features: int,
+    num_classes: int,
+    train_size: int,
+    device: str,
+    hp_dict: dict,
+) -> dict:
+    """Build the Reg2Cls params dict shared by every retry of one dataset draw.
+
+    Args:
+        seq_len: Total sequence length (train + test rows).
+        num_features: Number of active features for this dataset.
+        max_features: Padding target for X's last dimension.
+        num_classes: 0 for regression, else the sampled class count.
+        train_size: Number of train rows.
+        device: Torch device string.
+        hp_dict: HP values (Python scalars/objects).
+
+    Returns:
+        The Reg2Cls params dict.
+    """
+    return {
+        "seq_len": seq_len,
+        "num_features": num_features,
+        "max_features": max_features,
+        "num_classes": num_classes,
+        "train_size": train_size,
+        "device": device,
+        "multiclass_type": hp_dict.get("multiclass_type", "value"),
+        # Reg2Cls fixed params (from DEFAULT_FIXED_HP)
+        "balanced": False,
+        "multiclass_ordered_prob": 0.0,
+        "cat_prob": 0.2,
+        "max_categories": float("inf"),
+        "scale_by_max_features": False,
+        "permute_features": True,
+        "permute_labels": True,
+    }
+
+
+def _postprocess(
+    X_raw: Tensor, y_raw: Tensor, params: dict, num_features: int, train_size: int,
+    device: str, task: str,
+) -> tuple[Tensor, Tensor, Tensor] | None:
+    """Reg2Cls, drop constant features, sanity-check and restandardize one raw draw.
+
+    Args:
+        X_raw: (T, F) raw features.
+        y_raw: (T,) raw target.
+        params: Reg2Cls params from :func:`_reg2cls_params`.
+        num_features: Active features before constant-column removal.
+        train_size: Number of context rows.
+        device: Torch device string.
+        task: "classification" or "regression".
+
+    Returns:
+        (X, y, d) as :func:`generate_scm_dataset` returns them, or None if the draw fails
+        the sanity check.
+    """
+    X_raw, y_raw = Reg2Cls(params)(X_raw, y_raw)
+    X_b = X_raw.unsqueeze(0)
+    y_b = y_raw.unsqueeze(0)
+    d_b = torch.tensor([num_features], device=device, dtype=torch.long)
+    X_b, d_b = Prior.delete_unique_features(X_b, d_b)
+    sane = (d_b > 0).all() and (task == "regression" or Prior.sanity_check(X_b, y_b, train_size))
+    if not sane:
+        return None
+    y_out = y_b.squeeze(0)
+    y_out = y_out.float() if task == "regression" else y_out.long()
+    if task == "regression":
+        y_out = restandardize_by_train(y_out.float(), train_size)
+    return X_b.squeeze(0).float(), y_out, d_b.squeeze(0)
+
+
+def _fallback_dataset(
+    seq_len: int, max_features: int, device: str, task: str
+) -> tuple[Tensor, Tensor, Tensor]:
+    """All-zero dataset returned when every retry failed the sanity check.
+
+    Args:
+        seq_len: Rows.
+        max_features: Feature width.
+        device: Torch device string.
+        task: "classification" or "regression".
+
+    Returns:
+        (X, y, d) zeros with d = 1.
+    """
+    X = torch.zeros(seq_len, max_features, device=device)
+    y = torch.zeros(
+        seq_len, dtype=torch.float32 if task == "regression" else torch.long, device=device
+    )
+    return X, y, torch.tensor(1, dtype=torch.long, device=device)
+
+
 def generate_scm_dataset(
     hp_dict: dict,
     seq_len: int,
@@ -197,23 +297,9 @@ def generate_scm_dataset(
         d: scalar long tensor — number of active (non-constant) features.
     """
     num_classes = 0 if task == "regression" else np.random.randint(2, max_classes + 1)
-    params = {
-        "seq_len": seq_len,
-        "num_features": num_features,
-        "max_features": max_features,
-        "num_classes": num_classes,
-        "train_size": train_size,
-        "device": device,
-        "multiclass_type": hp_dict.get("multiclass_type", "value"),
-        # Reg2Cls fixed params (from DEFAULT_FIXED_HP)
-        "balanced": False,
-        "multiclass_ordered_prob": 0.0,
-        "cat_prob": 0.2,
-        "max_categories": float("inf"),
-        "scale_by_max_features": False,
-        "permute_features": True,
-        "permute_labels": True,
-    }
+    params = _reg2cls_params(
+        seq_len, num_features, max_features, num_classes, train_size, device, hp_dict
+    )
 
     for _ in range(10):  # retry loop for sanity check
         ptype = prior_type or _sample_prior_type(allow_tree, reparam, mix_probas)
@@ -223,28 +309,54 @@ def generate_scm_dataset(
         with torch.no_grad(), joblib.parallel_config(backend="threading"):
             scm = _force_serial_tree_fits(_build_scm(ptype, hp_dict, seq_len, num_features, device))
             X_raw, y_raw = scm()
-        X_raw, y_raw = Reg2Cls(params)(X_raw, y_raw)
-
-        # Reg2Cls already pads X to (seq_len, max_features); add batch dim for Prior utilities
-        X_b = X_raw.unsqueeze(0)  # (1, seq_len, max_features)
-        y_b = y_raw.unsqueeze(0)  # (1, seq_len)
-        d_b = torch.tensor([num_features], device=device, dtype=torch.long)
-
-        X_b, d_b = Prior.delete_unique_features(X_b, d_b)
-        sane = (d_b > 0).all() and (
-            task == "regression" or Prior.sanity_check(X_b, y_b, train_size)
-        )
-        if sane:
-            y_out = y_b.squeeze(0)
-            y_out = y_out.float() if task == "regression" else y_out.long()
-            if task == "regression":
-                y_out = restandardize_by_train(y_out.float(), train_size)
-            return X_b.squeeze(0).float(), y_out, d_b.squeeze(0)
+        out = _postprocess(X_raw, y_raw, params, num_features, train_size, device, task)
+        if out is not None:
+            return out
 
     # Fallback: return a zero dataset (sanity check failed all retries)
-    X_fallback = torch.zeros(seq_len, max_features, device=device)
-    y_fallback = torch.zeros(
-        seq_len, dtype=torch.float32 if task == "regression" else torch.long, device=device
-    )
-    d_fallback = torch.tensor(1, dtype=torch.long, device=device)
-    return X_fallback, y_fallback, d_fallback
+    return _fallback_dataset(seq_len, max_features, device, task)
+
+
+def generate_scm_dataset_with_oracle(
+    hp_dict: dict,
+    seq_len: int,
+    num_features: int,
+    train_size: int,
+    max_features: int,
+    device: str,
+    n_oracle: int,
+    allow_tree: bool = True,
+    mix_probas: tuple[float, float] = (0.7, 0.3),
+) -> tuple[Tensor, Tensor, Tensor, Tensor]:
+    """Regression dataset plus ``n_oracle`` oracle re-draws of its target.
+
+    Same retry loop and post-processing as :func:`generate_scm_dataset`
+    (task="regression"), but the dataset comes from ``sample_with_oracle``: draw 0 is the
+    realized dataset, and draws 1..M share its causes, weights, trees and columns.
+
+    Args:
+        hp_dict: HP values (Python scalars/objects).
+        seq_len: Total rows.
+        num_features: Active features.
+        train_size: Context rows.
+        max_features: Padding target for X's last dimension.
+        device: Torch device string.
+        n_oracle: Oracle draws per row (>= 2).
+        allow_tree: If True, TreeSCM datasets are drawn per ``mix_probas``.
+        mix_probas: (p_mlp, p_tree).
+
+    Returns:
+        X (T, max_features), y (T,), d (scalar), and y_oracle (T, n_oracle) in y's target
+        space; y_oracle is all NaN for the fallback zero dataset.
+    """
+    params = _reg2cls_params(seq_len, num_features, max_features, 0, train_size, device, hp_dict)
+    for _ in range(10):
+        ptype = _sample_prior_type(allow_tree, False, mix_probas)
+        with torch.no_grad(), joblib.parallel_config(backend="threading"):
+            scm = _force_serial_tree_fits(_build_scm(ptype, hp_dict, seq_len, num_features, device))
+            X_raw, y_raw, y_orc_raw = sample_with_oracle(scm, n_oracle)
+        out = _postprocess(X_raw, y_raw, params, num_features, train_size, device, "regression")
+        if out is not None:
+            return (*out, oracle_to_target_space(y_orc_raw, y_raw, train_size).float())
+    X, y, d = _fallback_dataset(seq_len, max_features, device, "regression")
+    return X, y, d, torch.full((seq_len, n_oracle), float("nan"), device=device)

@@ -13,6 +13,7 @@ class SyntheticBatch:
         d:           (B,)       — number of active features per dataset
         seq_lens:    (B,)       — actual sequence length per dataset
         train_sizes: (B,)       — number of train rows per dataset
+        y_oracle:    (B, T, M)  — optional oracle draws of y (synthetic prior only)
     """
 
     X: Tensor  # (B, T, H)
@@ -21,6 +22,8 @@ class SyntheticBatch:
     seq_lens: Tensor  # (B,)
     train_sizes: Tensor  # (B,)
     task: str = "classification"
+    # Regression only: M oracle re-draws of every row's target, (B, T, M), in y's space.
+    y_oracle: Tensor | None = None
 
     def split(self, i: int) -> tuple[Tensor, Tensor, Tensor, Tensor]:
         """Return (X_train, y_train, X_test, y_test) for dataset i.

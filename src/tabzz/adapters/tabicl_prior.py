@@ -4,7 +4,7 @@ import torch
 # vendored TabICL import — only adapters/ may import from third_party
 from tabicl.prior._dataset import PriorDataset
 
-from tabzz.adapters.scm_factory import generate_scm_dataset
+from tabzz.adapters.scm_factory import generate_scm_dataset, generate_scm_dataset_with_oracle
 from tabzz.adapters.upstream_hp import sample_upstream_hp_dicts
 from tabzz.config.base import PriorConfig
 from tabzz.interfaces.dataset import SyntheticBatch
@@ -117,17 +117,24 @@ class TabICLPrior(Prior):
             # Per-dataset seeds (audit F14): each dataset (and each rejection-loop
             # retry) depends only on its own seed, not on generation order.
             ds_seeds = torch.randint(0, 2**31 - 1, (batch_size,), generator=generator).tolist()
-            X_list, y_list, d_list = [], [], []
+            X_list, y_list, d_list, o_list = [], [], [], []
             rejected = 0
             for i in range(batch_size):
                 nf = int(np.random.randint(cfg.min_features, cfg.max_features + 1))
                 for attempt in range(cfg.max_resample + 1):
                     seed_all(ds_seeds[i] + 1000 * attempt)
-                    X, y, d = generate_scm_dataset(
-                        hp_dict=hps[i], seq_len=seq_len, num_features=nf, train_size=train_size,
-                        max_features=cfg.max_features, max_classes=cfg.max_classes,
-                        device=self.device, task="regression", allow_tree=True,
-                    )
+                    if cfg.oracle_samples:
+                        X, y, d, y_orc = generate_scm_dataset_with_oracle(
+                            hp_dict=hps[i], seq_len=seq_len, num_features=nf,
+                            train_size=train_size, max_features=cfg.max_features,
+                            device=self.device, n_oracle=cfg.oracle_samples,
+                        )
+                    else:
+                        X, y, d = generate_scm_dataset(
+                            hp_dict=hps[i], seq_len=seq_len, num_features=nf, train_size=train_size,
+                            max_features=cfg.max_features, max_classes=cfg.max_classes,
+                            device=self.device, task="regression", allow_tree=True,
+                        )
                     if not is_degenerate(X, y, train_size, cfg.min_target_std, "regression"):
                         break
                     if attempt < cfg.max_resample:
@@ -136,6 +143,8 @@ class TabICLPrior(Prior):
                 X_list.append(torch.nan_to_num(X))
                 y_list.append(torch.nan_to_num(y))
                 d_list.append(d)
+                if cfg.oracle_samples:
+                    o_list.append(y_orc)
             self.last_hps = hps
             self.last_rejection_rate = rejected / max(1, batch_size + rejected)
 
@@ -151,4 +160,5 @@ class TabICLPrior(Prior):
             seq_lens=seq_lens,
             train_sizes=train_sizes,
             task="regression",
+            y_oracle=torch.stack(o_list).to(self.device).float() if o_list else None,
         )

@@ -65,6 +65,9 @@ class PriorConfig:
     fast_draw: bool = False
     # prior="replay" only: probability a batch comes from the synthetic prior.
     synthetic_frac: float = 0.5
+    # Synthetic regression only: attach this many oracle re-draws of each target
+    # (SyntheticBatch.y_oracle) for the oracle-regret reward. 0 = off.
+    oracle_samples: int = 0
     min_train_size: float = 0.1
     max_train_size: float = 0.9
     min_target_std: float = 1e-3  # F7: reject regression datasets with std(y_train) below this.
