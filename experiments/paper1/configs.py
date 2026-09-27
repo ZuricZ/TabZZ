@@ -167,6 +167,7 @@ def _make_headline(
     fast_draw: bool = False,
     synthetic_frac: float | None = None,
     ess_target_frac: float | None = None,
+    oracle_samples: int = 0,
 ) -> ExperimentConfig:
     """Build one experiment config. ``update`` is a preset label (spec F0).
 
@@ -202,6 +203,7 @@ def _make_headline(
         fast_draw: RealDataPrior row sampling without a full-table shuffle.
         synthetic_frac: prior="replay"/"corpus_replay" only — share of synthetic batches.
         ess_target_frac: Override the ESS/B target of the β solver (tilt strength).
+        oracle_samples: Oracle re-draws per target on the synthetic prior (0 = off).
 
     Returns:
         ExperimentConfig.
@@ -258,6 +260,7 @@ def _make_headline(
     training_cfg.val_seq_len = val_seq_len
     training_cfg.patience = patience
     prior_cfg.fast_draw = fast_draw
+    prior_cfg.oracle_samples = oracle_samples
     if synthetic_frac is not None:
         prior_cfg.synthetic_frac = synthetic_frac
 
@@ -485,6 +488,21 @@ _FULL_SPECS: list[dict] = [
              max_seq_len=1024, batch_size=4, val_every=100, val_seq_len=1024, patience=8,
              fast_draw=True, synthetic_frac=0.5, ess_target_frac=frac)
         for frac in (0.8, 0.9)
+    ],
+    # Synthetic post-training (docs/design/2026-09-27-synthetic-oracle-tilt-design.md): the
+    # released model on its own synthetic prior, full FT + L2-SP, val on OpenML held-out.
+    # Both arms carry 64 oracle draws per target so their data is identical; only the tilt
+    # arm scores them (regret vs the cause-conditional oracle). lr is set by the probe.
+    *[
+        dict(name=name, prior="tabicl", reward=reward, loss="crps", update="round",
+             anchor=0.003, seeds=[0, 1, 2], lora_rank=0, trainable="full", lr=1e-6,
+             adversary=adversary, anchor_kind="l2sp", max_steps=4000,
+             lr_schedule="cosine", warmup_steps=100, max_seq_len=512, batch_size=16,
+             val_every=100, val_seq_len=1024, patience=8, fast_draw=True, oracle_samples=64)
+        for name, reward, adversary in (
+            ("s_synth_uniform_full", "oracle", "none"),
+            ("s_synth_oracle_tilt_full", "oracle_mc", "reweight"),
+        )
     ],
     # (2) Real-TabPFN-style: real data only, full fine-tune, L2-SP 0.003, one dataset per step
     # with a long context (Real-TabPFN: up to 20k rows; here what fits a 24 GB card).

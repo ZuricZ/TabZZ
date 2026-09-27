@@ -135,6 +135,6 @@ def test_all_update_values_valid():
 
 
 def test_all_reward_values_valid():
-    valid = {"progress", "regret", "regret_rmse", "regret_tabpfn", "oracle"}
+    valid = {"progress", "regret", "regret_rmse", "regret_tabpfn", "oracle", "oracle_mc"}
     for name, cfg in CONFIGS.items():
         assert cfg.reward in valid, f"{name}: invalid reward '{cfg.reward}'"

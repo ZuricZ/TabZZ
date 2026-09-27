@@ -147,22 +147,17 @@ def _make_validator(cfg, loss_fn, device: str):
     same batches. The test set (BeyondArena held-out) is never touched here.
 
     Args:
-        cfg: ExperimentConfig (``prior`` must be "real").
+        cfg: ExperimentConfig.
         loss_fn: Scoring rule.
         device: Torch device string.
 
     Returns:
         A Validator.
-
-    Raises:
-        ValueError: If the config does not train on the real-data prior.
     """
     from tabzz.eval.tabarena import build_partition, default_source
     from tabzz.priors.real_data_prior import RealDataPrior
     from tabzz.training.runner import Validator
 
-    if cfg.prior not in _REAL_PRIORS:
-        raise ValueError(f"validation (val_every > 0) needs a real-data prior {_REAL_PRIORS}")
     tc = cfg.training_cfg
     source = default_source()
     specs = source.list_regression_tasks()

@@ -245,3 +245,24 @@ def test_milder_tilt_arms_differ_from_tilt_arm_only_in_ess_target():
             if getattr(arm.scheme_cfg, f.name) != getattr(base.scheme_cfg, f.name)
         }
         assert diff == {"ess_target_frac"}
+
+
+def test_synthetic_arms_differ_only_in_reward_and_adversary():
+    """Synthetic oracle-tilt ablation (design 2026-09-27): identical data and recipe."""
+    import dataclasses
+
+    from experiments.paper1.configs import CONFIGS
+
+    on, off = CONFIGS["s_synth_oracle_tilt_full"], CONFIGS["s_synth_uniform_full"]
+    assert (on.reward, on.scheme_cfg.adversary) == ("oracle_mc", "reweight")
+    assert (off.reward, off.scheme_cfg.adversary) == ("oracle", "none")
+    assert on.prior == off.prior == "tabicl"
+    assert on.prior_cfg == off.prior_cfg and on.prior_cfg.oracle_samples == 64
+    assert on.model_cfg == off.model_cfg and on.model_cfg.trainable == "full"
+    assert on.training_cfg == off.training_cfg
+    assert (on.scheme_cfg.anchor, on.scheme_cfg.gamma) == ("l2sp", 0.003)
+    diff = {
+        f.name for f in dataclasses.fields(on.scheme_cfg)
+        if getattr(on.scheme_cfg, f.name) != getattr(off.scheme_cfg, f.name)
+    }
+    assert diff == {"adversary"}
