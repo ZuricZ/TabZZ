@@ -70,9 +70,13 @@ dataset, with mean and std taken from the realized y; there is no other transfor
 regression. `standardize_like_y` from `decoupled-icl` does exactly this.
 
 **Generators.**
-- **MLP SCM.** One batched forward over M noise draws at fixed causes, as in
-  `mlp_signal_labels` on `decoupled-icl`. Here we keep the M samples, not their mean. The
-  column choice (the indices of X and y) is drawn once, and the realized dataset is draw 0.
+- **MLP SCM.** Draw 0 is the plain upstream forward on (T, ·) tensors, bit-identical to
+  `scm()` for the same seed. It fits every lazy layer (`StdScaleLayer` statistics over rows,
+  `RandomScaleLayer` scale and bias) and draws the column choice (the indices of X and y).
+  The M oracle draws then re-run the layers after the first on the fixed first-layer output,
+  batched in chunks, reusing that fitted state and those columns; only the noise is new.
+  Fitting the scalers on a stacked (draws, T, H) input would standardize across noise draws
+  and corrupt the dataset. Here we keep the M samples, not their mean.
 - **Tree SCM.** `TreeLayer.forward` fits its trees on random targets *inside every call*, so
   re-running it would change the function. An adapter wrapper (in `src/tabzz/adapters/`, never
   in `third_party/`) fits once on the first call and afterwards only predicts. The
@@ -146,13 +150,33 @@ generator's continuous settings are out of scope for this spec.
   tilt mostly shifts the effective prior, and transfer to real data is an empirical bet. The
   uniform arm is the control for "more synthetic training", and the tilt must beat it, not
   the released model.
-- **Cost.** The tree oracle costs one predict per layer over M·T rows. If the probe shows it
-  dominates, lower M or generate batches in worker processes. M is recorded in the results.
+- **Cost.** Every layer after the first runs on M + 1 draws, so generation costs about
+  (M + 1)× the plain forward. The tree oracle costs one predict per layer over M·T rows.
+  RandomFunctionActivation expands each value over 256 frequencies, so one pass over all
+  M = 64 draws would need ~2.5 GB of scratch at T = 512 (5 GB at T = 1024). The oracle draws
+  therefore run in chunks of 16. On CPU at T = 512, 8 datasets take ~9 s with M = 64 vs
+  ~1.1 s without, at the same RSS. The probe reports seconds per batch and peak GPU memory.
+  If generation dominates, lower M or generate batches in worker processes. M is recorded in
+  the results.
 - **Noisy reward.** The fair estimator is unbiased, but at M = 64 one row's oracle CRPS has
-  an MC spread of ~0.12 (measured on a unit Gaussian). Over the ~250 cross-fitted score rows
-  that is ~0.008 per dataset, the size of the real-data regrets. The probe measures the
-  released model's mean g on synthetic data; if g is not clearly above this noise, raise M or
-  stop. The logged weighted-vs-unweighted ℓ_orc shows whether the tilt is chasing noise.
+  an MC spread of ~0.12 (measured on a unit Gaussian). The per-dataset noise is ~0.12 over
+  the root of the score rows. At T = 1024 there are ~250 cross-fitted score rows, so ~0.008.
+  At T = 512 there are ~128 on average, so ~0.011, and ~25 when train_frac ≈ 0.9, so ~0.024.
+  That is the size of the real-data regrets. The probe measures the released model's mean g
+  on synthetic data; if g is not clearly above this noise, raise M or stop. The logged
+  weighted-vs-unweighted ℓ_orc shows whether the tilt is chasing noise.
+- **Clamp bias (a).** g = max(ℓ − ℓ_orc, 0) of a zero-mean MC error has a positive mean that
+  grows with the error's size. That error grows with the dataset's noise. So clamped g is
+  biased up on noisy datasets even at zero true regret, and the tilt leans toward them. Short
+  datasets (high train_frac) add to it. Raising M shrinks it; the probe's MC-noise column
+  sizes it.
+- **Causal information gap (b).** In a causal SCM, X is a set of noisy downstream nodes and
+  the causes carry more information than X. Then ℓ_orc can sit below the best loss any
+  x-conditional predictor can reach, and g measures that gap, not learnable regret. The tilt
+  could then prefer unlearnable datasets. Non-causal datasets (X = causes) have an exact
+  oracle, and tree datasets are always non-causal. The probe splits mean g and share g > 0 by
+  mlp causal / mlp non-causal / tree; a causal-only excess is the sign of (b). If it shows,
+  restrict the reward to non-causal datasets or report the split.
 - **Power.** 3 seeds detected ~0.0017 on this test set. An effect below ~0.001 will read as a
   null. Trajectory sensitivity (the ESS-0.9 finding) adds seed variance that more seeds, not
   code, would reduce.

@@ -15,6 +15,9 @@ sweep() { python -m experiments.paper1.g2_sweep --gammas 0.003 --ckpt-every 200 
   --train-corpus experiments/corpus/train_corpus.csv "$@"; }
 case "$stage" in
   probe)
+    # The timing run below and all later stages use max_seq_len=512 from the s_synth_* presets.
+    # Choosing 1024 rows from this probe means changing max_seq_len in those presets
+    # (experiments/paper1/configs.py) before the lr stage.
     python -m experiments.paper1.oracle_probe --lens 512,1024 --oracle 64 --batches 4
     reuse_g1 runs/synth_timing
     python -m experiments.paper1.g2_sweep --root runs/synth_timing \
