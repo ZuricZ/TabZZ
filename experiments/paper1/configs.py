@@ -166,6 +166,7 @@ def _make_headline(
     patience: int = 0,
     fast_draw: bool = False,
     synthetic_frac: float | None = None,
+    ess_target_frac: float | None = None,
 ) -> ExperimentConfig:
     """Build one experiment config. ``update`` is a preset label (spec F0).
 
@@ -200,6 +201,7 @@ def _make_headline(
         patience: Early-stopping patience in validation checks (0 = off).
         fast_draw: RealDataPrior row sampling without a full-table shuffle.
         synthetic_frac: prior="replay"/"corpus_replay" only — share of synthetic batches.
+        ess_target_frac: Override the ESS/B target of the β solver (tilt strength).
 
     Returns:
         ExperimentConfig.
@@ -267,6 +269,8 @@ def _make_headline(
         anchor=anchor_kind or ("distill" if anchor > 0 else "none"),
         gamma=anchor,
     )
+    if ess_target_frac is not None:
+        scheme_cfg.ess_target_frac = ess_target_frac
     learnable_hp_cfg = LearnableHPConfig(phi_lr=phi_lr) if prior == "learnable" else None
     return ExperimentConfig(
         name=name, prior=prior, reward=reward, loss=loss, update=update, anchor=anchor,
@@ -471,6 +475,17 @@ _FULL_SPECS: list[dict] = [
          adversary="reweight", anchor_kind="l2sp", max_steps=4000,
          lr_schedule="cosine", warmup_steps=100, max_seq_len=1024, batch_size=4,
          val_every=100, val_seq_len=1024, patience=8, fast_draw=True, synthetic_frac=0.5),
+    # Milder tilts: at ESS 0.5 the tilt keeps ~2 of 4 datasets per step, in a regime where
+    # more data is what helps. Same arm, only the ESS/B target of the β solver changes.
+    *[
+        dict(name=f"g3_corpus_tilt_lora_ess{int(frac * 10):02d}", prior="corpus_replay",
+             reward="regret", loss="crps", update="round", anchor=0.0, seeds=[0, 1, 2],
+             lora_rank=16, trainable="lora", lr=1e-4, adversary="reweight",
+             anchor_kind="l2sp", max_steps=4000, lr_schedule="cosine", warmup_steps=100,
+             max_seq_len=1024, batch_size=4, val_every=100, val_seq_len=1024, patience=8,
+             fast_draw=True, synthetic_frac=0.5, ess_target_frac=frac)
+        for frac in (0.8, 0.9)
+    ],
     # (2) Real-TabPFN-style: real data only, full fine-tune, L2-SP 0.003, one dataset per step
     # with a long context (Real-TabPFN: up to 20k rows; here what fits a 24 GB card).
     dict(name="g2_corpus_full", prior="corpus", reward="oracle", loss="crps", update="round",

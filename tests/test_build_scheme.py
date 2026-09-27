@@ -224,3 +224,24 @@ def test_tilt_arm_differs_from_uniform_arm_only_in_weighting():
     }
     assert diff == {"adversary"}
     assert on.scheme_cfg.cross_fit and off.scheme_cfg.cross_fit
+
+
+def test_milder_tilt_arms_differ_from_tilt_arm_only_in_ess_target():
+    """The ESS 0.8 / 0.9 arms change the β solver's target and nothing else."""
+    import dataclasses
+
+    from experiments.paper1.configs import CONFIGS
+
+    base = CONFIGS["g3_corpus_tilt_lora"]
+    for name, frac in (("g3_corpus_tilt_lora_ess08", 0.8), ("g3_corpus_tilt_lora_ess09", 0.9)):
+        arm = CONFIGS[name]
+        assert arm.scheme_cfg.ess_target_frac == frac
+        assert (arm.model_cfg, arm.prior_cfg, arm.training_cfg) == (
+            base.model_cfg, base.prior_cfg, base.training_cfg
+        )
+        assert (arm.prior, arm.reward) == (base.prior, base.reward)
+        diff = {
+            f.name for f in dataclasses.fields(arm.scheme_cfg)
+            if getattr(arm.scheme_cfg, f.name) != getattr(base.scheme_cfg, f.name)
+        }
+        assert diff == {"ess_target_frac"}

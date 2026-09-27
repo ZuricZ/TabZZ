@@ -271,7 +271,14 @@ def _run(
     tc = cfg.training_cfg
     validator = _make_validator(cfg, loss_fn, device=str(prior.device)) if tc.val_every else None
 
+    # Share of steps whose weights the tilt actually moved: batches where the model beats
+    # the reference on every dataset get zero clamped regret and hence uniform weights.
+    tilt_stats = {"steps": 0, "tilted": 0, "ess_sum": 0.0}
+
     def log_metrics(step: int, metrics: dict) -> None:
+        tilt_stats["steps"] += 1
+        tilt_stats["tilted"] += metrics["ess_frac"] < 0.999
+        tilt_stats["ess_sum"] += metrics["ess_frac"]
         if step % tc.eval_every == 0 or step == tc.max_steps:
             extra = "".join(
                 f"  {k}={v:.4f}" for k, v in metrics.items()
@@ -291,6 +298,13 @@ def _run(
         state_path=state_path, ckpt_every=ckpt_every, stop=stop, log_every=tc.log_every,
         on_metrics=log_metrics,
     )
+    if tilt_stats["steps"]:
+        n = tilt_stats["steps"]
+        print(
+            f"tilt summary: {tilt_stats['tilted']}/{n} steps tilted "
+            f"({tilt_stats['tilted'] / n:.1%}), mean ess={tilt_stats['ess_sum'] / n:.3f}",
+            flush=True,
+        )
     return scheme.optimizer, out.last_loss, out.finished
 
 
