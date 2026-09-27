@@ -45,6 +45,7 @@ instead:
     ℓ_orc(D) = mean over test rows i of CRPS(P_i, y_i),
     P_i = law of y_i given causes_i and ψ, estimated by re-drawing all of the generator's
           Gaussian noise M times, with causes, weights, trees and column choice held fixed.
+          The realized dataset is a separate draw 0, so the M oracle draws are independent of y.
 
 This is simulable by a forward pass; the paper's x-conditional oracle needs an inverse
 problem. The two differ because x (noisy intermediate nodes) can carry information about the
@@ -77,7 +78,8 @@ regression. `standardize_like_y` from `decoupled-icl` does exactly this.
   in `third_party/`) fits once on the first call and afterwards only predicts. The
   `GaussianNoise` layer is separate (`nn.Sequential(tree_layer, noise_layer)`), so later calls
   re-draw only the noise. Each draw after the first layer has different inputs, so this costs
-  M predict passes per layer. M_tree is set by the timing probe; the default is 32.
+  one predict per layer over all M·T rows. M is shared by MLP and tree datasets (one tensor
+  per batch); the probe sets it, default 64.
 - **Degenerate draws.** If a non-finite oracle sample appears in any row, the dataset is marked
   invalid for the reward (weight follows the existing `valid` mask). It is not dropped from the
   batch.
@@ -90,7 +92,7 @@ regression. `standardize_like_y` from `decoupled-icl` does exactly this.
 | 2 | Batch field | `src/tabzz/interfaces/dataset.py` | `SyntheticBatch.y_oracle: Tensor \| None = None`, shape (B, T, M), in standardized target space. |
 | 3 | Prior switch | `config/base.py`, `adapters/scm_factory.py`, `adapters/tabicl_prior.py` | `PriorConfig.oracle_samples: int = 0`. When > 0, regression generation goes through unit 1 and fills `y_oracle`. When 0, behaviour is bit-identical to today (test). |
 | 4 | Reference | `src/tabzz/priors/baselines/oracle_mc.py` (new) + factory name `"oracle_mc"` | `OracleMCBaseline(Baseline)`: per-dataset fair ensemble CRPS over test rows → (B,); exposes `last_valid`. The name must not clash with the existing `reward="oracle"`, which means "zero floor" and is used by the uniform arms. |
-| 5 | Matched batches | `training/scheme/unified.py`, `training/runner.py` | Prior sampling uses a **dedicated** data generator, seeded from the run seed. Cross-fitting, SNIS resampling and the adversary use a separate generator. Test: same seed ⇒ identical batch sequence in the uniform and tilt arms. Resume state saves both generators. |
+| 5 | Matched batches (a check, not a fix) | `tests/test_unified_scheme.py` | Regression test: same seed ⇒ identical batch sequence in the uniform and tilt arms. Code reading (2026-09-27) shows neither the reward nor the adversary consumes the shared generator, so the arms already draw identical batches, and the ESS-0.9 divergence is trajectory sensitivity. The test pins that. |
 | 6 | Calibration metrics | `src/tabzz/eval/tabarena/pipeline.py` | Per split, from the predicted quantiles: coverage of the central 50/80/95% intervals and the PIT values (binned counts). Written as extra CSV columns; CRPS is unchanged. |
 | 7 | Diagnostics | `experiments/paper1/run_experiment.py` | Existing: tilted-step share and mean ESS. New: weighted vs unweighted mean of ℓ_orc (the noise level of chosen datasets) and of g, logged at `eval_every`. The tilt should prefer high g, not high ℓ_orc. |
 | 8 | Configs | `experiments/paper1/configs.py` | Arms in §5. The uniform and tilt arms differ only in reward and adversary (test, as for the corpus arms). |
@@ -124,7 +126,7 @@ generator's continuous settings are out of scope for this spec.
 
 - **Oracle sampling:**
   - With the noise std forced to 0, all M samples equal y (both generators).
-  - For MLP, draw 0 equals the upstream forward at the same seed.
+  - Mapping the realized draw to target space reproduces the generator's own y exactly.
   - The tree wrapper fits exactly once.
 - **Fair CRPS:**
   - Matches the closed-form Gaussian CRPS for large M.
@@ -133,8 +135,7 @@ generator's continuous settings are out of scope for this spec.
   g > 0.
 - **Prior switch:** `oracle_samples=0` is bit-identical to the current prior for a fixed seed.
 - **Matched batches:** under a fixed seed, the uniform and tilt schemes see identical first-k
-  batches. This fails on today's code, where the reward consumes the shared generator.
-- **Resume:** interrupting and resuming reproduces the same batch sequence.
+  batches.
 - **Configs:** the two arms differ only in reward and adversary.
 - **Calibration:** coverage is 0.5/0.8/0.95 in expectation for quantiles from the true
   distribution.
@@ -145,12 +146,13 @@ generator's continuous settings are out of scope for this spec.
   tilt mostly shifts the effective prior, and transfer to real data is an empirical bet. The
   uniform arm is the control for "more synthetic training", and the tilt must beat it, not
   the released model.
-- **Cost.** The tree oracle costs M predict passes per layer. If the probe shows it dominates,
-  lower M_tree or generate batches in worker processes. The M_tree value is recorded in the
-  results.
-- **Noisy reward.** With M = 32–64, the Monte Carlo error of ℓ_orc is small next to the
-  model's ℓ_θ spread, but β under the ESS rule can still be large. The logged weighted-vs-
-  unweighted ℓ_orc shows whether the tilt is chasing noise.
+- **Cost.** The tree oracle costs one predict per layer over M·T rows. If the probe shows it
+  dominates, lower M or generate batches in worker processes. M is recorded in the results.
+- **Noisy reward.** The fair estimator is unbiased, but at M = 64 one row's oracle CRPS has
+  an MC spread of ~0.12 (measured on a unit Gaussian). Over the ~250 cross-fitted score rows
+  that is ~0.008 per dataset, the size of the real-data regrets. The probe measures the
+  released model's mean g on synthetic data; if g is not clearly above this noise, raise M or
+  stop. The logged weighted-vs-unweighted ℓ_orc shows whether the tilt is chasing noise.
 - **Power.** 3 seeds detected ~0.0017 on this test set. An effect below ~0.001 will read as a
-  null. Matched batches (unit 5) remove the confound that made the last comparison
-  uninterpretable.
+  null. Trajectory sensitivity (the ESS-0.9 finding) adds seed variance that more seeds, not
+  code, would reduce.

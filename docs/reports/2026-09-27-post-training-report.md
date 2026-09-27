@@ -99,11 +99,13 @@ Tilt − uniform at ESS 0.5 was +0.0012 (tilt worse, p=0.035). At all three stre
 - **The data-hungry regime is the wrong place to reweight.** What helped in finding 4 was *more*
   data, and a tilt effectively trains on fewer datasets per step.
 
-**The comparison has a known confound, and it doesn't rescue the tilt.** Even at ESS 0.9 (nearly
-uniform), the tilt seeds behave unlike the uniform seeds. So the tilt − uniform gap is probably
-seed and data-order noise, not the weighting. Most likely, the regret computation shifts the
-random-number stream, so each seed sees a different sequence of batches in the two arms. That
-would turn "the tilt is worse" into "the tilt has no effect". It would not turn it into a gain.
+**The tilt − uniform gap is probably trajectory noise, not the weighting.** Even at ESS 0.9
+(nearly uniform), the tilt seeds behave unlike the uniform seeds. Code reading shows both arms
+draw identical batches for a given seed (neither the reward nor the adversary consumes the
+shared generator). So the small weight differences alone send the runs down different
+trajectories, and with val differences of ~1e-4, early stopping picks different checkpoints.
+That would turn "the tilt is worse" into "the tilt has no effect". It would not turn it into
+a gain.
 
 ## Conceptual lessons
 
@@ -117,8 +119,7 @@ would turn "the tilt is worse" into "the tilt has no effect". It would not turn 
   against an imperfect reference mixes the two, and a strong tilt amplifies the reference's
   noise.
 - **Evaluation power matters as much as the method.** Val differences are ~1e-4, and 3 seeds
-  cannot tell a 0.001 effect from data-order noise. Any headline claim needs matched batch
-  order across arms and more seeds.
+  cannot tell a 0.001 effect from data-order noise. Any headline claim needs more seeds.
 
 ## Engineering that stays useful
 
@@ -137,8 +138,8 @@ would turn "the tilt is worse" into "the tilt has no effect". It would not turn 
 
 ## Open caveats
 
-- The positive corpus result rests on 3 seeds without matched batch order. It should be
-  re-confirmed with 5 seeds and matched streams before it is claimed.
+- The positive corpus result rests on 3 seeds, and runs are sensitive to small trajectory
+  differences. It should be re-confirmed with 5 seeds before it is claimed.
 - Test covers only small-IID data. Non-IID and large datasets, where trees win more often, are
   not tested.
 - Anti-collapse, a claim in the paper, has been argued but never measured.
@@ -153,4 +154,4 @@ would turn "the tilt is worse" into "the tilt has no effect". It would not turn 
    miscalibration of the predicted quantiles (PIT error), ties in the uncertainty angle.
    - **Known risk:** because the model is near-Bayes on this prior, the tilt mostly shifts
      the effective prior. Whether that transfers to real data is an empirical question.
-2. **Optional:** a matched-stream, 5-seed confirmation of the uniform corpus gain.
+2. **Optional:** a 5-seed confirmation of the uniform corpus gain.
