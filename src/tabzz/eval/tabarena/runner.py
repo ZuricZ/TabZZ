@@ -16,6 +16,7 @@ from dataclasses import asdict, dataclass, field
 
 import torch
 
+from tabzz.eval.calibration import calibration_stats
 from tabzz.eval.metrics import crossing_rate
 from tabzz.eval.tabarena.loader import TabArenaSource, TaskSpec
 from tabzz.eval.tabarena.pipeline import Predictor, batch_from_split, preprocess_split
@@ -40,6 +41,10 @@ class SplitRecord:
     regret: float  # model_score − ref_score, both in `metric`
     crossing_rate: float
     seed: int = 0  # the run's seed, or 0 when there is none (M8)
+    cov50: float = float("nan")  # central-interval coverage (calibration)
+    cov80: float = float("nan")
+    cov95: float = float("nan")
+    pit_hist: str = ""  # PIT histogram, 10 bin fractions joined by ";"
 
 
 @dataclass
@@ -121,6 +126,7 @@ def evaluate_task(
                 regret=model_score - ref_score,
                 crossing_rate=float(crossing_rate(q).item()),
                 seed=seed,
+                **calibration_stats(q, y_test, tau),
             )
         )
     return records
