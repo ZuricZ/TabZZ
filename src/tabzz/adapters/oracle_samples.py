@@ -75,11 +75,14 @@ def wrap_trees_fit_once(scm: nn.Module) -> nn.Module:
     return scm
 
 
+@torch.no_grad()
 def sample_with_oracle(scm: nn.Module, n_oracle: int) -> tuple[Tensor, Tensor, Tensor]:
     """Draw one dataset plus ``n_oracle`` independent re-draws of its target (raw space).
 
     Mirrors ``MLPSCM.forward`` / ``TreeSCM.forward`` (same layer walk and ``handle_outputs``
     column choice, computed once), with the noise layers run on 1 + n_oracle stacked draws.
+    Runs without autograd: oracle draws never need gradients, so the whole function executes
+    under ``torch.no_grad()``.
 
     Args:
         scm: An un-run MLPSCM or TreeSCM with a single output.
