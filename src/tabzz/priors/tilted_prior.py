@@ -27,6 +27,7 @@ class WeightedBatch:
         beta_saturated: True if the ESS target was not reachable within beta_max.
         log_prob: (B,) log p_φ(D) captured right after sampling, or None.
         meta: Extra sampling info, e.g. {"family": name} under a family mixture.
+        ref: (B,) reference score from the reward, or None.
     """
 
     batch: SyntheticBatch
@@ -39,6 +40,7 @@ class WeightedBatch:
     beta_saturated: bool = False
     log_prob: Tensor | None = None
     meta: dict = field(default_factory=dict)
+    ref: Tensor | None = None
 
     def __post_init__(self) -> None:
         if self.loss_batch is None:
@@ -159,4 +161,5 @@ class TiltedPrior(Prior):
             beta_saturated=saturated,
             log_prob=log_prob,
             meta=meta,
+            ref=out.ref,
         )

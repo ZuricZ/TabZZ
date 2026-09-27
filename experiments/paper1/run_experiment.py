@@ -282,7 +282,7 @@ def _run(
         if step % tc.eval_every == 0 or step == tc.max_steps:
             extra = "".join(
                 f"  {k}={v:.4f}" for k, v in metrics.items()
-                if k.startswith(("kl_phi", "pi_", "family_beta"))
+                if k.startswith(("kl_phi", "pi_", "family_beta", "ref_", "g_w"))
             )
             print(
                 f"  step={step:5d}  loss={metrics['loss']:.4f}  excess={metrics['mean_excess']:.4f}"

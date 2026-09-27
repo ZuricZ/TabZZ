@@ -217,3 +217,41 @@ def test_fixed_beta_reported_exactly():
     s = _scheme(beta_mode="fixed", beta=2.5)
     m = s.step(torch.Generator().manual_seed(0))
     assert m["beta"] == 2.5
+
+
+class _SpreadBaseline:
+    """Reference that varies across datasets, so g (and the tilt) is non-uniform."""
+
+    def __call__(self, batch):
+        n = int(batch.train_sizes.min())
+        return -batch.y[:, n:].mean(dim=1)
+
+
+class _RecordingPrior(RegressionMockPrior):
+    def __init__(self, **kw):
+        super().__init__(**kw)
+        self.ys = []
+
+    def sample(self, batch_size, *, generator):
+        b = super().sample(batch_size, generator=generator)
+        self.ys.append(b.y.clone())
+        return b
+
+
+def test_uniform_and_tilt_arms_draw_identical_batches():
+    """Same seed ⇒ same data in both arms; only the weights differ (design 2026-09-27)."""
+    pu, pt = _RecordingPrior(batch_size=4), _RecordingPrior(batch_size=4)
+    su = _scheme(adversary_cls=NoAdversary, prior=pu, reward_refresh_every=2)
+    st = _scheme(prior=pt, baseline=_SpreadBaseline(), reward_refresh_every=2)
+    gu, gt = torch.Generator().manual_seed(7), torch.Generator().manual_seed(7)
+    for _ in range(4):
+        su.step(gu)
+        st.step(gt)
+    assert len(pu.ys) == len(pt.ys) == 4
+    assert all(torch.equal(a, b) for a, b in zip(pu.ys, pt.ys, strict=True))
+
+
+def test_step_reports_weighted_and_unweighted_reference():
+    m = _scheme(baseline=_SpreadBaseline()).step(torch.Generator().manual_seed(0))
+    assert {"ref_mean", "ref_w", "g_w"} <= m.keys()
+    assert m["ref_w"] != pytest.approx(m["ref_mean"])

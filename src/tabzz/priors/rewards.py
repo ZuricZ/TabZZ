@@ -25,10 +25,12 @@ class RewardOut:
     Attributes:
         g: (B,) detached reward; 0 where ``valid`` is False.
         valid: (B,) bool; False marks an unscorable (degenerate) dataset.
+        ref: (B,) reference score ℓ★ (RegretReward only), or None.
     """
 
     g: Tensor
     valid: Tensor
+    ref: Tensor | None = None
 
 
 class Reward(ABC):
@@ -129,7 +131,7 @@ class RegretReward(Reward):
             torch.ones_like(g, dtype=torch.bool) if valid is None else valid.to(g.device).bool()
         )
         g = torch.where(valid, g, torch.zeros_like(g))
-        return RewardOut(g=g.detach(), valid=valid)
+        return RewardOut(g=g.detach(), valid=valid, ref=ref.detach())
 
     def observe(self, mean_loss: float) -> None:
         """Forward the step loss to a progress-style baseline, if any."""

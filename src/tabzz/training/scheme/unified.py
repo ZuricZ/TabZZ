@@ -263,7 +263,7 @@ class TrainingScheme:
         if refresh_anchor:
             self.anchor.refresh(self.model)
 
-        return {
+        metrics = {
             "loss": float(loss.item()),
             "mean_excess": float(wb.excess[wb.valid].mean().item()) if wb.valid.any() else 0.0,
             "beta": wb.beta,
@@ -276,3 +276,11 @@ class TrainingScheme:
             "lr": lr_used,
             **adv_metrics,
         }
+        if wb.ref is not None and wb.valid.any():
+            # Is the tilt choosing high-regret datasets, or merely noisy ones (high ℓ★)?
+            v = wb.valid
+            w = wb.weights[v] / wb.weights[v].sum()
+            metrics["ref_mean"] = float(wb.ref[v].mean().item())
+            metrics["ref_w"] = float((w * wb.ref[v]).sum().item())
+            metrics["g_w"] = float((w * wb.excess[v]).sum().item())
+        return metrics
