@@ -491,14 +491,15 @@ _FULL_SPECS: list[dict] = [
     ],
     # Synthetic post-training (docs/design/2026-09-27-synthetic-oracle-tilt-design.md): the
     # released model on its own synthetic prior, full FT + L2-SP, val on OpenML held-out.
-    # Both arms carry 64 oracle draws per target so their data is identical; only the tilt
-    # arm scores them (regret vs the cause-conditional oracle). lr is set by the probe.
+    # Both arms carry oracle draws so their data is identical; only the tilt arm scores them
+    # (regret vs the cause-conditional oracle). Short budget run (2026-09-28): 16 draws (the
+    # local probe put the regret ~30x above MC noise at M=16), <= 600 steps, patience 3.
     *[
         dict(name=name, prior="tabicl", reward=reward, loss="crps", update="round",
              anchor=0.003, seeds=[0, 1, 2], lora_rank=0, trainable="full", lr=1e-6,
-             adversary=adversary, anchor_kind="l2sp", max_steps=4000,
+             adversary=adversary, anchor_kind="l2sp", max_steps=600,
              lr_schedule="cosine", warmup_steps=100, max_seq_len=512, batch_size=16,
-             val_every=100, val_seq_len=1024, patience=8, fast_draw=True, oracle_samples=64)
+             val_every=100, val_seq_len=1024, patience=3, fast_draw=True, oracle_samples=16)
         for name, reward, adversary in (
             ("s_synth_uniform_full", "oracle", "none"),
             ("s_synth_oracle_tilt_full", "oracle_mc", "reweight"),

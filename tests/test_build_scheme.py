@@ -257,7 +257,7 @@ def test_synthetic_arms_differ_only_in_reward_and_adversary():
     assert (on.reward, on.scheme_cfg.adversary) == ("oracle_mc", "reweight")
     assert (off.reward, off.scheme_cfg.adversary) == ("oracle", "none")
     assert on.prior == off.prior == "tabicl"
-    assert on.prior_cfg == off.prior_cfg and on.prior_cfg.oracle_samples == 64
+    assert on.prior_cfg == off.prior_cfg and on.prior_cfg.oracle_samples == 16
     assert on.model_cfg == off.model_cfg and on.model_cfg.trainable == "full"
     assert on.training_cfg == off.training_cfg
     assert (on.scheme_cfg.anchor, on.scheme_cfg.gamma) == ("l2sp", 0.003)

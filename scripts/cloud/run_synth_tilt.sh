@@ -4,6 +4,8 @@
 #   setsid nohup bash scripts/cloud/run_synth_tilt.sh probe      > /home/synth_probe.log 2>&1 &
 #   setsid nohup bash scripts/cloud/run_synth_tilt.sh lr         > /home/synth_lr.log 2>&1 &
 #   setsid nohup bash scripts/cloud/run_synth_tilt.sh main 1e-6  > /home/synth_main.log 2>&1 &
+# Short budget run (2026-09-28): skip probe and lr, run `main 1e-6` only. Seeds run paired
+# (uniform then tilt per seed), so a stopped run still leaves matched seeds to compare.
 # Every stage is resumable: rerun the same command after a pause.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -18,7 +20,7 @@ case "$stage" in
     # The timing run below and all later stages use max_seq_len=512 from the s_synth_* presets.
     # Choosing 1024 rows from this probe means changing max_seq_len in those presets
     # (experiments/paper1/configs.py) before the lr stage.
-    python -m experiments.paper1.oracle_probe --lens 512,1024 --oracle 64 --batches 4
+    python -m experiments.paper1.oracle_probe --lens 512,1024 --oracle 16 --batches 4
     reuse_g1 runs/synth_timing
     python -m experiments.paper1.g2_sweep --root runs/synth_timing \
       --timing s_synth_uniform_full,s_synth_oracle_tilt_full ;;
@@ -27,8 +29,13 @@ case "$stage" in
     sweep --config s_synth_uniform_full --lrs 1e-6,3e-6 --seeds 0 --root runs/synth_uniform_lr ;;
   main)
     lr="${2:?main needs the lr chosen on val}"
-    for arm in uniform oracle_tilt; do
-      reuse_g1 "runs/synth_$arm"
+    for seed in 0 1 2; do
+      for arm in uniform oracle_tilt; do
+        reuse_g1 "runs/synth_$arm"
+        sweep --config "s_synth_${arm}_full" --lrs "$lr" --seeds "$seed" --root "runs/synth_$arm"
+      done
+    done
+    for arm in uniform oracle_tilt; do  # every cell exists by now: this only prints the 3-seed summary
       sweep --config "s_synth_${arm}_full" --lrs "$lr" --seeds 0,1,2 --root "runs/synth_$arm"
     done ;;
   *) echo "unknown stage $stage" >&2; exit 2 ;;
