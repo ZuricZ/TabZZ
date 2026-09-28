@@ -37,6 +37,7 @@ Status meanings:
 | Doc | Status | Notes |
 |---|---|---|
 | [2026-09-27-synthetic-oracle-tilt-design](design/2026-09-27-synthetic-oracle-tilt-design.md) | **current** (approved 2026-09-27) | Synthetic-only post-training; tilt by regret against the cause-conditional Oracle (MC over generator noise); matched batch streams; calibration metrics |
+| [2026-09-28-tilt-normalizer-decision](design/2026-09-28-tilt-normalizer-decision.md) | **decided** (not implemented) | Replace per-batch SNIS with a running normalizer Ẑ + fixed β + Pareto-k̂; accumulation only for memory at 10k rows |
 | [2026-09-24-d1-audit-and-reset-design](design/2026-09-24-d1-audit-and-reset-design.md) | **current** (approved 2026-09-24) | Audit findings F1–F19, conceptual issues, family-mixture repositioning, eval protocol |
 | [2026-06-04-tabzz-design](design/2026-06-04-tabzz-design.md) | reference | Original D1/D2 architecture and seams. The D1 claims are superseded by the audit |
 | [2026-06-04-learnable-hp-prior-design](design/2026-06-04-learnable-hp-prior-design.md) | historical | φ prior. Has the log_std init bug (audit F5) |
