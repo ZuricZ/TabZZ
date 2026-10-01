@@ -210,6 +210,7 @@ def _units(args) -> tuple[list, object]:
 
     src = BeyondArenaSource(max_instances=args.max_instances, task_types=("random",))
     specs = select_eval_specs(src.list_regression_tasks(), "all", exclude=EVAL_EXCLUDE)
+    specs = [s for s in specs if args.max_features is None or s.n_features <= args.max_features]
     ctxs = [int(c) for c in args.ctx.split(",")]
     units = [(s, n, r) for s in specs for n in ctxs for r in range(args.reps)]
     return units[args.shard :: args.num_shards], src
@@ -322,6 +323,8 @@ def main() -> None:
     p.add_argument("--steps", type=int, default=10)
     p.add_argument("--estimators", type=int, default=8)
     p.add_argument("--max-instances", type=int, default=10000)
+    p.add_argument("--max-features", type=int, default=200,
+                   help="Skip wider tasks (CPU-bound refits; qsar_tid_11 has 1024 features).")
     p.add_argument("--no-null", dest="null", action="store_false")
     p.add_argument("--device", default="cuda")
     p.add_argument("--seed", type=int, default=0)
