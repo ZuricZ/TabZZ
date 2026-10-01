@@ -7,7 +7,8 @@ A coherent (Bayesian) predictive rule F_n(y | x; D_n) satisfies, for a fixed que
 and, iterating, F_n = E[F_{n+j}] for every j (Fong, Holmes & Walker 2023; tested for LLM ICL by
 Falck et al. ICML 2024; assumed by the TabPFN martingale posteriors of Nagler & Rügamer 2025 and
 TabMGP, Ng et al. ICML 2026). This is the row-wise counterpart of the column-wise marginalization
-check of Klötergens et al. (arXiv 2608.06004), whose TV-on-20-equal-mass-bins metric is reported.
+marginalization check of Klötergens et al. (arXiv 2608.06004; not a martingale gap), whose
+TV-on-20-equal-mass-bins metric is borrowed.
 
 For each BeyondArena task, context size n and repeat, M predictive-resampling chains of k steps
 are run: each step draws x' from the original context rows, draws y' from the rule's current
@@ -19,6 +20,16 @@ F̄_j = mean over chains of F_{n+j} is compared with F_n:
 - ``drift``: (mean F̄_j − mean F_n) / sd_n, signed and absolute; ``t``: the same drift over its
   Monte Carlo se across chains (t_{M−1} under the null), ``frac_t``: share of queries |t| > 2.64;
 - ``spread``: log(sd F̄_j / sd_n) (0 under the null); ``epi``: mean chain sd / sd_n (should fall).
+
+Does the gap matter for prediction?
+
+- (a) ``dcrps``: CRPS(F̄_j) − CRPS(F_n) on the true query targets, both on the same grid, relative
+  to CRPS(F_n), with the O(1/M) Monte Carlo inflation removed; ``dcrps_t`` its paired t.
+  < 0 means averaging over the rule's own resampling (a coherentized predictive) is more
+  accurate, i.e. the incoherence costs accuracy.
+- (b) within-unit Spearman over queries of the per-query gap (TV) with the per-query error of F_n:
+  ``rho_crps`` (CRPS / sd_n) and ``rho_pit`` (|PIT − 0.5|). Within a unit, so task difficulty
+  and n cannot drive it.
 
 Null control: the conjugate Bayesian linear model (Normal-Inverse-Gamma) is an exact martingale,
 so running it through the same pipeline gives the statistics' Monte Carlo/discretization floor.
@@ -131,10 +142,14 @@ def run_unit(rule, Xc: np.ndarray, yc: np.ndarray, Xq: np.ndarray, yq: np.ndarra
     w = hi - lo
     grid = np.linspace(lo - 2 * w, hi + 2 * w, _GRID, axis=1)
     F0_grid = _cdf(q0, grid)
-    crps0 = float(crps_scorer(q0, yq, TAU).mean())
+    crps0_q = crps_scorer(q0, yq, TAU)
+    crps0 = float(crps0_q.mean())
+    pit = np.array([np.interp(yq[i], q0[i], TAU, left=0.0, right=1.0) for i in range(Q)])
+    step_ind = (grid >= yq[:, None]).astype(float)
 
     cdf_edges = np.zeros((k, Q, len(_EDGES)))
     cdf_grid = np.zeros((k, Q, _GRID))
+    cdf_grid_sq = np.zeros((k, Q, _GRID))
     means = np.zeros((k, M, Q))
     sds = np.zeros((k, M, Q))
     for m in range(M):
@@ -148,12 +163,17 @@ def run_unit(rule, Xc: np.ndarray, yc: np.ndarray, Xq: np.ndarray, yq: np.ndarra
             qq = q[:Q]
             means[j, m], sds[j, m] = _moments(qq)
             cdf_edges[j] += _cdf(qq, edges)
-            cdf_grid[j] += _cdf(qq, grid)
+            Fg = _cdf(qq, grid)
+            cdf_grid[j] += Fg
+            cdf_grid_sq[j] += Fg**2
             if j < k - 1:
                 y_new = _sample(q[Q], rng)
 
+    from scipy.stats import spearmanr
+
     out = []
     dy = (grid[:, 1] - grid[:, 0])
+    crps0_grid = ((F0_grid - step_ind) ** 2).sum(1) * dy
     for j in range(k):
         Fe = cdf_edges[j] / M
         mass = np.diff(np.concatenate([np.zeros((Q, 1)), Fe, np.ones((Q, 1))], axis=1), axis=1)
@@ -164,12 +184,21 @@ def run_unit(rule, Xc: np.ndarray, yc: np.ndarray, Xq: np.ndarray, yq: np.ndarra
         se = np.maximum(means[j].std(0, ddof=1) / np.sqrt(M), 1e-12)
         t = (cm - mu0) / se
         mix_sd = np.sqrt((sds[j] ** 2).mean(0) + means[j].var(0))
+        # CRPS is convex in F, so a mixture of M draws is inflated by Var/M; remove it unbiasedly.
+        Fbar = cdf_grid[j] / M
+        s2 = np.maximum(cdf_grid_sq[j] - M * Fbar**2, 0.0) / (M - 1)
+        d = (((Fbar - step_ind) ** 2 - s2 / M).sum(1)) * dy - crps0_grid
+        d_se = max(d.std(ddof=1) / np.sqrt(Q), 1e-12)
         out.append({
             "step": j + 1, "tv": float(tv.mean()), "cramer": float(cram.mean()),
             "drift": float(drift.mean()), "abs_drift": float(np.abs(drift).mean()),
             "abs_t": float(np.abs(t).mean()), "frac_t": float((np.abs(t) > 2.64).mean()),
             "spread": float(np.log(mix_sd / sd0).mean()),
             "epi": float((sds[j].mean(0) / sd0).mean()), "crps0": crps0,
+            "dcrps": float(d.mean() / max(crps0_grid.mean(), 1e-12)),
+            "dcrps_t": float(d.mean() / d_se),
+            "rho_crps": float(spearmanr(tv, crps0_q / sd0)[0]),
+            "rho_pit": float(spearmanr(tv, np.abs(pit - 0.5))[0]),
         })
     return out
 
@@ -245,6 +274,7 @@ def report(args) -> None:
     df = pd.DataFrame(rows)
     steps = sorted({1, 2, 5, df["step"].max()} & set(df["step"]))
     cols = ["tv", "cramer", "drift", "abs_drift", "abs_t", "frac_t", "spread", "epi"]
+    cols += [c for c in ("dcrps", "dcrps_t", "rho_crps", "rho_pit") if c in df]
     per_task = df.groupby(["rule", "n", "step", "task"])[cols].mean().reset_index()
     pd.set_option("display.width", 200)
     print(f"{per_task['task'].nunique()} tasks; medians over tasks (rep-averaged)\n")
@@ -255,6 +285,13 @@ def report(args) -> None:
         sub = per_task[(per_task["n"] == n) & (per_task["step"].isin([1, k]))]
         wide = sub.pivot_table(index="task", columns=["rule", "step"], values="tv")
         print(f"\nTV per task, n={n} (columns rule/step)\n{wide.round(4).to_string()}")
+    if "dcrps" in df:
+        print("\n(a) mixture vs F_n CRPS, (b) per-query gap~error; share of units, by rule/n/step:")
+        for (rule, n, st), g in df[df.step.isin(steps)].groupby(["rule", "n", "step"]):
+            print(f"  {rule:<6} n={n:<5} step={st:<3} dcrps<0 {(g.dcrps < 0).mean():>4.0%} "
+                  f"(t<-2 {(g.dcrps_t < -2).mean():>4.0%}, "
+                  f"t>2 {(g.dcrps_t > 2).mean():>4.0%})  "
+                  f"rho_crps>0 {(g.rho_crps > 0).mean():>4.0%}  rho_pit>0 {(g.rho_pit > 0).mean():>4.0%}")
     if {"tabicl", "blr"} <= set(df["rule"]):
         from scipy.stats import wilcoxon
 
