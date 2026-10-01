@@ -225,8 +225,8 @@ def run(args) -> None:
     out.mkdir(parents=True, exist_ok=True)
     path = out / f"shard{args.shard}.jsonl"
     done = set()
-    if path.exists():
-        for line in path.read_text().splitlines():
+    for f in out.glob("shard*.jsonl"):
+        for line in f.read_text().splitlines():
             r = json.loads(line)
             done.add((r["task"], r["n"], r["rep"], r["rule"]))
     rules = [TabICLRule(args.device, args.estimators)] + ([BLRRule()] if args.null else [])
