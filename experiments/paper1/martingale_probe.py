@@ -291,7 +291,8 @@ def report(args) -> None:
             print(f"  {rule:<6} n={n:<5} step={st:<3} dcrps<0 {(g.dcrps < 0).mean():>4.0%} "
                   f"(t<-2 {(g.dcrps_t < -2).mean():>4.0%}, "
                   f"t>2 {(g.dcrps_t > 2).mean():>4.0%})  "
-                  f"rho_crps>0 {(g.rho_crps > 0).mean():>4.0%}  rho_pit>0 {(g.rho_pit > 0).mean():>4.0%}")
+                  f"rho_crps>0 {(g.rho_crps > 0).mean():>4.0%}  "
+                  f"rho_pit>0 {(g.rho_pit > 0).mean():>4.0%}")
     if {"tabicl", "blr"} <= set(df["rule"]):
         from scipy.stats import wilcoxon
 
