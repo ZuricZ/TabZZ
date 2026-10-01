@@ -1,4 +1,4 @@
-"""Probe: is TabICL-v2's regression predictive a martingale under predictive resampling? (not a test)
+"""Probe: is TabICL-v2's regression predictive a martingale under resampling? (not a test)
 
 A coherent (Bayesian) predictive rule F_n(y | x; D_n) satisfies, for a fixed query x*,
 
@@ -260,13 +260,14 @@ def report(args) -> None:
 
         for n in sorted(df["n"].unique()):
             for st in (1, k):
-                a = per_task[(per_task.rule == "tabicl") & (per_task.n == n) & (per_task.step == st)]
-                b = per_task[(per_task.rule == "blr") & (per_task.n == n) & (per_task.step == st)]
+                at = per_task[(per_task.n == n) & (per_task.step == st)]
+                a, b = at[at.rule == "tabicl"], at[at.rule == "blr"]
                 m = a.merge(b, on="task", suffixes=("_t", "_b"))
                 if len(m) >= 5:
                     p = wilcoxon(m["tv_t"], m["tv_b"]).pvalue
                     print(f"n={n} step={st}: TabICL TV > null on "
-                          f"{(m['tv_t'] > m['tv_b']).mean():.0%} of {len(m)} tasks (Wilcoxon p={p:.2g})")
+                          f"{(m['tv_t'] > m['tv_b']).mean():.0%} of {len(m)} tasks "
+                          f"(Wilcoxon p={p:.2g})")
 
 
 def main() -> None:
