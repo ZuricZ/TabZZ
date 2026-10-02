@@ -230,7 +230,8 @@ def run(args) -> None:
         for line in f.read_text().splitlines():
             r = json.loads(line)
             done.add((r["task"], r["n"], r["rep"], r["rule"]))
-    rules = [TabICLRule(args.device, args.estimators, args.amp)] + ([BLRRule()] if args.null else [])
+    rules = [TabICLRule(args.device, args.estimators, args.amp)]
+    rules += [BLRRule()] if args.null else []
 
     cache: dict[int, object] = {}
     t0 = time.perf_counter()
