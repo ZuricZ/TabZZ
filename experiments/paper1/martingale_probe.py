@@ -59,12 +59,13 @@ class TabICLRule:
 
     name = "tabicl"
 
-    def __init__(self, device: str, n_estimators: int) -> None:
+    def __init__(self, device: str, n_estimators: int, amp: str = "auto") -> None:
         from tabzz.adapters.tabicl_regressor import RealTabICLRegressor
 
         self._reg = RealTabICLRegressor(device=device, n_estimators=n_estimators,
                                         num_quantiles=len(TAU), num_ref_quantiles=len(TAU),
-                                        reuse_model=True)
+                                        reuse_model=True,
+                                        use_amp={"auto": "auto", "on": True, "off": False}[amp])
 
     def __call__(self, Xc: np.ndarray, yc: np.ndarray, Xq: np.ndarray) -> np.ndarray:
         X = np.vstack([Xc, Xq])
@@ -229,7 +230,7 @@ def run(args) -> None:
         for line in f.read_text().splitlines():
             r = json.loads(line)
             done.add((r["task"], r["n"], r["rep"], r["rule"]))
-    rules = [TabICLRule(args.device, args.estimators)] + ([BLRRule()] if args.null else [])
+    rules = [TabICLRule(args.device, args.estimators, args.amp)] + ([BLRRule()] if args.null else [])
 
     cache: dict[int, object] = {}
     t0 = time.perf_counter()
@@ -327,6 +328,8 @@ def main() -> None:
                    help="Skip wider tasks (CPU-bound refits; qsar_tid_11 has 1024 features).")
     p.add_argument("--no-null", dest="null", action="store_false")
     p.add_argument("--device", default="cuda")
+    p.add_argument("--amp", choices=["auto", "on", "off"], default="auto",
+                   help="TabICL mixed precision; 'auto' turns it on at n >= 1024 rows.")
     p.add_argument("--seed", type=int, default=0)
     args = p.parse_args()
     report(args) if args.report else run(args)
