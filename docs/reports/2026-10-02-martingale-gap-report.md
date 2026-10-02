@@ -9,8 +9,9 @@ TabICL-v2's regression predictive is not a martingale: if you feed it its own pr
 rows, its forecasts drift. The drift exceeds the exactly-coherent null on every task. It costs
 little for prediction: about 1% CRPS at n = 64, nothing from n = 256 up. The drift does not flag
 badly predicted queries. Its risk lies in methods that chain the model's predictions over many steps,
-such as martingale posteriors and autoregressive row generation. Part of the gap at n ≥ 1024 is
-mixed-precision (AMP) rounding noise, not a modelling property.
+such as martingale posteriors and autoregressive row generation. With TabICL's default settings,
+most of the gap at n ≥ 1024 is mixed-precision (AMP) rounding noise. With AMP off, the true gap
+shrinks steadily with n but stays 10–25× above the null.
 
 ## Context
 
@@ -55,6 +56,10 @@ Median TV(F_n, F̄_j) over tasks, on F_n's 20 equal-mass bins:
 | 64 | 0.017 | 0.064 | 0.002 | 0.006 |
 | 256 | 0.006 | 0.028 | 0.0006 | 0.0015 |
 | 1024 | 0.018 | 0.023 | 0.0001 | 0.0003 |
+| 1024, AMP off | 0.0025 | 0.0135 | 0.0001 | 0.0003 |
+
+The default n = 1024 row is dominated by mixed-precision noise (see check 4). The "AMP off" row is
+the clean measurement, from `runs/martingale_ampoff/`.
 
 - TabICL's TV exceeds the null on every task at every n. Wilcoxon p = 1e-4 at n = 64 (14 tasks)
   and 5e-4 at n = 256 (12 tasks); at n = 1024, 5 of 5 tasks.
@@ -101,7 +106,19 @@ One-step TV on airfoil_self_noise, 2 contexts, 16 chains:
 | 256 | 0.004 (the default) | 0.007 |
 
 Turning AMP off at n = 1024 removes about 80% of the gap, and forcing it on at n = 256 roughly
-doubles it. The n = 1024 numbers in runs 1 and 2 are therefore mostly a precision artifact. The
+doubles it. The n = 1024 numbers in runs 1 and 2 are therefore mostly a precision artifact.
+
+**Full rerun with AMP off at n = 1024** (5 tasks, 3 contexts each, 64 chains, `runs/martingale_ampoff/`):
+
+- Median one-step TV is 0.0025, against 0.018 with AMP. Without the noise it grows about 5× over
+  10 steps, to 0.0135, the same pattern as at n = 64 and 256.
+- It still exceeds the null (0.0001–0.0003) on 5 of 5 tasks.
+- The clean one-step gap shrinks steadily with context size: 0.017 at n = 64, 0.006 at n = 256,
+  0.0025 at n = 1024.
+- The worst tasks are again healthcare_insurance_expenses and wine_quality, with step-10 TV of 0.07
+  and 0.06.
+- The mixture's CRPS is unchanged (median change about 0), and the per-query gap still does not
+  flag badly predicted queries. The
 n = 64 and 256 results are unaffected: those contexts ran without AMP, since all included tasks
 have fewer than 60 features. Any martingale-posterior use of TabICL at n ≥ 1024 should set
 `use_amp=False`.
@@ -123,4 +140,3 @@ have fewer than 60 features. Any martingale-posterior use of TabICL at n ≥ 102
 ## Open
 
 - Long-chain coverage test (consequence 2).
-- Rerun n = 1024 with `--amp off` to measure the pure modelling gap at large n.
