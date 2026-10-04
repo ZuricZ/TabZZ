@@ -50,16 +50,16 @@ with a GBDT-reward arm and an oracle-reward arm), then rewrite the paper as an a
 
 1. **Calibration must not consume the training generator.** Otherwise the tilt arm's batch stream
    diverges from the uniform arm's. Pinned by `test_running_mode_keeps_batch_stream_identical`
-   (Task 2).
+   (Task 3).
 2. **Large β·g must not overflow** (float32 `exp` overflows above 88). The normalizer works in log
-   space. Pinned by `test_normalizer_no_overflow_large_beta_g` (Task 1).
+   space. Pinned by `test_normalizer_no_overflow_large_beta_g` (Task 2).
 3. **Resuming a running-mode run must restore β and Ẑ,** not recalibrate. Pinned by
-   `test_running_state_roundtrip` (Task 2).
+   `test_running_state_roundtrip` (Task 3).
 4. **A cell whose HP filter rejects everything must fail loudly,** not loop forever. Pinned by
-   `test_cell_prior_impossible_filter_raises` (Task 4).
+   `test_cell_prior_impossible_filter_raises` (Task 5).
 5. **Best-of-baselines with an invalid component:** the minimum is taken over valid references only,
    and a dataset is valid if any reference is valid. Pinned by
-   `test_best_of_ignores_invalid_component` (Task 3).
+   `test_best_of_ignores_invalid_component` (Task 4).
 
 ---
 
@@ -839,11 +839,13 @@ def test_eighteen_cells():
 
 
 def test_cell_filter_restricts_hps():
-    cells = make_cell_priors(_cfg(), "cpu", edges={"noise_std": (0.01, 0.1), "init_std": (0.5, 1.5)})
+    edges = hp_bin_edges(n_draws=300, seed=0)
+    cells = make_cell_priors(_cfg(), "cpu", edges=edges)
     p = cells["mlp_n2_i0"]
     p.sample(2, generator=torch.Generator().manual_seed(0))
     for hp in p.last_hps:
-        assert hp["noise_std"] > 0.1 and hp["init_std"] <= 0.5
+        assert hp["noise_std"] > edges["noise_std"][1]
+        assert hp["init_std"] <= edges["init_std"][0]
 
 
 def test_cell_prior_impossible_filter_raises():
@@ -956,8 +958,9 @@ def make_cell_priors(
     return cells
 ```
 
-`test_cell_filter_restricts_hps` uses `mlp_n2_i0`, so bin 2 for noise means `> 0.1` and bin 0 for
-init means `<= 0.5`, matching `_bin`.
+`test_cell_filter_restricts_hps` uses `mlp_n2_i0` with edges estimated from the upstream prior, so
+the cell is reachable. Bin 2 means above the upper edge and bin 0 means at or below the lower
+edge, matching `_bin`.
 
 `run_experiment.py`, `_make_prior`: before the final `return TabICLPrior(prior_cfg, device=device)`,
 add:
