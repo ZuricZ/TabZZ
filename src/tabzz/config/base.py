@@ -152,6 +152,11 @@ class SchemeConfig:
         anchor_refresh_every: Re-snapshot θ₀ every N steps (0 = never).
         adversary_reset_every: Adversary.reset() every N steps (0 = never; APT-style).
         family_ema: EMA weight for FamilyMixtureAdversary.
+        running_window: beta_mode="running" — EMA horizon (batches) of the normalizer Ẑ.
+        weight_cap: beta_mode="running" — cap weights at this multiple of uniform (0 = off).
+        calib_batches: beta_mode="running" — batches scored once to fix β (ESS target on the pool).
+        calib_seed: beta_mode="running" — seed of the calibration draws (independent of the
+            training stream).
     """
 
     init: str = "released"
@@ -162,6 +167,10 @@ class SchemeConfig:
     beta: float = 1.0
     ess_target_frac: float = 0.5
     beta_max: float = 1e4
+    running_window: int = 64
+    weight_cap: float = 0.0
+    calib_batches: int = 64
+    calib_seed: int = 9_999
     weighting: str = "loss"
     cross_fit: bool = True
     anchor: str = "none"
@@ -175,7 +184,7 @@ class SchemeConfig:
             "init": ("scratch", "released"),
             "data": ("synthetic", "real"),
             "adversary": _ADVERSARIES,
-            "beta_mode": ("ess", "fixed"),
+            "beta_mode": ("ess", "fixed", "running"),
             "weighting": ("loss", "resample"),
             "anchor": ("none", "l2sp", "distill"),
         }
@@ -184,6 +193,10 @@ class SchemeConfig:
                 raise ValueError(f"SchemeConfig.{name}={getattr(self, name)!r}; allowed: {allowed}")
         if self.reward_refresh_every < 1:
             raise ValueError("reward_refresh_every must be >= 1")
+        if self.running_window < 1:
+            raise ValueError("running_window must be >= 1")
+        if self.calib_batches < 1:
+            raise ValueError("calib_batches must be >= 1")
 
 
 @dataclass

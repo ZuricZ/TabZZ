@@ -255,3 +255,34 @@ def test_step_reports_weighted_and_unweighted_reference():
     m = _scheme(baseline=_SpreadBaseline()).step(torch.Generator().manual_seed(0))
     assert {"ref_mean", "ref_w", "g_w"} <= m.keys()
     assert m["ref_w"] != pytest.approx(m["ref_mean"])
+
+
+def test_running_mode_weights_not_batch_normalized():
+    s = _scheme(beta_mode="running", calib_batches=4, running_window=8)
+    m = s.step(torch.Generator().manual_seed(0))
+    for k in ("log_z", "cap_frac", "khat"):
+        assert k in m
+    assert m["beta"] > 0
+    assert float(s._last.weights.sum()) != pytest.approx(1.0, abs=1e-9)
+
+
+def test_running_mode_keeps_batch_stream_identical():
+    """Calibration draws from its own generator: tilt and uniform arms see the same batches."""
+    p_tilt, p_uni = RegressionMockPrior(batch_size=4), RegressionMockPrior(batch_size=4)
+    s_tilt = _scheme(prior=p_tilt, beta_mode="running", calib_batches=3)
+    s_uni = _scheme(adversary_cls=NoAdversary, prior=p_uni)
+    g1, g2 = torch.Generator().manual_seed(5), torch.Generator().manual_seed(5)
+    for _ in range(3):
+        s_tilt.step(g1)
+        s_uni.step(g2)
+    assert torch.equal(s_tilt._last.batch.y, s_uni._last.batch.y)
+
+
+def test_running_state_roundtrip():
+    s = _scheme(beta_mode="running", calib_batches=2, reward_refresh_every=1)
+    s.step(torch.Generator().manual_seed(0))
+    state = s.state_dict()
+    t = _scheme(beta_mode="running", calib_batches=2, reward_refresh_every=1)
+    t.load_state_dict(state)
+    n_s, n_t = s.tilted._normalizer, t.tilted._normalizer
+    assert n_t is not None and n_t.beta == n_s.beta and n_t.log_z == n_s.log_z

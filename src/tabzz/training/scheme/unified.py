@@ -135,6 +135,10 @@ class TrainingScheme:
             ess_target_frac=cfg.ess_target_frac,
             beta_max=cfg.beta_max,
             cross_fit=cfg.cross_fit,
+            running_window=cfg.running_window,
+            weight_cap=cfg.weight_cap,
+            calib_batches=cfg.calib_batches,
+            calib_seed=cfg.calib_seed,
         )
         self._theta_params = list(model.trainable_parameters())
         self._queue: list[WeightedBatch] = []
@@ -155,7 +159,7 @@ class TrainingScheme:
 
         Returns:
             Dict of the step counter and the model, optimizer, scheduler,
-            adversary, reward and anchor states.
+            adversary, reward, anchor and tilt (β / running normalizer) states.
 
         Raises:
             RuntimeError: If called mid refresh window (see :attr:`at_refresh_boundary`).
@@ -173,13 +177,16 @@ class TrainingScheme:
             "adversary": self.adversary.state_dict(),
             "reward": self.reward.state_dict(),
             "anchor": None if self.anchor is None else self.anchor.state_dict(),
+            "tilt": self.tilted.state_dict(),
         }
 
     def load_state_dict(self, state: dict) -> None:
         """Restore :meth:`state_dict` output into a freshly built scheme.
 
         Args:
-            state: Output of :meth:`state_dict`.
+            state: Output of :meth:`state_dict`. A missing ``"tilt"`` key (old
+                checkpoints) leaves the scheme's tilt state at its freshly built
+                default, so old checkpoints keep loading.
         """
         self.model.module.load_state_dict(state["model"])
         self.optimizer.load_state_dict(state["optimizer"])
@@ -189,6 +196,8 @@ class TrainingScheme:
         self.reward.load_state_dict(state["reward"])
         if self.anchor is not None and state["anchor"] is not None:
             self.anchor.load_state_dict(state["anchor"])
+        if state.get("tilt") is not None:
+            self.tilted.load_state_dict(state["tilt"])
         self._step = int(state["step"])
         self._queue = []
         self._last = None
@@ -275,6 +284,7 @@ class TrainingScheme:
             "refreshed": refreshed,
             "lr": lr_used,
             **adv_metrics,
+            **wb.diag,
         }
         if wb.ref is not None and wb.valid.any():
             # Is the tilt choosing high-regret datasets, or merely noisy ones (high ℓ★)?
