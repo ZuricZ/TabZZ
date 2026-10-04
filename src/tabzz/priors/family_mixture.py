@@ -32,6 +32,11 @@ class FamilyMixturePrior(Prior):
         first = families[self.names[0]]
         self.batch_size = getattr(first, "batch_size", 16)
 
+    @property
+    def device(self):
+        """Device of the first family's batches (mirrors ``ReplayPrior.device``)."""
+        return self.families[self.names[0]].device
+
     def probs(self) -> Tensor:
         """Current family probabilities, shape (K,)."""
         return torch.softmax(self.logits.detach().float(), dim=0)

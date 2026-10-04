@@ -102,6 +102,22 @@ def test_family_adversary_unseen_family_finite():
     assert torch.allclose(prior.probs(), torch.full((3,), 1 / 3))
 
 
+def test_family_mixture_prior_device_matches_first_family():
+    """FamilyMixturePrior.device mirrors ReplayPrior.device: validator wiring
+    in run_experiment.py reads it to pick the device for validation batches.
+    """
+    from tabzz.adapters.tabicl_prior import TabICLPrior
+    from tabzz.config.base import PriorConfig
+
+    cfg = PriorConfig(task="regression", batch_size=2, max_seq_len=32)
+    fams = {
+        "mlp": TabICLPrior(cfg, device="cpu"),
+        "tree": TabICLPrior(cfg, device="cpu"),
+    }
+    prior = FamilyMixturePrior(fams)
+    assert prior.device == "cpu"
+
+
 def test_family_prior_samples_one_family_per_batch():
     fams = {"a": RegressionMockPrior(batch_size=2), "b": RegressionMockPrior(batch_size=2)}
     prior = FamilyMixturePrior(fams)
