@@ -57,7 +57,8 @@ class RunningNormalizer:
             g: (B,) rewards (0 for invalid datasets), no gradient needed.
 
         Returns:
-            (B,) float32 weights, no gradient, averaging about 1/B over batches.
+            (B,) float32 weights on ``g``'s device, no gradient, averaging about
+            1/B over batches.
 
         Raises:
             ValueError: If any value of ``beta * g`` is not finite — a bad reward must
@@ -81,7 +82,7 @@ class RunningNormalizer:
             self.last_cap_frac = float(capped.double().mean())
             w = torch.where(capped, torch.full_like(w, self.cap / b), w)
         self.recent.extend(lu.tolist())
-        return w.float()
+        return w.float().to(g.device)
 
     def khat(self) -> float:
         """Pareto-k̂ of the recent log-weights (see :func:`pareto_khat`)."""

@@ -48,6 +48,39 @@ def test_cap_limits_weight_and_reports_rate():
     assert n.last_cap_frac == pytest.approx(0.25)
 
 
+def test_weights_device_matches_cpu_input():
+    g = torch.tensor([0.0, 0.1, 0.2])
+    n = RunningNormalizer(beta=1.0, log_z=0.0, window=4)
+    w = n.weights(g)
+    assert w.device == g.device
+    assert w.dtype == torch.float32
+
+
+class _FakeDeviceTensor:
+    """Wraps a real CPU tensor but reports an arbitrary ``device``.
+
+    Lets a test exercise the ``weights() -> .to(g.device)`` path (the bug: the
+    old implementation hardcoded ``.cpu()`` on the return value and silently
+    dropped the caller's device) without requiring a second physical device —
+    "meta" stands in for e.g. "cuda:0".
+    """
+
+    def __init__(self, tensor: torch.Tensor, device: torch.device) -> None:
+        self._t = tensor
+        self.device = device
+
+    def __getattr__(self, name):
+        return getattr(self._t, name)
+
+
+def test_weights_moved_to_gs_device_not_hardcoded_cpu():
+    g = _FakeDeviceTensor(torch.tensor([0.0, 0.1, 0.2, 0.3]), torch.device("meta"))
+    n = RunningNormalizer(beta=1.0, log_z=0.0, window=8)
+    w = n.weights(g)
+    assert w.device == torch.device("meta")
+    assert w.dtype == torch.float32
+
+
 def test_weights_raises_on_non_finite_reward():
     n = RunningNormalizer(beta=1.0, log_z=0.0, window=8)
     with pytest.raises(ValueError, match="non-finite"):
