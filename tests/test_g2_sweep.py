@@ -95,6 +95,45 @@ def test_summary_without_validation_selects_nothing(tmp_path: Path):
     assert out["val_loss"].isna().all() and not out["selected"].any()
 
 
+def test_prune_ckpt_deletes_pt_and_state_after_eval(tmp_path: Path):
+    calls: list = []
+    sweep = Sweep(tmp_path, device="cpu", runner=_fake_runner(calls), prune_ckpt=True)
+    s = Setting(1e-6, 0.003, 0)
+    # A stray mid-run checkpoint-state file, as training leaves behind.
+    (tmp_path / f"{s.tag}.pt.state").write_text("x")
+
+    csv = sweep.setting("g2_uniform_full", s)
+
+    assert csv == tmp_path / f"{s.tag}.csv"
+    assert csv.exists()
+    assert not (tmp_path / f"{s.tag}.pt").exists()
+    assert not (tmp_path / f"{s.tag}.pt.state").exists()
+    assert len(calls) == 2
+
+
+def test_prune_ckpt_skips_training_when_csv_present_but_pt_missing(tmp_path: Path):
+    calls: list = []
+    sweep = Sweep(tmp_path, device="cpu", runner=_fake_runner(calls), prune_ckpt=True)
+    s = Setting(1e-6, 0.003, 0)
+    (tmp_path / f"{s.tag}.csv").write_text("x")
+
+    csv = sweep.setting("g2_uniform_full", s)
+
+    assert csv == tmp_path / f"{s.tag}.csv"
+    assert calls == []
+
+
+def test_prune_ckpt_off_keeps_checkpoint(tmp_path: Path):
+    calls: list = []
+    sweep = Sweep(tmp_path, device="cpu", runner=_fake_runner(calls))
+    s = Setting(1e-6, 0.003, 0)
+
+    sweep.setting("g2_uniform_full", s)
+
+    assert (tmp_path / f"{s.tag}.pt").exists()
+    assert len(calls) == 2
+
+
 def test_eval_uses_all_pool_and_passes_train_corpus(tmp_path: Path):
     calls: list = []
     sweep = Sweep(tmp_path, device="cpu", runner=_fake_runner(calls), train_corpus="c.csv")

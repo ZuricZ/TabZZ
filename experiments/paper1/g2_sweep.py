@@ -135,6 +135,10 @@ class Sweep:
         ckpt_every: Mid-run checkpoint cadence passed to training.
         sync: Shell command run after each finished artifact (None = no sync).
         runner: ``(cmd, log_path) -> returncode``; injectable for tests.
+        prune_ckpt: Delete a setting's ``<tag>.pt`` (and any ``<tag>.pt.state``)
+            once its eval CSV exists, and key the training skip off the CSV
+            rather than the checkpoint so a pruned checkpoint is never
+            retrained. The G1 reference checkpoint is never pruned.
     """
 
     def __init__(
@@ -146,6 +150,7 @@ class Sweep:
         runner: Callable[[list[str], Path], int] = _default_runner,
         test_pool: str = "all",
         train_corpus: str | None = None,
+        prune_ckpt: bool = False,
     ) -> None:
         self.root = root
         self.device = device
@@ -154,6 +159,7 @@ class Sweep:
         self.runner = runner
         self.test_pool = test_pool
         self.train_corpus = train_corpus
+        self.prune_ckpt = prune_ckpt
 
     def _step(self, out: Path, cmd: list[str], log: Path) -> None:
         if out.exists():
@@ -182,8 +188,16 @@ class Sweep:
         return csv
 
     def setting(self, config: str, s: Setting, skip_overlap: bool = True) -> Path:
-        """Train and score one sweep cell; returns its CSV."""
+        """Train and score one sweep cell; returns its CSV.
+
+        With ``prune_ckpt`` set, the training step is skipped whenever the CSV
+        already exists — the checkpoint may have been pruned by an earlier
+        run — and the checkpoint is deleted once the CSV is written.
+        """
         ckpt, csv = self.root / f"{s.tag}.pt", self.root / f"{s.tag}.csv"
+        if self.prune_ckpt and csv.exists():
+            print(f"skip (exists): {csv}")
+            return csv
         extra = ["--lr", f"{s.lr:g}", "--gamma", f"{s.gamma:g}", "--seed", str(s.seed)]
         self._step(
             ckpt,
@@ -196,6 +210,9 @@ class Sweep:
                      self.train_corpus),
             self.root / f"logs/{s.tag}_eval.log",
         )
+        if self.prune_ckpt:
+            ckpt.unlink(missing_ok=True)
+            Path(f"{ckpt}.state").unlink(missing_ok=True)
         return csv
 
 
@@ -296,6 +313,11 @@ def main() -> None:
     p.add_argument("--device", default="cuda")
     p.add_argument("--ckpt-every", type=int, default=200)
     p.add_argument("--sync", default=None, help="Shell command run after each artifact.")
+    p.add_argument(
+        "--prune-ckpt",
+        action="store_true",
+        help="Delete each setting's checkpoint once its eval CSV exists (disk is limited).",
+    )
     p.add_argument("--test-pool", default="all", choices=["all", "held_out"])
     p.add_argument("--train-corpus", default=None, help="train_corpus.csv for the guard.")
     p.add_argument(
@@ -322,6 +344,7 @@ def main() -> None:
     sweep = Sweep(
         root, args.device, args.ckpt_every, args.sync,
         test_pool=args.test_pool, train_corpus=args.train_corpus,
+        prune_ckpt=args.prune_ckpt,
     )
     ref = sweep.reference(skip_overlap=args.skip_overlap_check)
     for s in settings:
