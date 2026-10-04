@@ -16,22 +16,23 @@ def make_baseline(name: str, loss_fn=None) -> Baseline:
     scored on the same scale.
 
     Args:
-        name: One of "progress", "surrogate", "regret", "oracle", "oracle_mc".
-        loss_fn: The training loss (required for "regret", "oracle", and
-            "oracle_mc"). Must be a ScoringRule with is_strictly_proper=True.
+        name: One of "progress", "surrogate", "regret", "oracle", "oracle_mc",
+            "regret_best".
+        loss_fn: The training loss (required for "regret", "oracle", "oracle_mc",
+            and "regret_best"). Must be a ScoringRule with is_strictly_proper=True.
 
     Returns:
         The constructed Baseline.
 
     Raises:
         ValueError: If name is unknown or loss_fn is missing/improper for
-            regret/oracle/oracle_mc baselines.
+            regret/oracle/oracle_mc/regret_best baselines.
     """
     if name == "progress":
         return ProgressBaseline()
     if name == "surrogate":
         return SurrogateBaseline()
-    if name in ("regret", "oracle", "regret_rmse", "regret_tabpfn", "oracle_mc"):
+    if name in ("regret", "oracle", "regret_rmse", "regret_tabpfn", "oracle_mc", "regret_best"):
         if loss_fn is None:
             raise ValueError(
                 f"Baseline '{name}' requires loss_fn (a ScoringRule). "
@@ -55,10 +56,17 @@ def make_baseline(name: str, loss_fn=None) -> Baseline:
             from .tabpfn import TabPFNRegretBaseline
 
             return TabPFNRegretBaseline(loss_fn, n_estimators=1)
+        if name == "regret_best":
+            from .best_of import BestOfBaseline
+
+            return BestOfBaseline([
+                RegretBaseline(loss_fn, backend="catboost"),
+                RegretBaseline(loss_fn, backend="histgbr"),
+            ])
         # regret_rmse: heuristic RMSE reference (cheap MSE GBDT); the training
         # loss stays proper (CRPS), only the reward metric collapses to RMSE.
         return RegretBaseline(loss_fn, metric="rmse" if name == "regret_rmse" else "crps")
     raise ValueError(
         f"Unknown baseline '{name}'. Choose from: 'progress', 'surrogate', "
-        "'regret', 'regret_rmse', 'regret_tabpfn', 'oracle', 'oracle_mc'."
+        "'regret', 'regret_rmse', 'regret_tabpfn', 'regret_best', 'oracle', 'oracle_mc'."
     )

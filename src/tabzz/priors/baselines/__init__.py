@@ -12,6 +12,7 @@ Public API is re-exported here so callers keep importing
 """
 
 from .base import Baseline, OracleBaseline, ProgressBaseline
+from .best_of import BestOfBaseline
 from .factory import make_baseline
 from .oracle_mc import OracleMCBaseline
 from .regret import RegretBaseline
@@ -25,6 +26,7 @@ from .tabpfn import TabPFNRegretBaseline
 
 __all__ = [
     "Baseline",
+    "BestOfBaseline",
     "OracleBaseline",
     "OracleMCBaseline",
     "ProgressBaseline",
