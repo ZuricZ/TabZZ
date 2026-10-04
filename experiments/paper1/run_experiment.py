@@ -94,7 +94,8 @@ def _make_prior(cfg, device: str):
         device: Torch device string.
 
     Returns:
-        A Prior instance (RealDataPrior, ReplayPrior, LearnableHPPrior, or TabICLPrior).
+        A Prior instance (RealDataPrior, ReplayPrior, LearnableHPPrior, TabICLPrior, or
+        FamilyMixturePrior over settings-level cells).
     """
     if cfg.prior in _REAL_PRIORS:
         real = _real_prior(cfg, device)
@@ -117,6 +118,11 @@ def _make_prior(cfg, device: str):
             prior_cfg=prior_cfg,
             device=device,
         )
+    if cfg.prior == "cells":
+        from tabzz.priors.cells import make_cell_priors
+        from tabzz.priors.family_mixture import FamilyMixturePrior
+
+        return FamilyMixturePrior(make_cell_priors(prior_cfg, device))
     return TabICLPrior(prior_cfg, device=device)
 
 
