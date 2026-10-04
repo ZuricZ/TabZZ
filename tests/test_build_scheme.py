@@ -54,8 +54,13 @@ def test_presets_map_old_update_flags():
     assert CONFIGS["headline_anchor"].scheme_cfg.anchor == "distill"
     assert CONFIGS["tabpfn_real_tilt"].scheme_cfg.data == "real"
     assert "learnable_crps" not in CONFIGS  # dead config removed (F0)
+    # s_synth_oracle_tilt_rn(_tiny) intentionally opts into beta_mode="running"
+    # (E2, wrap-up) — the fixed calibrated beta + EMA normalizer tilt.
     for name, c in CONFIGS.items():
-        assert c.scheme_cfg.beta_mode == "ess", name  # F4
+        if name.removesuffix("_tiny") == "s_synth_oracle_tilt_rn":
+            assert c.scheme_cfg.beta_mode == "running", name
+        else:
+            assert c.scheme_cfg.beta_mode == "ess", name  # F4
 
 
 def test_gate_configs_exist():

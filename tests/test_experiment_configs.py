@@ -123,7 +123,7 @@ def test_all_loss_values_valid():
 
 
 def test_all_prior_values_valid():
-    valid = {"tabicl", "learnable", "real", "replay", "corpus", "corpus_replay"}
+    valid = {"tabicl", "learnable", "real", "replay", "corpus", "corpus_replay", "cells"}
     for name, cfg in CONFIGS.items():
         assert cfg.prior in valid, f"{name}: invalid prior '{cfg.prior}'"
 
@@ -135,6 +135,30 @@ def test_all_update_values_valid():
 
 
 def test_all_reward_values_valid():
-    valid = {"progress", "regret", "regret_rmse", "regret_tabpfn", "oracle", "oracle_mc"}
+    valid = {
+        "progress", "regret", "regret_rmse", "regret_tabpfn", "oracle", "oracle_mc",
+        "regret_best",
+    }
     for name, cfg in CONFIGS.items():
         assert cfg.reward in valid, f"{name}: invalid reward '{cfg.reward}'"
+
+
+def test_wrapup_configs():
+    from experiments.paper1.configs import CONFIGS
+
+    rn = CONFIGS["s_synth_oracle_tilt_rn"]
+    assert rn.scheme_cfg.beta_mode == "running" and rn.scheme_cfg.adversary == "reweight"
+    assert rn.reward == "oracle_mc" and rn.seeds == [0, 1, 2, 3, 4]
+    assert CONFIGS["s_synth_uniform_full"].seeds == [0, 1, 2, 3, 4]
+    rtfm_specs = (("s_synth_rtfm_gbdt", "regret_best"), ("s_synth_rtfm_oracle", "oracle_mc"))
+    for name, reward in rtfm_specs:
+        c = CONFIGS[name]
+        assert c.prior == "cells" and c.reward == reward
+        assert c.scheme_cfg.adversary == "reshape_family"
+        assert c.prior_cfg.oracle_samples == 16
+    base = CONFIGS["s_synth_uniform_full"]
+    for name in ("s_synth_oracle_tilt_rn", "s_synth_rtfm_gbdt", "s_synth_rtfm_oracle"):
+        c = CONFIGS[name]
+        assert c.training_cfg.lr == base.training_cfg.lr
+        assert c.training_cfg.max_steps == base.training_cfg.max_steps
+        assert c.prior_cfg.max_seq_len == base.prior_cfg.max_seq_len

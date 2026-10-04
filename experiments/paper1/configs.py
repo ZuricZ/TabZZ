@@ -168,6 +168,10 @@ def _make_headline(
     synthetic_frac: float | None = None,
     ess_target_frac: float | None = None,
     oracle_samples: int = 0,
+    beta_mode: str | None = None,
+    running_window: int | None = None,
+    weight_cap: float | None = None,
+    calib_batches: int | None = None,
 ) -> ExperimentConfig:
     """Build one experiment config. ``update`` is a preset label (spec F0).
 
@@ -204,6 +208,10 @@ def _make_headline(
         synthetic_frac: prior="replay"/"corpus_replay" only — share of synthetic batches.
         ess_target_frac: Override the ESS/B target of the β solver (tilt strength).
         oracle_samples: Oracle re-draws per target on the synthetic prior (0 = off).
+        beta_mode: Override scheme_cfg.beta_mode ("ess" | "fixed" | "running").
+        running_window: beta_mode="running" — EMA horizon (batches) of Ẑ.
+        weight_cap: beta_mode="running" — cap weights at this multiple of uniform.
+        calib_batches: beta_mode="running" — batches used to calibrate β (4 when tiny).
 
     Returns:
         ExperimentConfig.
@@ -274,6 +282,15 @@ def _make_headline(
     )
     if ess_target_frac is not None:
         scheme_cfg.ess_target_frac = ess_target_frac
+    if beta_mode is not None:
+        scheme_cfg.beta_mode = beta_mode
+    if running_window is not None:
+        scheme_cfg.running_window = running_window
+    if weight_cap is not None:
+        scheme_cfg.weight_cap = weight_cap
+    if calib_batches is not None:
+        scheme_cfg.calib_batches = 4 if tiny else calib_batches
+    scheme_cfg.__post_init__()
     learnable_hp_cfg = LearnableHPConfig(phi_lr=phi_lr) if prior == "learnable" else None
     return ExperimentConfig(
         name=name, prior=prior, reward=reward, loss=loss, update=update, anchor=anchor,
@@ -495,14 +512,21 @@ _FULL_SPECS: list[dict] = [
     # (regret vs the cause-conditional oracle). Short budget run (2026-09-28): 16 draws (the
     # local probe put the regret ~30x above MC noise at M=16), <= 600 steps, patience 3.
     *[
-        dict(name=name, prior="tabicl", reward=reward, loss="crps", update="round",
-             anchor=0.003, seeds=[0, 1, 2], lora_rank=0, trainable="full", lr=1e-6,
+        dict(name=name, prior=prior, reward=reward, loss="crps", update="round",
+             anchor=0.003, seeds=seeds, lora_rank=0, trainable="full", lr=1e-6,
              adversary=adversary, anchor_kind="l2sp", max_steps=600,
              lr_schedule="cosine", warmup_steps=100, max_seq_len=512, batch_size=16,
-             val_every=100, val_seq_len=1024, patience=3, fast_draw=True, oracle_samples=16)
-        for name, reward, adversary in (
-            ("s_synth_uniform_full", "oracle", "none"),
-            ("s_synth_oracle_tilt_full", "oracle_mc", "reweight"),
+             val_every=100, val_seq_len=1024, patience=3, fast_draw=True, oracle_samples=16,
+             **extra)
+        for name, prior, reward, adversary, seeds, extra in (
+            ("s_synth_uniform_full", "tabicl", "oracle", "none", [0, 1, 2, 3, 4], {}),
+            ("s_synth_oracle_tilt_full", "tabicl", "oracle_mc", "reweight", [0, 1, 2], {}),
+            # E2 (wrap-up): fixed calibrated beta + running normalizer instead of per-batch SNIS.
+            ("s_synth_oracle_tilt_rn", "tabicl", "oracle_mc", "reweight", [0, 1, 2, 3, 4],
+             dict(beta_mode="running", running_window=64, weight_cap=20.0, calib_batches=64)),
+            # E3 (wrap-up): RTFM-style settings-level, unanchored tilt over 18 generator cells.
+            ("s_synth_rtfm_gbdt", "cells", "regret_best", "reshape_family", [0, 1, 2, 3, 4], {}),
+            ("s_synth_rtfm_oracle", "cells", "oracle_mc", "reshape_family", [0, 1, 2, 3, 4], {}),
         )
     ],
     # (2) Real-TabPFN-style: real data only, full fine-tune, L2-SP 0.003, one dataset per step
