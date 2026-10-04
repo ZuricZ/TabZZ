@@ -20,6 +20,18 @@ from tabzz.priors.tilt import solve_beta_for_ess
 class RunningNormalizer:
     """Fixed-β tilt weights with an EMA normalizer kept in log space.
 
+    When ``cap`` > 0 the cap is applied as truncated importance sampling
+    *before* the normalizer update, not just on the returned weights: each
+    batch's unnormalized log-weight ``β·g`` is clamped to ``log_z_prev +
+    log(cap)`` — i.e. to ``cap`` times the previous Ẑ — before it feeds the
+    EMA. Capping only the output weights (the old behaviour) left the batch
+    mean used to update Ẑ unbounded, so one heavy-tailed batch could jump Ẑ
+    by orders of magnitude and starve every subsequent batch's weights for
+    the rest of the EMA window. Truncating first bounds a single batch's
+    effect on Ẑ to at most a factor ``(1 − a + a·cap)``, where ``a =
+    1/window``. The k̂ diagnostic window (:attr:`recent`) still stores the
+    raw, untruncated ``β·g`` — it must see the true tail to be useful.
+
     Args:
         beta: Fixed inverse temperature.
         log_z: Initial log Ẑ (from the calibration pool).
@@ -68,19 +80,25 @@ class RunningNormalizer:
         if not torch.isfinite(lu).all():
             raise ValueError("non-finite reward in running-normalizer update")
         b = lu.numel()
-        log_m = float(torch.logsumexp(lu, 0)) - math.log(b)
+        log_z_prev = self.log_z
+        if self.cap > 0:
+            threshold = log_z_prev + math.log(self.cap)
+            capped = lu > threshold
+            self.last_cap_frac = float(capped.double().mean())
+            lu_c = torch.clamp(lu, max=threshold)
+        else:
+            lu_c = lu
+        log_m = float(torch.logsumexp(lu_c, 0)) - math.log(b)
         if self.window == 1:
             self.log_z = log_m
         else:
             a = 1.0 / self.window
             self.log_z = float(
-                np.logaddexp(math.log1p(-a) + self.log_z, math.log(a) + log_m)
+                np.logaddexp(math.log1p(-a) + log_z_prev, math.log(a) + log_m)
             )
-        w = torch.exp(lu - self.log_z) / b
+        w = torch.exp(lu_c - self.log_z) / b
         if self.cap > 0:
-            capped = w > self.cap / b
-            self.last_cap_frac = float(capped.double().mean())
-            w = torch.where(capped, torch.full_like(w, self.cap / b), w)
+            w = torch.clamp(w, max=self.cap / b)
         self.recent.extend(lu.tolist())
         return w.float().to(g.device)
 

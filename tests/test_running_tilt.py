@@ -48,6 +48,32 @@ def test_cap_limits_weight_and_reports_rate():
     assert n.last_cap_frac == pytest.approx(0.25)
 
 
+def test_heavy_batch_moves_z_by_bounded_factor():
+    """A single extreme reward must not blow up log_z by more than a·cap."""
+    n = RunningNormalizer(beta=1.0, log_z=0.0, window=64, cap=20.0)
+    w = n.weights(torch.tensor([50.0, 0.0, 0.0, 0.0]))
+    bound = math.log(1.0 - 1.0 / 64.0 + 20.0 / 64.0)
+    assert n.log_z <= bound + 1e-9
+    assert float(w.max()) <= 20.0 / 4 + 1e-7
+
+
+def test_cap_zero_unchanged_semantics():
+    """With cap=0 the normalizer update is untouched by truncation."""
+    n = RunningNormalizer(beta=1.0, log_z=0.0, window=64, cap=0.0)
+    g = torch.tensor([50.0, 0.0, 0.0, 0.0])
+    n.weights(g)
+    lu = (1.0 * g).double()
+    expected = math.log((63.0 / 64.0) * 1.0 + (1.0 / 64.0) * float(torch.exp(lu).mean()))
+    assert n.log_z == pytest.approx(expected, rel=1e-6)
+
+
+def test_khat_window_keeps_raw_values():
+    """recent must hold the raw beta*g, not the truncated weight, for k-hat."""
+    n = RunningNormalizer(beta=1.0, log_z=0.0, window=64, cap=20.0)
+    n.weights(torch.tensor([50.0, 0.0, 0.0, 0.0]))
+    assert 50.0 in n.recent
+
+
 def test_weights_device_matches_cpu_input():
     g = torch.tensor([0.0, 0.1, 0.2])
     n = RunningNormalizer(beta=1.0, log_z=0.0, window=4)
