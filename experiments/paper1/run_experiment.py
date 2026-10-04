@@ -280,12 +280,12 @@ def _run(
         tilt_stats["steps"] += 1
         tilt_stats["tilted"] += metrics["ess_frac"] < 0.999
         tilt_stats["ess_sum"] += metrics["ess_frac"]
-        if step % tc.eval_every == 0 or step == tc.max_steps:
+        if step % tc.eval_every == 0 or step == tc.max_steps or metrics.get("refreshed"):
             extra = "".join(
                 f"  {k}={v:.4f}" for k, v in metrics.items()
                 if k.startswith((
                     "kl_phi", "pi_", "family_beta", "ref_", "g_w",
-                    "log_z", "cap_frac", "khat",
+                    "log_z", "cap_frac", "khat", "w_max", "gbar_", "grad_norm",
                 ))
             )
             print(

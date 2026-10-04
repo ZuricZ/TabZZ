@@ -524,9 +524,15 @@ _FULL_SPECS: list[dict] = [
             # E2 (wrap-up): fixed calibrated beta + running normalizer instead of per-batch SNIS.
             ("s_synth_oracle_tilt_rn", "tabicl", "oracle_mc", "reweight", [0, 1, 2, 3, 4],
              dict(beta_mode="running", running_window=64, weight_cap=20.0, calib_batches=64)),
-            # E3 (wrap-up): RTFM-style settings-level, unanchored tilt over 18 generator cells.
+            # E3 (wrap-up): RTFM-style settings-level, unanchored tilt over 12 generator cells
+            # (9 MLP noise x init + 3 tree by noise — TreeSCM ignores init_std).
             ("s_synth_rtfm_gbdt", "cells", "regret_best", "reshape_family", [0, 1, 2, 3, 4], {}),
             ("s_synth_rtfm_oracle", "cells", "oracle_mc", "reshape_family", [0, 1, 2, 3, 4], {}),
+            # E3 control: same base distribution as the two RTFM arms above (one cell per
+            # batch, uniform over the 12 cells) but no adversary, so both s_synth_rtfm_gbdt
+            # and s_synth_rtfm_oracle are compared against this arm (paired by seed only —
+            # the per-cell draw is not identical across arms, unlike the dataset-level tilts).
+            ("s_synth_cells_uniform", "cells", "oracle", "none", [0, 1, 2, 3, 4], {}),
         )
     ],
     # (2) Real-TabPFN-style: real data only, full fine-tune, L2-SP 0.003, one dataset per step

@@ -1,3 +1,4 @@
+import pytest
 import torch
 
 from tabzz.config.base import LearnableHPConfig
@@ -90,6 +91,17 @@ def test_family_adversary_upweights_high_regret_family():
     adv.step(AdversaryContext(None, None, batches, 0))
     p = prior.probs()
     assert p[prior.names.index("a")] > p[prior.names.index("b")]
+
+
+def test_family_adversary_returns_gbar_metrics():
+    """gbar_<family> diagnostics are logged alongside pi_/family_beta (2026-10-04 ruling)."""
+    fams = {"a": RegressionMockPrior(batch_size=4), "b": RegressionMockPrior(batch_size=4)}
+    prior = FamilyMixturePrior(fams)
+    adv = FamilyMixtureAdversary(prior, ema=1.0, ess_target_frac=0.9)
+    batches = [_wb([0.5] * 4, family="a"), _wb([0.0, 0.1, 0.0, 0.1], family="b")]
+    m = adv.step(AdversaryContext(None, None, batches, 0))
+    assert m["gbar_a"] == pytest.approx(0.5)
+    assert m["gbar_b"] == pytest.approx(0.05)
 
 
 def test_family_adversary_unseen_family_finite():

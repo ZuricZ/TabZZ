@@ -162,3 +162,17 @@ def test_wrapup_configs():
         assert c.training_cfg.lr == base.training_cfg.lr
         assert c.training_cfg.max_steps == base.training_cfg.max_steps
         assert c.prior_cfg.max_seq_len == base.prior_cfg.max_seq_len
+
+
+def test_cells_uniform_control_config():
+    """E3's cells-uniform control (controller ruling 2026-10-04): same base distribution
+    (one cell per batch, uniform over 12 cells) as the RTFM arms, no adversary."""
+    from experiments.paper1.configs import CONFIGS
+
+    c = CONFIGS["s_synth_cells_uniform"]
+    assert c.prior == "cells"
+    assert c.scheme_cfg.adversary == "none"
+    assert c.seeds == [0, 1, 2, 3, 4]
+    base = CONFIGS["s_synth_uniform_full"]
+    assert c.training_cfg.lr == base.training_cfg.lr
+    assert c.training_cfg.max_steps == base.training_cfg.max_steps

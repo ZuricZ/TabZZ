@@ -62,6 +62,14 @@ def test_scheme_reports_beta_saturation():
         assert k in m
 
 
+def test_scheme_reports_grad_norm_and_w_max():
+    """Diagnostics logged for the wrap-up runs (controller ruling 2026-10-04)."""
+    s = _scheme(adversary_cls=NoAdversary)
+    m = s.step(torch.Generator().manual_seed(0))
+    assert "grad_norm" in m and "w_max" in m
+    assert m["w_max"] == pytest.approx(1.0)
+
+
 def test_ess_frac_valid_equals_ess_frac_when_all_valid():
     """M2: with no invalid datasets, ess_frac_valid is exactly ess_frac."""
     m = _scheme().step(torch.Generator().manual_seed(0))

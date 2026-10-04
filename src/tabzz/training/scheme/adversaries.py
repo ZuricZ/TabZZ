@@ -240,7 +240,8 @@ class FamilyMixtureAdversary(Adversary):
         self.prior.logits = beta * g
         probs = self.prior.probs()
         pis = {f"pi_{n}": float(p) for n, p in zip(self.prior.names, probs, strict=True)}
-        return {"family_beta": beta, **pis}
+        gbars = {f"gbar_{n}": v for n, v in self.gbar.items()}
+        return {"family_beta": beta, **pis, **gbars}
 
     def reset(self) -> None:
         """Forget ḡ and return to the uniform mixture."""

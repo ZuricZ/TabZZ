@@ -58,8 +58,14 @@ class RunningNormalizer:
 
         Returns:
             (B,) float32 weights, no gradient, averaging about 1/B over batches.
+
+        Raises:
+            ValueError: If any value of ``beta * g`` is not finite — a bad reward must
+                not silently corrupt the running log_z.
         """
         lu = self.beta * g.detach().double().cpu()
+        if not torch.isfinite(lu).all():
+            raise ValueError("non-finite reward in running-normalizer update")
         b = lu.numel()
         log_m = float(torch.logsumexp(lu, 0)) - math.log(b)
         if self.window == 1:

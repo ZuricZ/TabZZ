@@ -48,6 +48,12 @@ def test_cap_limits_weight_and_reports_rate():
     assert n.last_cap_frac == pytest.approx(0.25)
 
 
+def test_weights_raises_on_non_finite_reward():
+    n = RunningNormalizer(beta=1.0, log_z=0.0, window=8)
+    with pytest.raises(ValueError, match="non-finite"):
+        n.weights(torch.tensor([0.0, float("nan"), 1.0]))
+
+
 def test_state_dict_roundtrip():
     n = RunningNormalizer(beta=3.0, log_z=0.7, window=5, cap=4.0)
     n.weights(torch.tensor([0.1, 0.2]))

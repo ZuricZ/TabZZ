@@ -19,11 +19,11 @@ def test_bin_edges_are_increasing_terciles():
         assert lo < hi
 
 
-def test_eighteen_cells():
+def test_twelve_cells():
     edges = {"noise_std": (0.01, 0.1), "init_std": (0.5, 1.5)}
     cells = make_cell_priors(_cfg(), "cpu", edges=edges)
-    assert len(cells) == 18
-    assert "mlp_n0_i0" in cells and "tree_n2_i2" in cells
+    assert len(cells) == 12
+    assert "mlp_n0_i0" in cells and "tree_n2" in cells
 
 
 def test_cell_filter_restricts_hps():

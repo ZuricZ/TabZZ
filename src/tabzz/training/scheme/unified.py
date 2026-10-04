@@ -249,7 +249,7 @@ class TrainingScheme:
             anchor_val = float(pen.item())
             total = total + pen
         total.backward()
-        nn.utils.clip_grad_norm_(self._theta_params, self.grad_clip)
+        grad_norm = float(nn.utils.clip_grad_norm_(self._theta_params, self.grad_clip))
         lr_used = self.optimizer.param_groups[0]["lr"]
         self.optimizer.step()
         if self.scheduler is not None:
@@ -283,6 +283,8 @@ class TrainingScheme:
             "anchor": anchor_val,
             "refreshed": refreshed,
             "lr": lr_used,
+            "grad_norm": grad_norm,
+            "w_max": float(wb.weights.max() * wb.weights.numel()),
             **adv_metrics,
             **wb.diag,
         }
