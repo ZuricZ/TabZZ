@@ -86,12 +86,13 @@ def ess_fraction(weights: Tensor) -> float:
     """Effective-sample-size fraction ESS / B for normalized weights.
 
     Args:
-        weights: (B,) non-negative weights summing to 1.
+        weights: (B,) non-negative weights (any positive scale).
 
     Returns:
         (1 / Σ wᵢ²) / B, in (0, 1].
     """
     w = weights.detach().float()
+    w = w / w.sum()
     return float(1.0 / (w**2).sum().item()) / w.numel()
 
 
