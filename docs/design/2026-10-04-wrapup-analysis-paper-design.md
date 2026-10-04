@@ -65,14 +65,27 @@ reference G1 = 0.3470. Compute runs on the rented GPU, preferably an H100.
     weights are unanchored: π_k ∝ exp(βḡ_k) over the cells, not times the prior mass p0(k).
   - The reward is regret against the best of a set of GBDT baselines, per RTFM.
   - Built on the existing `FamilyMixturePrior` and `FamilyMixtureAdversary`. Each cell is a
-    `TabICLPrior` restricted to one setting (for example prior type × binned
-    `noise_std`/`init_std`, the two knobs that drive difficulty per the difficulty probe).
-- **Arms:** `s_synth_rtfm_unanchored`, 5 seeds, compared with the uniform arm of E2.
+    `TabICLPrior` restricted to one setting: prior type × binned `noise_std`/`init_std`, the two
+    knobs that drive difficulty per the difficulty probe. 12 cells, not 2×3×3=18: TreeSCM ignores
+    `init_std` entirely, so tree cells are split on `noise_std` alone (3 `tree_n{0..2}` cells);
+    MLP cells keep the full noise × init split (9 `mlp_n{0..2}_i{0..2}` cells). 9 + 3 = 12
+    (controller ruling 2026-10-04, after confirming the TreeSCM build path never reads
+    `init_std`).
+- **Arms:** `s_synth_rtfm_gbdt` (reward = regret vs best-of-GBDTs) and `s_synth_rtfm_oracle`
+  (reward = oracle regret), 5 seeds each.
+- **Control (added 2026-10-04):** `s_synth_cells_uniform` — same base distribution as the two
+  RTFM arms (one cell drawn per batch, uniform over the 12 cells), no adversary, 5 seeds. The two
+  RTFM arms are compared against this control, not against E2's `s_synth_uniform_full` (which
+  samples datasets directly rather than drawing a cell first), since it is the one that holds the
+  base distribution fixed. 5 more runs.
 - **Report:**
-  - The arm vs uniform.
+  - Each arm vs the cells-uniform control.
   - Trajectories of π over the cells: where the mass goes, and whether it drifts towards
     degenerate cells.
   - Regret signal per cell.
+  - `FamilyMixtureAdversary.step` logs `gbar_<cell>` (the EMA mean regret per cell) alongside
+    `pi_<cell>` and `family_beta`; every arm also logs `grad_norm` and `w_max` (the largest
+    realized weight, relative to uniform) every refresh step (controller ruling 2026-10-04).
 - **Why:** it contrasts directly with the closest prior work, and the anchored (E2) vs unanchored
   (E3) comparison is one RTFM never ran. If GBDT regret has no signal on this model's prior, as
   the earlier Stage-1 and Stage-3 diagnostics suggest, the arm reports that as a finding.

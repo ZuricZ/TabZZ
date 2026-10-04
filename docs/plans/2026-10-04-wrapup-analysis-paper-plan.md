@@ -804,8 +804,10 @@ git commit -m "feat(baselines): regret_best — best-of-GBDTs reference (RTFM-st
   - `TabICLPrior(cfg, device, hp_filter: Callable[[dict], bool] | None = None, mix_probas: tuple[float, float] = (0.7, 0.3), max_hp_tries: int = 500)`
   - `hp_bin_edges(n_draws: int = 2000, seed: int = 0) -> dict[str, tuple[float, float]]` returns
     the log-tercile edges of `noise_std` and `init_std`.
-  - `make_cell_priors(prior_cfg, device) -> dict[str, TabICLPrior]`, with 18 cells named
-    `"{mlp|tree}_n{0,1,2}_i{0,1,2}"`.
+  - `make_cell_priors(prior_cfg, device) -> dict[str, TabICLPrior]`, with 12 cells: 9
+    `"mlp_n{0,1,2}_i{0,1,2}"` (noise x init terciles) + 3 `"tree_n{0,1,2}"` (noise tercile only
+    — TreeSCM ignores `init_std`, so splitting tree cells on it would only duplicate the same
+    generator; narrowed from the original 2x3x3=18 design on 2026-10-04).
   - `_make_prior` with `cfg.prior == "cells"` returns `FamilyMixturePrior(make_cell_priors(...))`.
 
 - [ ] **Step 1: Write the failing tests**
@@ -958,6 +960,14 @@ def make_cell_priors(
     return cells
 ```
 
+**Superseded 2026-10-04 (controller ruling):** TreeSCM ignores `init_std` (confirmed by reading
+the tree branch of `_build_scm` in `adapters/scm_factory.py` — no `init_std` key is read), so
+splitting tree cells by it produced 9 duplicate pairs of identical generators. The implemented
+`make_cell_priors` keeps the 9 `mlp_n{0..2}_i{0..2}` cells above but replaces the tree loop with
+a single `for ni in range(3)` producing 3 `tree_n{0..2}` cells filtered on `noise_std` alone — 12
+cells total, not 18. `tests/test_cells.py::test_twelve_cells` (renamed from
+`test_eighteen_cells`) pins the count.
+
 `test_cell_filter_restricts_hps` uses `mlp_n2_i0` with edges estimated from the upstream prior, so
 the cell is reachable. Bin 2 means above the upper edge and bin 0 means at or below the lower
 edge, matching `_bin`.
@@ -999,6 +1009,13 @@ git commit -m "feat(priors): generator-setting cell priors (family x noise/init 
   `prior="cells"` (Task 5).
 - Produces: the configs `s_synth_uniform_full` (seeds 0–4), `s_synth_oracle_tilt_rn` (seeds 0–4),
   `s_synth_rtfm_gbdt` and `s_synth_rtfm_oracle` (seeds 0–4), plus their `_tiny` variants.
+- **Added 2026-10-04 (controller ruling):** `s_synth_cells_uniform` (prior `"cells"`, reward
+  `"oracle"`, adversary `"none"`, seeds 0–4) — the cells-uniform control. It draws one cell per
+  batch, uniform over the 12 cells (Task 5), with the same anchor/lr/max_steps/max_seq_len as
+  `s_synth_uniform_full`. `s_synth_rtfm_gbdt` and `s_synth_rtfm_oracle` are compared against it
+  (not against `s_synth_uniform_full`), since it shares their base (cell-level) distribution;
+  seeds are paired by number only, not by exact batch stream, because the per-cell draw differs
+  across arms. 5 more runs.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -1065,9 +1082,13 @@ Replace the synthetic `*[ ... for name, reward, adversary in (...)]` block with:
             # E2 (wrap-up): fixed calibrated beta + running normalizer instead of per-batch SNIS.
             ("s_synth_oracle_tilt_rn", "tabicl", "oracle_mc", "reweight", [0, 1, 2, 3, 4],
              dict(beta_mode="running", running_window=64, weight_cap=20.0, calib_batches=64)),
-            # E3 (wrap-up): RTFM-style settings-level, unanchored tilt over 18 generator cells.
+            # E3 (wrap-up): RTFM-style settings-level, unanchored tilt over 12 generator cells
+            # (9 MLP noise x init + 3 tree by noise — TreeSCM ignores init_std; Task 5).
             ("s_synth_rtfm_gbdt", "cells", "regret_best", "reshape_family", [0, 1, 2, 3, 4], {}),
             ("s_synth_rtfm_oracle", "cells", "oracle_mc", "reshape_family", [0, 1, 2, 3, 4], {}),
+            # E3 control (controller ruling 2026-10-04): cells-uniform, no adversary. Compared
+            # against the two RTFM arms above, not against s_synth_uniform_full.
+            ("s_synth_cells_uniform", "cells", "oracle", "none", [0, 1, 2, 3, 4], {}),
         )
     ],
 ```
@@ -1080,13 +1101,16 @@ Expected: all pass.
 - [ ] **Step 5: Smoke-run each new config locally with the tiny model**
 
 ```bash
-for c in s_synth_oracle_tilt_rn_tiny s_synth_rtfm_gbdt_tiny s_synth_rtfm_oracle_tiny; do
+for c in s_synth_oracle_tilt_rn_tiny s_synth_rtfm_gbdt_tiny s_synth_rtfm_oracle_tiny s_synth_cells_uniform_tiny; do
   conda run -n tabzz python -m experiments.paper1.run_experiment $c --device cpu --max-steps 6 2>&1 | tail -4
 done
 ```
-Expected: each finishes without a traceback. The rn run logs `log_z`, `cap_frac` and `khat`, and the
-rtfm runs log `pi_<cell>` keys. If a tiny run takes longer than about 5 min on CPU, rerun it with
-`--device cuda` on the laptop GPU.
+Expected: each finishes without a traceback. The rn run logs `log_z`, `cap_frac`, `khat`, `w_max`
+and `grad_norm`; the rtfm runs log `pi_<cell>`, `family_beta`, `gbar_<cell>` and `grad_norm` keys
+(controller ruling 2026-10-04 extended the logged-key prefixes and made refresh steps always
+print, since that's when `pi_`/`gbar_`/`family_beta` change); the cells-uniform run logs
+`grad_norm`/`w_max` only (no adversary). If a tiny run takes longer than about 5 min on CPU,
+rerun it with `--device cuda` on the laptop GPU.
 
 - [ ] **Step 6: Run the full suite, then commit**
 
@@ -1250,7 +1274,7 @@ the same root and arguments, so the sweep skips seeds 0–2 and adds only seeds 
 - [ ] **Step 3: Time each new config (20 steps)**
 
 ```bash
-$S 'cd /home/tabzz && source .venv/bin/activate && python -m experiments.paper1.g2_sweep --timing s_synth_oracle_tilt_rn,s_synth_rtfm_gbdt,s_synth_rtfm_oracle --root runs/timing_wrapup 2>&1 | tail -8'
+$S 'cd /home/tabzz && source .venv/bin/activate && python -m experiments.paper1.g2_sweep --timing s_synth_oracle_tilt_rn,s_synth_rtfm_gbdt,s_synth_rtfm_oracle,s_synth_cells_uniform --root runs/timing_wrapup 2>&1 | tail -8'
 ```
 Report the per-step times and the projected total to the user before launching. Calibration
 (64 batches) shows up as a one-off delay in the rn arm. Corpus runs: use the per-run wall time from
@@ -1271,9 +1295,10 @@ run --config g3_corpus_tilt_lora --root <corpus_tilt_root> --lrs 1e-4 --gammas 0
 # E2: synthetic uniform seeds 3-4, running-normalizer tilt seeds 0-4
 run --config s_synth_uniform_full --root <synth_uniform_root> --lrs 1e-6 --gammas 0.003 --seeds 3,4
 run --config s_synth_oracle_tilt_rn --root runs/synth_oracle_tilt_rn --lrs 1e-6 --gammas 0.003 --seeds 0,1,2,3,4
-# E3: settings-level tilts
+# E3: settings-level tilts, plus their cells-uniform control (controller ruling 2026-10-04)
 run --config s_synth_rtfm_gbdt --root runs/synth_rtfm_gbdt --lrs 1e-6 --gammas 0.003 --seeds 0,1,2,3,4
 run --config s_synth_rtfm_oracle --root runs/synth_rtfm_oracle --lrs 1e-6 --gammas 0.003 --seeds 0,1,2,3,4
+run --config s_synth_cells_uniform --root runs/synth_cells_uniform --lrs 1e-6 --gammas 0.003 --seeds 0,1,2,3,4
 echo QUEUE_DONE >> /home/queue_wrapup.log
 ```
 ```bash
@@ -1288,7 +1313,7 @@ Report each finished arm to the user. After the user pauses the box and sends a 
 - [ ] **Step 5: Copy the results to the laptop**
 
 ```bash
-for d in <corpus_uniform_root> <corpus_tilt_root> <synth_uniform_root> runs/synth_oracle_tilt_rn runs/synth_rtfm_gbdt runs/synth_rtfm_oracle; do
+for d in <corpus_uniform_root> <corpus_tilt_root> <synth_uniform_root> runs/synth_oracle_tilt_rn runs/synth_rtfm_gbdt runs/synth_rtfm_oracle runs/synth_cells_uniform; do
   scp -r -i ~/.ssh/gpu_cloud -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -q root@$IP:/home/tabzz/$d runs/
 done
 ```
@@ -1307,7 +1332,10 @@ For each pair, run `python -m experiments.paper1.compare_arms --a <arm a seed CS
 seed CSVs>`, with seeds in matching order:
 - E1: `g3_corpus_tilt_lora` vs `g2_corpus_replay_lora` (5 seeds), and each arm vs `g1.csv`.
 - E2: `s_synth_oracle_tilt_rn` vs `s_synth_uniform_full` (5 seeds).
-- E3a and E3b: `s_synth_rtfm_gbdt` and `s_synth_rtfm_oracle`, each vs `s_synth_uniform_full`.
+- E3a and E3b: `s_synth_rtfm_gbdt` and `s_synth_rtfm_oracle`, each vs `s_synth_uniform_full` **and**
+  vs `s_synth_cells_uniform` (controller ruling 2026-10-04: the cells-uniform control shares the
+  RTFM arms' base cell-level distribution, so it is the more apples-to-apples comparison; the
+  `s_synth_uniform_full` comparison is kept too since it is what E2 is compared against).
 - E2 vs E3b, which isolates anchoring and granularity at a fixed reward.
 
 - [ ] **Step 2: Extract the weight diagnostics from the training logs**
