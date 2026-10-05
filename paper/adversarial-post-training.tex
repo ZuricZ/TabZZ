@@ -6,28 +6,31 @@
 \usepackage{textcomp}
 \usepackage{xcolor}
 \usepackage{booktabs}
+\usepackage{graphicx}
 \usepackage[margin=1in]{geometry}
 \usepackage{hyperref}
 \hypersetup{hidelinks}
 \setlength{\emergencystretch}{3em}
-% revised per referee report
+% Analysis-paper rewrite (2026-10-05). Previous method draft archived at
+% paper/archive/2026-10-04-v1/. Every number carries a "src:" comment naming the
+% document or run directory it comes from. Run data: runs/wrapup/<arm>/ (gitignored).
+% Main source: docs/reports/2026-10-05-wrapup-results.md.
 
 \newtheorem{proposition}{Proposition}
 \newtheorem{lemma}{Lemma}
-\newtheorem{corollary}{Corollary}
 \newtheorem{remark}{Remark}
 
 \newcommand{\E}{\mathbb{E}}
-\newcommand{\R}{\mathbb{R}}
 \newcommand{\KL}{\mathrm{KL}}
 \newcommand{\CRPS}{\mathrm{CRPS}}
 \newcommand{\ESS}{N_{\mathrm{eff}}}
-\newcommand{\dC}{d_C^2}
 \newcommand{\ltheta}{\ell_\theta}
 \newcommand{\lref}{\ell^{\mathrm{ref}}}
+\newcommand{\lorc}{\ell^{\mathrm{orc}}}
 
-\title{Adversarial Post-Training of Tabular Foundation Models\\[4pt]
-\large From a Prior-Shaping Game to Reweighted Supervised Rounds}
+\title{Regret-Tilted Post-Training Does Not Help a Near-Bayes\\
+Tabular Foundation Model\\[4pt]
+\large An Analysis on TabICL-v2 Regression}
 \author{}
 \date{}
 
@@ -36,1754 +39,821 @@
 
 \section*{Abstract}
 
-Tabular foundation models are pretrained on synthetic datasets drawn from a
-fixed, hand-designed prior and released as frozen checkpoints. The prior is
-static: it spends as much effort on datasets the model has mastered as on its
-weak spots. We develop a training scheme in which the data distribution
-responds to the model's weaknesses, and show that this scheme, a two-player
-game in its general form, reduces to a simple procedure when applied as
-post-training of a released checkpoint. The argument proceeds in steps. A
-naive hard-dataset curriculum collapses onto unlearnable noise, so the
-adversary must be rewarded with \emph{regret} against a reference predictor
-rather than raw loss.
+A tabular foundation model is trained on datasets drawn from a synthetic prior.
+An obvious way to post-train a released checkpoint is to tilt the training
+distribution towards the datasets on which the model has high regret against a
+reference predictor. The tilt is the worst case of a KL-constrained robust
+objective, and it can be estimated by importance weights. We test this lever on
+TabICL-v2 regression, with five seeds per arm and task-level paired statistics
+on 16 held-out tasks.
 
-Among all data distributions within a KL ball of the
-original prior, the worst case has a unique closed form: the exponential tilt
-of the prior by regret, a standard result of KL-constrained robust
-optimization. The tilt cannot be
-sampled, but importance sampling
-estimates it from prior samples alone, and the intractable density ratio
-reduces to a softmax of regrets; the KL trust region survives as the
-temperature of these weights rather than as a term in the loss. The adversary
-can also be realized in the generator's own parameters by score-function and
-reparameterization estimators, which is the expensive, saddle-like form of
-the scheme appropriate to pretraining.
+Continued training itself gives a small, real gain over the released model:
+$-0.43\%$ CRPS from a leakage-audited real corpus ($p=0.024$) and $-0.47\%$
+from the model's own synthetic prior ($p=0.040$). No re-weighting adds to it.
+We tried tilts per dataset and per generator-setting cell, with a gradient-boosted-tree (GBDT) reward and with an
+oracle reward, and with per-batch self-normalized weights and with a running
+normalizer. Every tilt on synthetic data is within $10^{-4}$ CRPS of its matched
+uniform control ($p>0.75$). On real data the regret tilt is slightly worse than
+uniform ($+0.26\%$, $p=0.019$).
 
-Freezing the generator, freezing the
-reward at a released checkpoint, and restricting the update to low-rank
-adapters removes the instabilities of the general game one by one, leaving
-reweighted supervised fine-tuning with a conditional per-round
-regret-improvement argument in place of a saddle-point hope.
-With a strictly proper scoring rule as the loss (CRPS with a structurally
-non-crossing quantile head, in the regression case) the anti-collapse
-property holds approximately and in conditional expectation. An optional
-robust variant of the loss follows by applying the same
-distributionally robust argument to the model's predictive distribution
-instead of the data distribution. The loop uses only
-synthetic data. With a gradient-boosted-tree reference, it trains the
-foundation model directly against the competitive metric on which such models
-are benchmarked.
+We trace the failure to the reference. The GBDT reference is beaten almost
+everywhere: clamped regret is zero on about 80\% of real-data batches. On the
+remaining batches the temperature rule drives the inverse temperature into the
+hundreds or thousands. The oracle reference is unattainable. Its regret is
+dominated by near-noiseless functions that no learner fits from the context, and
+this difficulty belongs to the generator instance (intra-class correlation 0.96),
+not to its hyperparameters ($R^2\le0.22$). A useful tilt needs an attainable
+reference and instance-level control. We keep the parts of the theory that
+survive: the KL-DRO tilt, where the KL goes depending on who owns the variable,
+the exactness of the fixed-weight gradient, and the correspondence to RLHF. We add a
+truncated running-normalizer estimator with a Pareto-$\hat k$ diagnostic.
+
+% src (abstract numbers): docs/reports/2026-10-05-wrapup-results.md (E1, E2, E3 tables;
+% Summary items 1-5); ICC/R2: difficulty_probe output (see Section 7.2 comments).
 
 \section{Introduction}\label{sec:intro}
 
-Prior-data fitted networks amortize Bayesian inference
-\cite{muller2022pfn}: a transformer is trained on a large stream of synthetic
-datasets sampled from a prior over data-generating processes, so that a
-single forward pass over a new dataset's context approximates the posterior
-predictive distribution. TabPFN
+Prior-data fitted networks amortize Bayesian inference \cite{muller2022pfn}. A
+transformer is trained on a stream of synthetic datasets from a prior over
+data-generating processes, so that one forward pass over a new dataset's context
+approximates the posterior predictive. TabPFN
 \cite{hollmann2023tabpfn,hollmann2025tabpfn2} and TabICL
-\cite{qu2025tabicl,tabiclv2} instantiate this recipe for tabular data and now
-match or exceed tuned gradient-boosted trees on standard benchmarks.
+\cite{qu2025tabicl,tabiclv2} apply this recipe to tabular data and match or beat
+tuned gradient-boosted trees on standard benchmarks.
 
-The prior in this recipe is static. Once designed, it samples datasets
-independently of how well the model currently performs on them, so much of
-its probability mass may fall on regions the model fit long ago while rare
-but systematic failure modes are under-sampled. Anyone who has compared these
-models against gradient-boosted trees has seen the signature: the foundation
-model wins on average and loses, persistently, on an identifiable minority of
-datasets. This paper asks whether the model's own performance can reshape the
-data distribution it trains on, so that training effort concentrates where it
-is needed, without leaving the synthetic regime and without the scheme
-degenerating.
+The prior is static: it samples datasets regardless of how well the model already
+does on them. Spending a post-training budget on the datasets where the model is
+weakest is therefore the obvious lever. It has been pulled before. APT
+\cite{apt2025} pretrains against adversarial data agents. RTFM \cite{rtfm2025}
+reshapes the generator's settings towards high regret against a set of strong
+baselines and post-trains TabPFN~v2 on the result, with gains on classification
+benchmarks. In reinforcement learning, PAIRED \cite{dennis2020paired} uses
+regret as the adversary's reward. The tilt itself is the worst case of a
+KL-constrained distributionally robust objective \cite{hu2013kl,kuhn2024dro}.
 
-The question is not new in spirit. APT \cite{apt2025} pretrains a tabular
-in-context learner against synthetic data agents that shift their generating
-distribution adversarially. The construction is heuristic, however: a
-GAN-style generator, no characterization of which distribution the adversary
-ought to target, no defense against the obvious failure mode (drifting toward
-unlearnable pure-noise data, on which every model is poor), and the full cost
-of saddle-point training from scratch. A second strand of work fine-tunes
-released checkpoints per downstream dataset \cite{ftTFM2025,exploringFT2026}.
-Real-TabPFN \cite{realtabpfn2025} and the Real-TabPFN-2.5 variant of
-TabPFN-2.5 \cite{tabpfn25} go further: a builder-run continued-pretraining
-phase on curated real data, before any downstream use. TabDPT
-\cite{tabdpt2025} instead pretrains on real data from the start, and Mitra
-\cite{mitra2025} chooses a static mixture of synthetic priors offline. What
-is missing is a \emph{targeted} version of the builder-run phase: one that
-concentrates on the model's own weaknesses rather than weighting every
-dataset of a fixed corpus uniformly.
+We ask whether the lever works for regression on a strong, recent model, the
+released TabICL-v2 \cite{tabiclv2}. It does not. We find the following.
 
-We supply both the theory and the procedure, and they turn out to be the same
-construction seen at two levels of generality. We first derive the
-adversarial scheme in full: which distribution the adversary should play
-(a unique answer, forced by a trust region), how to train against that
-distribution when it cannot be sampled (importance sampling, with the trust
-region surviving as a softmax temperature), and how the adversary can
-alternatively be folded into the generator's own parameters (score-function
-and reparameterization estimators). This general form is a genuine two-player
-game, with the cost and instability that implies, and we are explicit about
-where these live. We then show that post-training a released checkpoint
-collapses the game. Freezing the generator removes one player; freezing the
-reward at the checkpoint makes the importance weights exact constants;
-restricting the update to low-rank adapters confines the remaining player to
-a neighborhood of a model that is already strong. What remains is reweighted
-supervised fine-tuning in rounds, with a conditional per-round improvement
-argument in place of a saddle-point hope. It also happens to run on modest hardware, since the
-expensive object (the checkpoint) is inherited rather than trained.
-
-A reader familiar with post-training for language models will recognize the
-design: a frozen reference model, a scalar reward, a KL-anchored sampling
-distribution, a parameter-efficient update. Section~\ref{sec:rlhf} develops
-the correspondence, including the place where it fails. One feature has no
-LLM analogue and is, we believe, the practical heart of the proposal: the
-reward is regret against a strong \emph{reference predictor}, a
-gradient-boosted tree ensemble fit in-context on each synthetic dataset. The
-curriculum therefore concentrates on the datasets where the foundation model
-loses to the benchmark it is publicly compared against, and the training
-signal coincides with the competitive metric. Using regret as the reward also
-imposes a requirement on the output side: the loss must be a proper scoring
-rule for the regret to mean distance-from-optimal, and the model must emit a
-genuine predictive distribution to be scored at all. We meet both with a
-proper, non-crossing quantile head (Section~\ref{sec:head}), a contribution of
-independent interest.
+\begin{itemize}
+\item \textbf{Continued training helps a little.} Uniform continued training
+improves CRPS by 0.43\% (real corpus) and 0.47\% (synthetic prior) over the
+released model, with five seeds and task-level paired statistics.
+\item \textbf{No tilt adds anything.} This holds for five tilted arms that vary the
+granularity (dataset or generator cell), the reward (GBDT or oracle regret), the
+estimator (per-batch self-normalized weights or a running normalizer) and the
+anchor (KL to the prior or an unanchored entropy constraint). On synthetic data
+every tilt sits within $10^{-4}$ CRPS of its matched control. On real data the
+tilt is worse than uniform.
+\item \textbf{The reference is the cause.} The GBDT reference is beaten almost
+everywhere, so its regret is mostly zero and otherwise noise. The oracle reference
+cannot be reached by any learner on most of the datasets where its regret is
+large. Difficulty is a property of the generator instance, not of the
+hyperparameters a tilt over settings can control.
+\end{itemize}
 
 \paragraph{Contributions.}
-(1) A derivation of adversarial data selection for
-prior-fitted models: a \emph{regret} reward against a
-reference predictor (Section~\ref{sec:game}), combined with the
-KL-constrained worst case (the exponential tilt,
-Proposition~\ref{prop:tilt}) from distributionally robust optimization
-\cite{hu2013kl,kuhn2024dro}. The resulting two-player game contains
-adversarial pretraining in the style of APT \cite{apt2025} as a special case,
-with its safeguards forced by the formulation rather than added by hand.
-(2) The estimation theory of the tilt: importance sampling as the bridge to
-an unsampleable target (Section~\ref{sec:is}); the observation that the KL trust
-region is absorbed into the weights, so that the learner's effective
-objective is an entropic risk and the softmax-weighted gradient is the exact
-gradient of that objective by Danskin's theorem
-(Proposition~\ref{prop:danskin}); and an exact characterization of the
-practical temperature rule, namely that targeting effective sample size is a
-R\'enyi-2 trust region (Lemma~\ref{lem:ess}).
-(3) The generator-side realization (Section~\ref{sec:shaping}): score-function and
-reparameterization estimators that fold the tilt into the prior's
-parameters, with the KL anchor reappearing additively because ownership of
-the data distribution changes hands; instantiated on a real synthetic-prior
-generator.
-(4) The post-training collapse (Section~\ref{sec:post}): three freezes, each
-eliminating one instability of the general game, a round-based algorithm,
-and a regret-descent argument (Section~\ref{sec:descent}).
-(5) A composition theorem (Section~\ref{sec:proper}): the anti-collapse property
-requires strict propriety of the scoring rule. CRPS qualifies, with the
-Cram\'er distance playing the role KL plays for the log score.
-(6) A median-anchored refinement of the monotone quantile head
-(Section~\ref{sec:head}). Cumulating non-negative (softplus) increments to
-guarantee non-crossing quantiles is established prior art
-\cite{hatalis2019noncrossing,zhou2021nondecreasing,shen2025noncrossing}; our
-contribution is the \emph{median-anchored, outward-cumulating} variant and
-its gradient-conditioning argument, and its use inside a tabular foundation
-model trained to CRPS. It removes quantile crossing at the source rather than
-by the post-hoc sorting current models rely on \cite{tabiclv2}, and anchoring
-the cumulation at the median concentrates learning signal where the data is
-densest, with no change to the objective.
-(7) An optional midpoint-ridge regularizer with a distributionally robust
-reading (Appendix~\ref{sec:cramer}): a Cram\'er-ball adversary on the
-predictive law, under an unconstrained relaxation of the CDF set, reduces
-in closed form to a ridge that shrinks toward the uninformative midpoint
-(Proposition~\ref{prop:ridge}); the assembled training objective is given in
-closed form (Section~\ref{sec:final}).
+(1) A controlled negative result: tilted post-training of TabICL-v2 regression
+across granularity, reward, estimator and anchor, each arm against a matched
+uniform control, five seeds each (Sections~\ref{sec:helps}--\ref{sec:tilts}).
+(2) A diagnosis, from the training logs and three probes of the synthetic prior,
+of why both references fail (Section~\ref{sec:why}).
+(3) A direct contrast with RTFM. We compare a settings-level, unanchored tilt (as in
+RTFM) with a dataset-level, anchored one; RTFM does not run this comparison
+(Section~\ref{sec:e3}).
+(4) A compressed account of the theory that survives, plus a truncated
+running-normalizer estimator. Its truncation bounds how far one batch can move
+the normalizer, and a Pareto-$\hat k$ diagnostic flags the instability it fixes
+(Section~\ref{sec:method}).
 
-\paragraph{Reader's map.} The practical payoff can be stated before the
-machinery that justifies it. When the scheme is run as post-training of a
-released checkpoint, it collapses (Section~\ref{sec:post}) to a simple loop:
-score a stream of synthetic datasets by their regret against a
-gradient-boosted-tree reference, form per-batch softmax weights over those
-regrets, and take reweighted CRPS fine-tuning steps on low-rank adapters,
-repeating in rounds. Everything before Section~\ref{sec:post} explains
-\emph{why} those weights are a softmax of regret (the trust-region worst case,
-Sections~\ref{sec:game}--\ref{sec:is}) and what the general, pretraining-scale
-version of the game costs (Section~\ref{sec:shaping}); everything after
-specifies the loss the steps use (Sections~\ref{sec:proper}--\ref{sec:head})
-and assembles the final objective (Section~\ref{sec:final}). A reader who
-wants the result first can read Section~\ref{sec:post} and
-Section~\ref{sec:final} and refer back.
+The paper is an analysis. It does not propose a method that wins. Section~\ref{sec:lessons}
+states what a working tilt would need.
 
-\section{Setup}\label{sec:setup}
+\section{Related Work}\label{sec:related}
 
-\paragraph{The generative hierarchy.} Sampling a synthetic dataset is a
-two-level process, and the two levels host two different integrals that are
-easy to conflate. Generator hyperparameters $\phi$ index a prior
-$p_\phi(\psi)$ over latent data-generating processes $\psi$: a structural
-causal model instance, with its graph, weights, noise scales, and
-activations. Given $\psi$, rows are drawn and split, producing a dataset
-$D=(D_{\mathrm{train}},x_{\mathrm{test}},y_{\mathrm{test}})\sim p(D\mid\psi)$.
-The dataset marginal is
-\begin{equation}\label{eq:hierarchy}
-p_\phi(D)=\int p(D\mid\psi)\,p_\phi(\psi)\,d\psi,
-\qquad
-\E_{D\sim p_\phi}[\,\cdot\,]
-=\E_{\psi\sim p_\phi}\,\E_{D\sim p(\cdot\mid\psi)}[\,\cdot\,].
-\end{equation}
-We write $\phi_0$ for the released prior configuration. $p_{\phi_0}$ is the
-only distribution we can draw from, and we cannot evaluate its density.
+\paragraph{Post-training tabular foundation models.} Real-TabPFN
+\cite{realtabpfn2025} continues pretraining TabPFN~v2 on a small curated set of
+real datasets, with full fine-tuning at a low learning rate and an L2-SP anchor.
+TabPFN-2.5 \cite{tabpfn25} ships a Real-TabPFN-2.5 variant that includes
+regression. TabDPT \cite{tabdpt2025} pretrains on real data from the start.
+Rubachev et al.\ \cite{ftTFM2025} study per-dataset fine-tuning. All of
+these weight their datasets uniformly. Our uniform arms reproduce a small Real-TabPFN-style
+gain for TabICL-v2 regression; our tilted arms test whether targeting adds to
+it.
 
-\paragraph{Model and loss.} The model with parameters $\theta$ maps a
-context $D_{\mathrm{train}}$ and test input $x_{\mathrm{test}}$ to a
-predictive distribution for $y_{\mathrm{test}}$, represented by its CDF
-$F_\theta(\cdot\mid D)$. The per-dataset loss is a scoring rule $S$
-evaluated at the realized test pair,
-\begin{equation}\label{eq:loss}
-\ltheta(D)=S\big(F_\theta(\cdot\mid D),\,y_{\mathrm{test}}\big).
-\end{equation}
-The two instances of interest are the log score $S(F,y)=-\log f(y)$ and the
-continuous ranked probability score (CRPS); until Section~\ref{sec:proper} the
-derivations are agnostic in $S$. Targets are standardized so that integrals
-over $y$ run over a fixed compact window $\mathcal Y=[a,b]$, the convention
-current models already adopt.
+\paragraph{Shaping the prior.} Mitra \cite{mitra2025} chooses a fixed mixture of
+synthetic priors offline. O'Prior \cite{bouadi2026shaping} adds stress generators
+under a fixed curriculum, and Structural Coverage \cite{zhao2026coverage}
+measures which structures a prior covers. APT \cite{apt2025} trains adversarial
+data agents that ascend the model's loss and resets them periodically. RTFM
+\cite{rtfm2025} is the closest prior work. It defines the optimality gap of a
+generator setting as the model's loss minus that of the best of several
+baselines, and solves an entropy-constrained maximization over settings. The
+solution is a softmax over settings. RTFM alternates this with fine-tuning
+TabPFN~v2 on synthetic data. It reports gains for classification with MLP
+structural causal models (SCMs) only. Our E3 adapts it to regression, with tree
+SCMs included and an oracle reward as an alternative.
 
-\paragraph{Reference predictors and regret.} Fix a \emph{reference} that,
-given the same context $D_{\mathrm{train}}$, produces its own predictive CDF
-and hence a loss $\lref(D)$ on the same test pair, under the same rule $S$.
-Three instances, in decreasing order of privilege:
-\begin{itemize}
-\item \textbf{Oracle:} the true conditional law of the known generating
-process, $\ell^{\mathrm{orc}}(D)=S(F(\cdot\mid
-x_{\mathrm{test}},\psi_D),y_{\mathrm{test}})$. This is computable at
-generation time as a forward problem: push exogenous noise through the known
-graph. It is closed form when the observed features contain all parents of
-the target, and Rao--Blackwellized Monte Carlo otherwise.
-\item \textbf{Bayes:} the score of the posterior predictive under the prior,
-$\ell^{\mathrm{Bayes}}_\phi(D)$, the best any in-context learner can do. It
-requires the inverse problem that prior-fitted networks exist to avoid. We
-never compute it; it appears only in the analysis.
-\item \textbf{Competitor:} a strong practical learner, in this paper a
-gradient-boosted tree ensemble with quantile outputs, fit on
-$D_{\mathrm{train}}$. This is our default. It needs no access to $\psi$, it
-conditions on the context exactly as the model does, and it makes the reward
-the competitive metric itself.
-\end{itemize}
-The \emph{regret} of parameters $\theta$ on dataset $D$ is
+\paragraph{Regret curricula.} PAIRED \cite{dennis2020paired} rewards an
+environment adversary with regret, because raw-loss adversaries produce
+unsolvable environments. Prioritized Level Replay \cite{jiang2021plr} re-samples
+procedurally generated levels by an estimate of learning potential. Graves et
+al.\ \cite{graves2017acl} choose among task families with a bandit driven by
+learning progress. Both are the attainable-reference rewards we point to in
+Section~\ref{sec:lessons}.
+
+\paragraph{DRO and reweighting.} The exponential tilt is the KL-DRO worst case
+\cite{hu2013kl,kuhn2024dro}. Group-DRO \cite{sagawa2020groupdro} reweights
+predefined groups and needs strong regularization to generalize. CVaR- and
+$\chi^2$-ball DRO use other divergences, and their minibatch gradients carry an
+$O(1/B)$ bias \cite{levy2020largescaledro}. In meta-learning, TR-MAML
+\cite{collins2020trmaml} and DR-MAML \cite{wang2023drmaml} reweight tasks
+towards the worst case or the CVaR tail. An adversarial task-distribution generator
+\cite{wang2025arml} trades some average performance for worst-case
+performance. Two results caution against hardness
+reweighting. Byrd and Lipton \cite{byrd2019iw} find that the effect of importance
+weights on over-parameterized networks fades over training. Arnold et
+al.\ \cite{arnold2021uniform} find that uniform sampling over episode difficulty
+beats hard mining. Boosting has the same failure we would
+expect from a raw-loss tilt: AdaBoost \cite{freund1997adaboost} drifts onto noisy
+points \cite{dietterich2000boostingnoise}. Our results add a different failure:
+with a regret reward, the reference itself can carry no signal.
+
+\section{Method: the Tilt, its Estimators, and what Survives of the Theory}
+\label{sec:method}
+
+\paragraph{Setting.} Let $p_0$ be the released synthetic prior over datasets
+$D=(D_{\mathrm{train}},x_{\mathrm{test}},y_{\mathrm{test}})$. Sampling is
+hierarchical: a generator instance $\psi$ (an SCM with its graph, weights and
+noise) is drawn given hyperparameters $\phi_0$, then rows are drawn given $\psi$.
+The model $\theta$ outputs a predictive CDF $F_\theta(\cdot\mid D)$, and its loss
+$\ltheta(D)$ is the CRPS on the test rows. A reference predictor gives $\lref(D)$
+on the same rows. The regret is
 \begin{equation}\label{eq:regret}
-g_\theta(D)=\ltheta(D)-\lref(D).
+g_\theta(D)=\ltheta(D)-\lref(D),\qquad g^+=\max(g,0).
 \end{equation}
-For the analysis we record the standard comparison, in the form in which it
-is actually true:
+We use two references. The \emph{GBDT reference} is fit on $D_{\mathrm{train}}$
+and sees exactly what the model sees. The \emph{oracle reference} scores the true
+conditional law of $y$ given the observed features under the known $\psi$. We
+estimate it by Monte Carlo re-draws of the generator's noise (16 draws).
+% src: experiments/paper1/configs.py (oracle_samples=16 for all s_synth_* arms)
+In expectation over datasets,
 \begin{equation}\label{eq:chain}
-\E_D\big[\ell^{\mathrm{orc}}\big]\;\le\;
-\E_D\big[\ell^{\mathrm{Bayes}}_{\phi}\big]\;\le\;
-\E_D\big[\ltheta\big]
-\qquad\text{(expectations under }p_\phi\text{)}.
+\E[\lorc]\ \le\ \E[\ell^{\mathrm{Bayes}}]\ \le\ \E[\ltheta],
 \end{equation}
-The chain holds in expectation over datasets; pointwise it can fail, since a
-realized $y_{\mathrm{test}}$ may be likelier under the posterior predictive
-than under the true $\psi_D$. Expectations are all the theory uses. For a
-strictly proper $S$ the middle inequality says that expected excess score
-over the Bayes predictive is a nonnegative divergence
-(Lemma~\ref{lem:proper} below); the left inequality is the value of knowing
-$\psi$.
+where $\ell^{\mathrm{Bayes}}$ is the posterior predictive under the prior, the
+best any in-context learner can do. CRPS is strictly proper. By the
+Gneiting--Raftery identity \cite{gneiting2007}, the conditional expected regret
+is a difference of Cram\'er distances to the true law $G_0$,
+$\E[g\mid D_{\mathrm{train}},x_{\mathrm{test}}]=d_C^2(F_\theta,G_0)-d_C^2(F_{\mathrm{ref}},G_0)$:
+the noise floor cancels.
 
-\section{From Hard Mining to a Game}\label{sec:game}
+\subsection{The tilt is the KL-DRO worst case}
 
-\subsection{Why raw loss fails and regret is forced}\label{sec:whyregret}
-
-The naive curriculum (sample datasets, keep those where the model does
-badly, train on those) has a structural failure mode: it drifts toward
-intrinsically unlearnable datasets. A pure-noise dataset has a large loss
-for every predictor, so concentrating training there spends the budget on
-the noise floor, where there is nothing to learn. Any scheme that rewards an
-adversary with raw loss pays it for finding the unlearnable.
-
-The fix is to measure badness relative to what is attainable: reward the
-adversary with the regret \eqref{eq:regret}. On pure noise, model and
-reference sit on the same floor and the regret is near zero, so the
-adversary gains nothing there. On a learnable dataset that the model handles
-poorly, the reference exposes the gap and the regret is large. With the
-competitor reference this reading becomes operational: the regret is
-positive exactly where the foundation model is beaten by the benchmark, and
-driving it down is, verbatim, closing the competitive gap. There is a
-residual caveat (a weak reference can manufacture spurious regret on very
-short contexts), handled by flooring the context length and ensembling the
-reference; see Section~\ref{sec:collapse}. We state this as an argument, not
-yet a measurement: we have not shown empirically that the regret tilt avoids
-noise-dominated datasets. One implementation detail defeats it outright. A
-reference whose predictive distribution collapses on a degenerate (for
-example, constant-target) dataset scores near zero there, which makes such
-datasets look high-regret. Degenerate datasets must therefore be rejected
-before scoring, and we treat anti-collapse as a hypothesis to be tested.
-
-A different response to the same failure appears in adversarial pretraining.
-In APT \cite{apt2025}, a fixed fraction of the synthetic generators are
-adversarial data agents that ascend the model's prediction loss; to keep
-these agents from converging to a degenerate stalemate (an equilibrium in
-which features carry no signal on the response), APT resets the adversarial
-agents to a fresh random initialization every $N_e$ epochs. This is an
-effective guard against the agents \emph{parking} on a no-signal region, but
-it acts on the symptom rather than the cause. The agent reward is the raw
-prediction loss, which still points toward the unlearnable between resets, so
-part of the budget can be spent there; the reset discards whatever useful
-structure an agent has found on genuinely hard-but-learnable regions together
-with the degenerate part, being unable to separate the two; and it introduces
-a reset schedule whose period $N_e$ trades the collapse problem for a tuning
-choice. (In fairness, APT reports that with its settings it did not in fact
-observe agents collapsing to the no-signal state, and attributes this partly
-to the high reset frequency.) Rewarding regret addresses the incentive at its
-origin instead: because pure
-noise carries near-zero regret, the adversary never prefers it in the first
-place, so there is nothing to periodically undo and the progress made on
-learnable hard data is retained.
-
-The pathology and our fix have a long pedigree in boosting. AdaBoost
-\cite{freund1997adaboost} is multiplicative reweighting toward high-loss
-examples, and its best-known failure mode is precisely ours: it drifts onto
-mislabeled or noisy points and overfits outliers, because raw loss does not
-distinguish hard-but-learnable from unlearnable
-\cite{dietterich2000boostingnoise,cao2012noiseadaboost}. A line of
-noise-robust boosting responds by down-weighting points the ensemble cannot
-fit. Our tilt is the same multiplicative-reweighting machinery
-($w_i\propto e^{\beta g_i}$ is the AdaBoost weight form), but the exponent is
-\emph{regret against an achievable reference} rather than raw loss, so a point
-no learner can fit earns no weight. Where noise-robust boosting detects and
-discounts unlearnable points after the fact, the regret reward removes the
-incentive to chase them at the source.
-
-\subsection{Which reweighting? The trust region answers uniquely}
-\label{sec:dro}
-
-Granting that training should emphasize high-regret datasets, how much
-emphasis, and with what functional form? Rather than postulate a shape
-(power weights, top-$k$, a threshold), we let one principle decide: train
-against the worst data distribution the adversary can afford, where
-affordability means staying within a Kullback--Leibler budget of the
-original prior. The budget is what keeps the adversary honest. The original
-prior encodes real design knowledge, and we permit perturbation, not
-replacement. On the space of dataset distributions, where datasets are
-unordered atoms with no useful metric structure, KL is the natural choice:
-it is invariant under relabeling, and, as the proposition shows, it is the
-choice for which the worst case can be computed from loss values alone. The
-worst case is the standard KL-constrained DRO result
-\cite{hu2013kl,kuhn2024dro}, restated below to fix notation.
-
-\begin{proposition}[Exponential tilt is the unique worst case
-\cite{hu2013kl}]
-\label{prop:tilt}
-For a bounded reward $g(\cdot)$ and budget $\epsilon>0$, the problem
+\begin{proposition}[Exponential tilt \cite{hu2013kl}]\label{prop:tilt}
+For a bounded reward $g$ and $\beta>0$,
 \[
-\max_{\tilde p}\ \E_{\tilde p}\big[g(D)\big]
-\quad\text{s.t.}\quad
-\KL\big(\tilde p\,\|\,p_{\phi_0}\big)\le\epsilon,
-\qquad \textstyle\int\tilde p\,dD=1,\ \ \tilde p\ge0,
+V_\beta(\theta)=\max_{q\ll p_0}\Big\{\E_q[g_\theta]-\tfrac1\beta\KL(q\,\|\,p_0)\Big\}
+=\tfrac1\beta\log\E_{p_0}\big[e^{\beta g_\theta}\big],
 \]
-has the unique solution
-\[
-\tilde p^{\,\beta}(D)
-=\frac{1}{Z(\beta)}\,p_{\phi_0}(D)\,e^{\beta g(D)},
-\qquad
-Z(\beta)=\E_{p_{\phi_0}}\big[e^{\beta g}\big],
-\]
-where $\beta\ge0$ is the multiplier dual to $\epsilon$, determined by
-$\KL(\tilde p^{\,\beta}\,\|\,p_{\phi_0})=\epsilon$. This equation has a
-unique root because the KL is continuous and strictly increasing in $\beta$
-from $0$, unless $g$ is a.s.\ constant.
+attained uniquely at $q^\star_\theta(D)=p_0(D)\,e^{\beta g_\theta(D)}/Z(\beta)$,
+$Z(\beta)=\E_{p_0}[e^{\beta g_\theta}]$. The KL-constrained problem
+$\max\E_q[g]$ s.t.\ $\KL(q\|p_0)\le\epsilon$ has the same solution, with $\beta$
+dual to $\epsilon$. The KL of the tilt is strictly increasing in $\beta$ unless
+$g$ is a.s.\ constant.
 \end{proposition}
 
 \begin{proof}
-We take $\epsilon$ interior, so the KL constraint binds at the optimum and
-its multiplier is strictly positive; the degenerate case ($g$ a.s.\ constant,
-where the tilt is the prior for every $\beta$) is excluded by the final
-clause. With multiplier $\lambda=1/\beta>0$ for the KL constraint and $\mu$ for
-normalization, the Lagrangian
-\[
-\mathcal F[\tilde p]
-=\int\tilde p\,g
--\lambda\Big(\int\tilde p\log\tfrac{\tilde p}{p_{\phi_0}}-\epsilon\Big)
-+\mu\Big(1-\int\tilde p\Big)
-\]
-is strictly concave in $\tilde p$ (the $-\lambda\KL$ term is strictly
-concave, the rest linear), so its unique stationary point is the global
-maximum. Setting the functional derivative
-$g-\lambda(\log\frac{\tilde p}{p_{\phi_0}}+1)-\mu$ to zero gives
-$\tilde p\propto p_{\phi_0}e^{g/\lambda}$, which is nonnegative;
-normalizing yields the stated form with $\beta=1/\lambda$. Substituting
-back,
-$\KL(\tilde p^{\,\beta}\|p_{\phi_0})
-=\beta\,\E_{\tilde p^{\,\beta}}[g]-\log Z(\beta)$, whose
-$\beta$-derivative is $\beta\,\mathrm{Var}_{\tilde p^{\,\beta}}(g)\ge0$,
-strict unless $g$ is constant. Monotonicity gives the unique binding of
-$\beta$ to $\epsilon$.
+For any $q$,
+$\E_q[g]-\tfrac1\beta\KL(q\|p_0)=\tfrac1\beta\log Z(\beta)-\tfrac1\beta\KL(q\|q^\star)$,
+which is maximal, uniquely, at $q=q^\star$ (Donsker--Varadhan
+\cite{donsker1975}). For the constrained form,
+$\tfrac{d}{d\beta}\KL(q^\star\|p_0)=\beta\,\mathrm{Var}_{q^\star}(g)\ge0$.
 \end{proof}
 
-The Gibbs form is the worst case the trust region admits, with $\beta$ the
-inverse temperature dual to the trust-region radius; the reward being tilted
-is regret, not loss. At $\beta=0$ we recover training on the original prior, and large
-$\beta$ concentrates on the worst datasets. Because the optimum is an
-exponential family in the reward, the unknown density $p_{\phi_0}$ will
-cancel from everything we need to compute. This cancellation is what makes
-the scheme implementable, and it is the deeper reason KL was the right
-trust region on this space.
+The learner's objective $V_\beta$ is an entropic risk of the regret. The tilt
+cannot be sampled, but its density ratio to the prior is $e^{\beta g}/Z$: the
+unknown prior density cancels, and the tilt is estimated by importance weights
+on prior draws.
 
-\paragraph{Relation to DRO and reweighting at large.}
-Proposition~\ref{prop:tilt} is the unstructured
-sibling of Group-DRO \cite{sagawa2020groupdro}, which maximizes over a fixed
-set of groups rather than over a KL ball; CVaR-DRO and $\chi^2$-ball DRO are
-the same trust-region machinery under a different divergence
-\cite{levy2020largescaledro}, and our $\ESS/\chi^2$ control
-(Section~\ref{sec:ess}) addresses the same importance-sampling variance those
-methods confront. The distinguishing features here are the unit and the
-reward: we reweight whole
-synthetic \emph{datasets/tasks} (the prior samples datasets, not rows), with
-KL-optimal weights and a competitor-relative regret reward, whereas Group-DRO
-and CVaR reweight predefined groups or worst-case quantiles of examples. The
-broader family of difficulty-driven reweighting --- online hard-example
-mining, focal loss \cite{lin2017focal} (the down-weight-easy cousin),
-prioritized experience replay \cite{schaul2016prioritized}, and meta-learned
-sample reweighting \cite{ren2018reweight,shu2019metaweightnet} --- shares the
-same intent.
-
-\paragraph{Regret-driven curricula and task-robust meta-learning.}
-Regret as the adversary's reward is not new. PAIRED \cite{dennis2020paired}
-pays an environment-generating adversary the regret of one agent against
-another in unsupervised environment design, and Graves et
-al.\ \cite{graves2017acl} choose among task families with a nonstationary
-bandit. Relative to these, what is new here is the application to the prior
-of a tabular foundation model, with a KL-optimal reweighting in place of a
-learned generator. In meta-learning, minimax and CVaR reweighting over tasks
-(TR-MAML \cite{collins2020trmaml}, DR-MAML \cite{wang2023drmaml}) and an
-adversarial generator of the task distribution \cite{wang2025arml} buy
-worst-case performance, sometimes at a cost in the average; the same trade
-should be expected here, and tail metrics reported alongside the mean. Two
-findings caution against reweighting as such: Arnold et al.\ \cite{arnold2021uniform}
-find that sampling uniformly over episode difficulty beats hard mining, and
-Byrd and Lipton \cite{byrd2019iw} show that the effect of importance weights
-on over-parameterized networks fades over training. On the prior side,
-O'Prior \cite{bouadi2026shaping} adds stress generators (temporal drift,
-covariate shift, latent confounding) under a fixed curriculum, and
-Structural Coverage \cite{zhao2026coverage} diagnoses which structures a
-prior covers. Our regret signal is a performance-based complement to that
-structural diagnostic.
-
-\subsection{The game}\label{sec:thegame}
-
-Putting the two players face to face, the model minimizing and the data
-distribution maximizing within its budget, gives the central object of the
-paper:
-\begin{equation}\label{eq:game}
-\boxed{\;
-\min_\theta\ \ \max_{\tilde p}\ \
-\E_{D\sim\tilde p}\big[g_\theta(D)\big]
-\;-\;\tfrac{1}{\beta}\,\KL\big(\tilde p\,\|\,p_{\phi_0}\big).
-\;}
-\end{equation}
-Since $\lref$ does not depend on $\theta$, the model may equivalently
-minimize $\E_{\tilde p}[\ltheta]$; we write the game in $g_\theta$ to make
-it zero-sum. The scheme resembles a GAN in outline, with a generator-side
-player and a model whose regret acts as the discriminating signal, but
-nothing here was imposed by analogy: the reward was forced by the collapse
-argument of Section~\ref{sec:whyregret} and the exponential form by the trust
-region. The next two sections concern how the adversary's move can actually
-be carried out. There are two ways, with very different costs, and the
-choice between them is in effect the choice between pretraining and
-post-training.
-
-\section{Realizing the Adversary in Measure: Importance Sampling}
-\label{sec:is}
-
-Proposition~\ref{prop:tilt} defines the adversary's optimal play
-$\tilde p^{\,\beta}$ and immediately raises the difficulty that drives this
-section: we cannot sample from $\tilde p^{\,\beta}$, and we cannot evaluate
-either density. The only distribution available is the generator
-$p_{\phi_0}$ itself. Training against a distribution one can describe but
-not sample is precisely the problem importance sampling solves: it converts
-an expectation under the target into an expectation under the sampler,
-weighted by the density ratio. The ratio is where the exponential form pays
-off.
-
-\subsection{The bridge, and the cancellation that makes it computable}
-
-For any integrand $h$ and any target $\tilde p$ absolutely continuous with
-respect to $p_{\phi_0}$,
-\begin{equation}\label{eq:bridge}
-\E_{D\sim\tilde p}\big[h(D)\big]
-=\E_{D\sim p_{\phi_0}}\!\Big[\tfrac{\tilde p(D)}{p_{\phi_0}(D)}\,h(D)\Big].
-\end{equation}
-The identity holds for any target, so by itself it carries no information:
-the weight is a free object, and an arbitrary choice of weight is an
-arbitrary curriculum. What removes the arbitrariness is Section~\ref{sec:dro}.
-Substituting the unique worst case $\tilde p^{\,\beta}$ collapses the
-intractable ratio,
-\begin{equation}\label{eq:ratio}
-\frac{\tilde p^{\,\beta}(D)}{p_{\phi_0}(D)}
-=\frac{e^{\beta g(D)}}{Z(\beta)} .
-\end{equation}
-The unknown densities cancel and only the regret survives. The two steps
-interlock: the DRO problem chooses which distribution to target, and
-importance sampling supplies the estimator for it, with the exponential tilt
-as the common term. Without the DRO step the weight is unmotivated; without
-the IS step the target is unsampleable.
-
-The normalizer $Z(\beta)$ is itself an intractable expectation, so over a
-minibatch $D_1,\dots,D_N\sim p_{\phi_0}$ we use the self-normalized (SNIS)
-estimator,
-\begin{equation}\label{eq:snis}
-\hat w_i=\frac{e^{\beta g(D_i)}}{\sum_{j=1}^{N}e^{\beta g(D_j)}},
-\qquad
-\E_{\tilde p^{\,\beta}}\big[h\big]\ \approx\ \sum_{i=1}^N\hat w_i\,h(D_i),
-\end{equation}
-a softmax over regrets within the batch: trivial to implement, biased at
-finite $N$, consistent as $N\to\infty$.
-
-\begin{remark}[Shift invariance]\label{rem:shift}
-The weights \eqref{eq:snis} are invariant under $g\mapsto g+c$ for any
-per-batch constant. Only relative regret within a batch matters, so a
-reference that is uniformly miscalibrated by a constant score offset induces
-the same curriculum as a perfectly calibrated one. The choice of reference
-is more forgiving than it first appears.
-\end{remark}
-
-\subsection{Where did the KL go? The trust region is the temperature}
-\label{sec:entropic}
-
-Comparing \eqref{eq:game} with \eqref{eq:snis}, we have yet to account for the
-KL penalty term. Evaluating the
-inner maximum of \eqref{eq:game} in closed form (the Donsker--Varadhan
-identity \cite{donsker1975}, or directly from Proposition~\ref{prop:tilt})
-gives
-\begin{equation}\label{eq:entropic}
-V_\beta(\theta)\;:=\;
-\max_{\tilde p}\Big\{\E_{\tilde p}[g_\theta]
--\tfrac1\beta\KL(\tilde p\|p_{\phi_0})\Big\}
-\;=\;\tfrac1\beta\log\,\E_{p_{\phi_0}}\!\big[e^{\beta g_\theta}\big].
-\end{equation}
-The learner's effective objective is therefore an entropic risk measure
-\cite{hu2013kl}, a scaled
-log-moment-generating function of the regret. The KL sits inside the
-logarithm: it determined which reweighting the learner faces, and it
-survives as the inverse temperature $\beta$ of the softmax. A tighter budget
-means flatter weights; an infinite budget puts all weight on the single
-worst dataset.
-
-This view also determines whether the gradients should flow through the
-weights when the weights depend on $\theta$ through $g_\theta$.
-
-\begin{proposition}[The weighted gradient is exact]
-\label{prop:danskin}
-The entropic risk \eqref{eq:entropic} is differentiable in $\theta$ with
-\[
-\nabla_\theta V_\beta(\theta)
-=\E_{D\sim\tilde p^{\,\beta}_\theta}\big[\nabla_\theta\,g_\theta(D)\big]
-=\E_{D\sim\tilde p^{\,\beta}_\theta}\big[\nabla_\theta\,\ltheta(D)\big],
-\]
-where $\tilde p^{\,\beta}_\theta\propto p_{\phi_0}e^{\beta g_\theta}$ is
-the adversary's best response at the current $\theta$. The SNIS-weighted
-gradient $\sum_i\hat w_i\nabla_\theta\ltheta(D_i)$, with the weights treated
-as constants, is therefore a consistent estimator of the exact gradient of
-the robust objective, not a stop-gradient approximation.
+\begin{proposition}[The fixed-weight gradient is exact]\label{prop:danskin}
+$\nabla_\theta V_\beta(\theta)=\E_{q^\star_\theta}\big[\nabla_\theta\ltheta(D)\big]$.
+Weighting per-dataset gradients by $e^{\beta g}/Z$ with the weights held constant
+therefore estimates the exact gradient of the robust objective. It is not a
+stop-gradient approximation.
 \end{proposition}
 
-The statement is about the population tilt $\tilde p^{\,\beta}_\theta$ at the
-current $\theta$; the minibatch estimator \eqref{eq:snis} is the self-normalized
-approximation to it and inherits the usual SNIS bias of order $O(1/N)$, which
-the effective-sample-size rule of Section~\ref{sec:ess} controls but does not
-remove.
-
 \begin{proof}
-Differentiating \eqref{eq:entropic} directly,
-$\nabla_\theta V_\beta
-=\frac{1}{\beta}\,
-\frac{\E_{p_{\phi_0}}[e^{\beta g_\theta}\,\beta\nabla_\theta g_\theta]}
-     {\E_{p_{\phi_0}}[e^{\beta g_\theta}]}
-=\E_{\tilde p^{\,\beta}_\theta}[\nabla_\theta g_\theta]$,
-and $\nabla_\theta g_\theta=\nabla_\theta\ltheta$ since $\lref$ is
-$\theta$-free. This is Danskin's theorem \cite{danskin1967} in its smooth
-form: at the inner player's unique best response, the envelope derivative
-equals the partial derivative, and the dependence of the maximizer on
-$\theta$ contributes nothing.
+Differentiate $\tfrac1\beta\log\E_{p_0}[e^{\beta g_\theta}]$ and use
+$\nabla_\theta g_\theta=\nabla_\theta\ltheta$, since $\lref$ does not depend on
+$\theta$. This is Danskin's theorem \cite{danskin1967}: at the inner player's
+unique best response the envelope derivative equals the partial derivative.
 \end{proof}
 
-\begin{remark}
-\label{rem:cov}
-%The fixed-weight gradient is exact, not a choice. It is $\nabla_\theta
-%V_\beta$, the gradient of the robust value \eqref{eq:entropic} that
-%\eqref{eq:game} optimizes, as the Danskin step above shows. 
-Allowing the gradients to flow through the importance weights means differentiating
-the tilted loss $\tilde{\mathcal L}(\theta)=\E_{\tilde p^{\,\beta}_\theta}[\ltheta]$ directly,
-\[
-\nabla_\theta\tilde{\mathcal L}
-=\E_{\tilde p}[\nabla_\theta\ltheta]
-+\beta\,\mathrm{Cov}_{\tilde p}(\ltheta,\nabla_\theta\ltheta).
-\]
-The extra covariance term appears through the derivative of the normalizer,
-now dependent on $\theta$.
-Descending $\tilde{\mathcal L}$ does not solve the game~\eqref{eq:game}. At its stationary points
-$\E_{\tilde p}[\nabla_\theta\ltheta]
-=-\beta\,\mathrm{Cov}_{\tilde p}(\ltheta,\nabla_\theta\ltheta)\neq0$, so
-$\nabla_\theta V_\beta\neq0$ and the robust value is left unminimized,
-because $\tilde{\mathcal L}$ can be lowered by shifting weight off the hard
-datasets instead of reducing their loss. Post-training makes the
-distinction irrelevant, since a frozen reward renders the tilt independent of
-$\theta$.
+\begin{remark}\label{rem:cov}
+Letting gradients flow through the weights differentiates
+$\E_{q^\star_\theta}[\ltheta]$ instead, and adds
+$\beta\,\mathrm{Cov}_{q^\star}(\ltheta,\nabla_\theta\ltheta)$. Its stationary points
+do not minimize $V_\beta$: the loss can fall by moving weight off hard datasets.
+In our runs the reward is computed under no-grad from a frozen snapshot, so the
+weights are constants by construction.
 \end{remark}
 
-\subsection{Setting the temperature by the effective sample size}\label{sec:ess}
-
-The temperature $\beta$ is still free. Proposition~\ref{prop:tilt} would set
-it through the budget $\KL(\tilde p^{\,\beta}\|p_{\phi_0})=\epsilon$, but that
-is a population equation we cannot evaluate. We set it instead from the $N$
-datasets of a step, by limiting how far the empirical tilt may concentrate.
-The rest of this section builds that limit in three steps. First a count,
-the effective sample size, that says how many datasets the tilt effectively
-keeps. Then an identity making the count a R\'enyi-2 divergence from uniform,
-the divergence that governs importance-sampling variance. Then a rule that
-holds the count at half of $N$, a computable trust region that keeps the
-importance sampler stable, at the cost of one bisection.
-
-The failure to rule out is weight collapse. If $\beta$ is too large the
-softmax \eqref{eq:snis} puts almost all of its mass on one or two of the $N$
-datasets, and the weighted gradient becomes an average over those few no
-matter how large $N$ is.
-
-\paragraph{The count.} The collapse is measured by Kish's \emph{effective
-sample size} \cite{kish1965,kong1992,liu1996}. The $N$ datasets of a step
-are i.i.d.\ draws from $p_{\phi_0}$, so the losses $\ltheta(D_i)$ are
-i.i.d.\ with some variance $\sigma^2$. Treating the weights as fixed (the
-standard Kish heuristic; in fact $\hat w_i\propto e^{\beta g_i}$ is a
-deterministic function of the same draws, so this is an approximation, not an
-identity), the
-weighted average $\sum_i\hat w_i\,\ltheta(D_i)$ has variance
-$\sigma^2\sum_i\hat w_i^2$, which is $\rho(\beta):=N\sum_i\hat w_i^2$ times
-the variance $\sigma^2/N$ of a plain $N$-sample mean. So $\sigma^2$ drops
-out and the weighted average is worth
+\paragraph{Who owns the KL.} The same KL appears in three forms, depending on
+who owns the distribution. When the adversary's measure $q$ is free and
+optimized out in closed form, the KL is spent as the temperature $\beta$ of the
+weights. When a trainable generator $p_\phi$ plays the adversary, the KL cannot
+be optimized away. It stays as an explicit penalty, and
 \[
-\ESS(\beta)=\frac{N}{\rho(\beta)}=\frac{1}{\sum_i\hat w_i^2}
-=\frac{\big(\sum_iw_i\big)^2}{\sum_iw_i^2},
-\qquad w_i=e^{\beta g_i},
+\max_\phi\Big\{\E_{p_\phi}[g]-\tfrac1\beta\KL(p_\phi\|p_0)\Big\}
+=V_\beta-\tfrac1\beta\min_\phi\KL(p_\phi\,\|\,q^\star),
 \]
-unweighted datasets, and $\rho$ is the factor by which the weights inflate
-the estimator's variance \cite{kong1992,agapiou2017}. Uniform weights give
-$\rho=1$ and $\ESS=N$; a single dominant weight gives $\rho\approx N$ and
-$\ESS\approx1$.
+so reshaping the generator is an information projection of the tilt onto the
+reachable family. When the generator is frozen, as in post-training, the KL term
+is constant in $\theta$ and drops out. In short: temperature when optimized out,
+penalty when descended, constant when frozen. The cell-level variant below
+restricts $q$ to mixtures of 12 cell priors. Its weights are again optimized out
+in closed form, so the KL is again a temperature, now on the cell weights. What
+changes is the anchor: the distribution that the KL measures distance from.
 
-\paragraph{The count is a divergence.} With $\hat p$ the uniform law on the
-$N$ datasets, $\hat p^{\,\beta}$ the tilt, and importance ratio
-$w_i=\mathrm d\hat p^{\,\beta}/\mathrm d\hat p=N\hat w_i$ (so
-$\E_{\hat p}[w]=1$), the inflation factor of the previous paragraph is the
-second moment $\rho(\beta)=\E_{\hat p}[w^2]$. Two standard divergences are
-read off this second moment. The chi-square divergence is the variance of
-the ratio,
-\[
-\chi^2\big(\hat p^{\,\beta}\,\|\,\hat p\big)
-:=\sum_i\frac{(\hat p^{\,\beta}_i-\hat p_i)^2}{\hat p_i}
-=\E_{\hat p}[w^2]-\big(\E_{\hat p}[w]\big)^2
-=\E_{\hat p}[w^2]-1,
-\qquad\text{so}\qquad \rho=1+\chi^2 ,
-\]
-which is the quantity that sets importance-sampling cost \cite{agapiou2017}.
-The R\'enyi-2 divergence is its logarithm,
-\[
-D_2\big(\hat p^{\,\beta}\,\|\,\hat p\big)
-:=\log\sum_i\frac{(\hat p^{\,\beta}_i)^2}{\hat p_i}
-=\log\E_{\hat p}[w^2]=\log\rho ,
-\]
-the order-2 member of the family
-$D_r(P\|Q)=\frac1{r-1}\log\sum_ip_i^{\,r}q_i^{\,1-r}$, non-decreasing in $r$
-and equal to $\KL$ as $r\to1$ \cite{vanerven2014}. Combining,
-$\ESS=N/\rho=N\,e^{-D_2(\hat p^{\,\beta}\|\hat p)}$, the effective sample size
-is $N$ times the exponential of a R\'enyi-2 divergence from uniform
-\cite{martino2017}. Order two is the member that matters because the failure
-is variance, a second-moment quantity, whereas
-$\KL=\E_{\hat p^{\,\beta}}[\log w]$ is only the ratio's first log-cumulant and
-understates its heavy upper tail.
+\paragraph{Correspondence to RLHF.} The post-training design has the shape of
+RLHF \cite{christiano2017,ouyang2022}. Table~\ref{tab:rlhf} gives the map. The
+disanalogy is in the last two rows. RLHF's KL penalizes the trainable policy, so
+it appears in the loss. Our data-side KL constrains the adversary's variable and
+is spent in the weights. The parameter-side anchor (L2-SP or LoRA rank) plays the
+role of RLHF's policy KL.
 
-\paragraph{The rule.} The temperature $\beta$ is dual to the budget
-$\epsilon$ of Section~\ref{sec:dro} (Proposition~\ref{prop:tilt}), but
-$\epsilon$ was never a concrete number, so pinning $\beta$ to it gains
-nothing. We fix $\beta$ in a more principled way, by the effective sample
-size, which directly bounds the importance sampler's variance through the
-order-2 divergence $D_2(\hat p^{\,\beta}\|\hat p)$. Holding
-$\ESS(\beta)=\alpha N$ for a fraction $\alpha\in(0,1)$ is exactly
-\[
-D_2\big(\hat p^{\,\beta}\,\|\,\hat p\big)\le\log\tfrac1\alpha
-\qquad\Longleftrightarrow\qquad
-\chi^2\big(\hat p^{\,\beta}\,\|\,\hat p\big)\le\frac{1-\alpha}{\alpha} ,
-\]
-and we take $\alpha=\tfrac12$, so $\chi^2\le1$, the point where the
-importance ratio's variance reaches one, a standard onset of weight
-degeneracy. We are explicit that $\alpha=\tfrac12$ is a chosen operating
-point rather than a quantity forced by the formulation; it is the one knob in
-the scheme set by convention rather than derived, and the experimental grid
-(Section~\ref{sec:experiments}) sweeps it.
-
-\begin{lemma}[Feasibility of the $\ESS$ target]\label{lem:ess}
-$\ESS(\beta)$ is non-increasing in $\beta\ge0$, strictly decreasing unless
-all $g_i$ are equal, with $\ESS(0)=N$. Hence for any attainable target
-$\alpha N$ the equation $\ESS(\beta)=\alpha N$ has a unique root, found by
-bisection.
-\end{lemma}
-
-\begin{proof}
-Write $\log\ESS(\beta)=2\log\sum_ie^{\beta g_i}-\log\sum_ie^{2\beta g_i}$ and
-differentiate,
-\[
-\tfrac{d}{d\beta}\log\ESS(\beta)
-=2\big(\E_{\hat p^{\,\beta}}[g]-\E_{\hat p^{\,2\beta}}[g]\big)\le0 ,
-\]
-since $\beta\mapsto\E_{\hat p^{\,\beta}}[g]$ is non-decreasing, its
-derivative being a variance, and $2\beta\ge\beta$. Strictness and
-$\ESS(0)=N$ are immediate.
-\end{proof}
-
-The rule is cheap, one bisection on $\beta$ per step, and $\beta$ still sits
-a definite distance from the prior, now chosen for sampler stability at
-$\alpha=\tfrac12$.
-
-\section{Realizing the Adversary in Parameters: Reshaping the Generator}
-\label{sec:shaping}
-
-This section develops the game in its most general form, with the generator
-itself as a second trainable player --- the version appropriate to
-adversarial pretraining from scratch. Section~\ref{sec:post} then narrows it
-to the post-training setting by freezing this player; the costs we catalogue
-here (Section~\ref{sec:cost}) are precisely what those freezes remove. We keep
-the general form first because the collapse is best understood as what is
-\emph{given up}, not merely what is assumed.
-
-Reweighting realizes the tilt exactly but passively. Hard datasets must
-still be found by sampling from $p_{\phi_0}$, and if they are rare, most
-samples earn small weights and the effective batch shrinks
-(Lemma~\ref{lem:ess} quantifies the cost). The stronger move is to make the
-generator natively produce harder datasets: shift its hyperparameters
-$\phi$ so that the prior itself approaches the tilt. This is the adversary
-realized in parameters, the form of the game appropriate to pretraining,
-with a second trainable player.
-
-\subsection{The objective: the same maximization, over a smaller feasible set}
-\label{sec:shapingobj}
-
-The generator-side player solves
-\begin{equation}\label{eq:shapingobj}
-\max_\phi\ \ \E_{D\sim p_\phi}\big[g_\theta(D)\big]
-\;-\;\tfrac1\beta\,\KL\big(p_\phi\,\|\,p_{\phi_0}\big).
-\end{equation}
-This is not a new problem. It is the \emph{same} inner maximization as the
-game \eqref{eq:game}, with the same trust region, differing in one respect
-only: the set the maximization ranges over. To see this cleanly, write the
-learner's robust value as a single constrained program,
-\begin{equation}\label{eq:innermax}
-V_\beta(\theta;\mathcal C)\;=\;\max_{q\,\in\,\mathcal C}\ \Big\{
-\E_{D\sim q}\big[g_\theta(D)\big]-\tfrac1\beta\KL\big(q\,\|\,p_{\phi_0}\big)\Big\},
-\end{equation}
-the KL ball around $p_{\phi_0}$ at temperature $\beta$ held fixed. Sections
-\ref{sec:is} and \ref{sec:shaping} are \eqref{eq:innermax} for two different
-feasible sets $\mathcal C$.
-
-\paragraph{Section~\ref{sec:is} takes $\mathcal C=\mathcal P$, all measures
-$\ll p_{\phi_0}$.} The feasible set is unrestricted, so Donsker--Varadhan
-(equivalently Proposition~\ref{prop:tilt}) solves \eqref{eq:innermax} in
-closed form: the maximizer is the tilt and the value is the entropic risk
-\eqref{eq:entropic},
-\begin{equation}\label{eq:sec4value}
-q^\star=\tilde p^{\,\beta}\ \propto\ p_{\phi_0}\,e^{\beta g_\theta},
-\qquad
-V_\beta(\theta;\mathcal P)=\tfrac1\beta\log\E_{p_{\phi_0}}\!\big[e^{\beta g_\theta}\big].
-\end{equation}
-Because $\tilde p^{\,\beta}$ cannot be sampled, SNIS \eqref{eq:snis} realizes
-it by reweighting draws from the fixed $p_{\phi_0}$: the sampler never moves,
-and the entire tilt is carried by the weights $\hat w_i\propto e^{\beta g_i}$.
-
-\paragraph{Section~\ref{sec:shaping} takes $\mathcal C=\{p_\phi:\phi\in\Phi\}$,
-the reachable family.} Now \eqref{eq:innermax} ranges only over distributions
-the generator can actually emit, a strict subset
-$\{p_\phi\}\subsetneq\mathcal P$, and this is exactly \eqref{eq:shapingobj}.
-The restriction is the single change that destroys the closed form: the
-unconstrained maximizer $\tilde p^{\,\beta}$ is a reweighting of \emph{every}
-dataset and need not coincide with any setting of depth, noise-scale, and
-activation knobs, so generically $\tilde p^{\,\beta}\notin\{p_\phi\}$ and
-Varadhan's formula \eqref{eq:sec4value} is no longer attained. What survives
-is the exact decomposition of the constrained value. For any $q$ one has the
-elementary regrouping
-$\E_q[g_\theta]-\tfrac1\beta\KL(q\|p_{\phi_0})
-=\tfrac1\beta\log\E_{p_{\phi_0}}[e^{\beta g_\theta}]-\tfrac1\beta\KL(q\|\tilde p^{\,\beta})$
-(add and subtract $\tfrac1\beta\log Z(\beta)$ with
-$Z(\beta)=\E_{p_{\phi_0}}[e^{\beta g_\theta}]$; the leftover terms collect into
-$\KL(q\|\tilde p^{\,\beta})$). Maximizing the left side over $\{p_\phi\}$
-therefore \emph{minimizes} the KL to the tilt on the right,
-\begin{equation}\label{eq:sec5value}
-V_\beta(\theta;\{p_\phi\})
-=\underbrace{\tfrac1\beta\log\E_{p_{\phi_0}}\!\big[e^{\beta g_\theta}\big]}_{V_\beta(\theta;\mathcal P),\ \text{the Section~\ref{sec:is} value}}
-\;-\;\tfrac1\beta\underbrace{\min_{\phi}\KL\big(p_\phi\,\big\|\,\tilde p^{\,\beta}\big)}_{\text{projection gap}\ \ge 0},
-\end{equation}
-attained at the information projection of the tilt onto the family,
-\begin{equation}\label{eq:iproj}
-\phi^\star\;=\;\arg\min_{\phi}\ \KL\big(p_\phi\,\big\|\,\tilde p^{\,\beta}\big).
-\end{equation}
-So Varadhan does not vanish between the sections; it reappears as the first
-term of \eqref{eq:sec5value}, and the whole content of
-Section~\ref{sec:shaping} is the second term --- the projection gap that no
-closed form removes and that the score-function and pathwise estimators of the
-next two subsections descend. Equality with the unrestricted value
-\eqref{eq:sec4value} holds iff the tilt is reachable, in which case the gap
-is zero and reshaping alone recovers Section~\ref{sec:is}.
-
-\paragraph{Update, not replacement; and where the KL goes.} The two
-mechanisms compose rather than compete, and \eqref{eq:iproj} says exactly how.
-Setting $\phi\equiv\phi_0$ (no reshaping) makes the projection trivial,
-$p_{\phi^\star}=p_{\phi_0}$, and the residual tilt is carried entirely by the
-SNIS weights of \eqref{eq:snis}: \emph{Section~\ref{sec:is} is the special case
-of \eqref{eq:shapingobj} with the $\phi$-step skipped.} Turning the
-$\phi$-player on moves the sampler from $p_{\phi_0}$ toward $\tilde p^{\,\beta}$,
-shrinking the residual the weights must carry and lifting the effective sample
-size that Lemma~\ref{lem:ess} shows collapses when the tilt sits far from the
-sampler. Reshaping supplies \emph{reach} (a sampler that natively emits hard
-datasets); reweighting supplies \emph{exactness} (the tilt of whatever sampler
-it is handed, by Proposition~\ref{prop:tilt} with that sampler in the reference
-slot). Neither is redundant, and SNIS is retained, not discarded. The
-relocation of the KL is the visible signature of this ownership change: in
-\eqref{eq:sec4value} the adversary owns a free measure that is optimized out,
-and the KL is absorbed into the softmax temperature $\beta$; in
-\eqref{eq:shapingobj} a trainable player owns $\phi$ and takes gradient steps,
-so the same KL cannot be optimized away and survives as the explicit penalty
-$-\tfrac1\beta\KL(p_\phi\|p_{\phi_0})$ (without which $\phi$ runs to
-degeneracy). In Section~\ref{sec:post}, when $\phi$ is frozen, that penalty
-becomes constant in the trainable parameters and drops. Where the KL appears
-is dictated by who owns the variable: temperature when it is optimized out,
-penalty when it is descended, constant when it is frozen.
-
-\paragraph{How the two combine: one target, two factors.} It is worth stating
-plainly why running both mechanisms is not doing the same job twice. There is a
-single adversary target, the tilt $\tilde p^{\,\beta}$, and reshaping and
-reweighting split it multiplicatively. For any sampler $p_\phi$,
-\begin{equation}\label{eq:factorization}
-\tilde p^{\,\beta}(D)
-=\underbrace{p_\phi(D)}_{\text{reshaping moves this}}\ \cdot\
-\underbrace{\frac{\tilde p^{\,\beta}(D)}{p_\phi(D)}}_{\text{weights carry this}},
-\end{equation}
-an identity, so mass moved into the first factor leaves the second. The learner
-always trains against the product, which is $\tilde p^{\,\beta}$ regardless of the
-split; the two players merely divide the work. Reshaping (slow, across steps)
-pushes the \emph{sampling} distribution toward the target as far as the family
-reaches; reweighting (exact, within a batch) covers the residual on the samples
-that emerge. The projection of \eqref{eq:iproj} is precisely the seam: its gap
-$\min_\phi\KL(p_\phi\|\tilde p^{\,\beta})$ is the part of the tilt the family
-\emph{cannot} produce, i.e.\ exactly the work left to the weights. So the
-minimized KL is not a competing objective substituted for ``harder datasets'';
-it is a characterization of the $\phi$-player's best response, and shrinking it
-\emph{is} making the generator natively emit harder datasets. The game as a
-whole remains the min--max of \eqref{eq:game}: the learner still minimizes
-adversarial regret, and only the adversary's move is what the projection
-describes. The efficiency payoff is the reason to keep both: reweighting alone
-can upweight only hard datasets that happen to be drawn, so under a fixed
-$p_{\phi_0}$ its effective sample size collapses (Lemma~\ref{lem:ess}) once the
-tilt is sharp; reshaping refills that tail by making hard datasets common, while
-reweighting supplies the within-family exactness reshaping's finite family and
-noisy score estimator cannot. Two caveats we do not hide: the exact residual
-weight in \eqref{eq:factorization} is $\propto(p_{\phi_0}/p_\phi)\,e^{\beta g}$,
-whose inter-prior density ratio is intractable for the SCM, so in practice we use
-$e^{\beta g}$ --- the tilt of the \emph{current} sampler, which re-anchors the
-trust region at $p_\phi$ rather than $p_{\phi_0}$ each step; and the equality in
-\eqref{eq:factorization} is exact only at a fixed $\theta$, whereas in the game
-$\theta$ and $\phi$ move together on separate timescales.
-
-\subsection{Score-function estimator for the structural prior}
-
-For the TabICL prior the trainable object $\phi$ is not the SCM's weights
-but the parameters of the \emph{meta-distributions} from which each dataset's
-hyperparameters are drawn: graph depth and hidden width, the number of root
-causes, the activation family, the dropout rate, and the weight- and
-noise-scales (\texttt{DEFAULT\_SAMPLED\_HP} in the released prior, mirrored by
-\texttt{LearnableHPPrior.phi}). Most of these are discrete or structural ---
-depth, width, cause count, and activation choice fix the very shape of the
-computation graph --- so the map from $\phi$ to a dataset is not
-differentiable, and a score-function estimator is the natural tool. Care is
-needed about which density it differentiates. The dataset marginal $p_\phi(D)$
-of \eqref{eq:hierarchy} integrates over the hyperparameter draw $\psi$ and
-cannot be evaluated, so its score is no more available than the density
-itself. The estimator must instead be built on the joint. Writing
-$J(\phi)=\E_{\psi\sim p_\phi}\E_{D\sim p(\cdot\mid\psi)}[g_\theta(D)]$, where
-$\psi$ is the sampled hyperparameter vector and $p(D\mid\psi)$ is the SCM's own
-internal randomness (weight draws, dropout masks, feature/target selection)
-which carries no dependence on $\phi$,
-\begin{equation}\label{eq:scorelatent}
-\nabla_\phi J(\phi)
-=\int\!\!\int g_\theta(D)\,p(D\mid\psi)\,
-\nabla_\phi p_\phi(\psi)\,dD\,d\psi
-=\E\big[g_\theta(D)\,\nabla_\phi\log p_\phi(\psi)\big],
-\end{equation}
-by the identity $\nabla_\phi p_\phi=p_\phi\nabla_\phi\log p_\phi$. The score of
-the hyperparameter draw $\psi$ replaces the intractable score of the marginal,
-and unlike the marginal it is known by construction. Here $\psi$ is concretely
-the generator's execution trace: the sampler walks \texttt{DEFAULT\_SAMPLED\_HP}
-in order, drawing each hyperparameter $c_j$ from its meta-distribution given
-those already drawn, so
-\[
-\log p_\phi(\psi)=\sum_j\log p_\phi(c_j\mid c_{<j}),
-\qquad
-\nabla_\phi\log p_\phi(\psi)
-=\sum_j\nabla_\phi\log p_\phi(c_j\mid c_{<j}),
-\]
-accumulated during generation --- one term per hyperparameter, a parameter
-shared across several draws simply collecting one term from each. Each term is
-elementary and matches the code. The activation family is a categorical over
-its $K$ functions with logits $\phi$, $\pi_k(\phi)=\mathrm{softmax}(\phi)_k$,
-whose score at the realized choice $c$ is
-\[
-\nabla_\phi\log\pi_c(\phi)=e_c-\pi(\phi),
-\]
-the realized one-hot minus the class probabilities (exactly
-\texttt{log\_softmax(logits)[idx]} in \texttt{LearnableHPPrior}); the continuous
-knobs --- depth, width, cause count, drawn log-normally with
-$\phi=(\text{log-mean},\text{log-std})$ --- contribute the usual Gaussian
-parametric score, and the dropout rate, drawn from a Beta, its Beta score.
-
-A baseline costs nothing and removes most of the variance. Since
-$\E[\nabla_\phi\log p_\phi(\psi)]
-=\nabla_\phi\int p_\phi(\psi)\,d\psi=0$, subtracting any constant $b$
-from the reward leaves \eqref{eq:scorelatent} unbiased, and the
-batch-mean choice $\bar g=\frac1N\sum_jg_\theta(D_j)$ gives the working
-estimator
-\begin{equation}\label{eq:reinforce}
-\nabla_\phi J(\phi)\ \approx\
-\frac1N\sum_{i=1}^N\big(g_\theta(D_i)-\bar g\big)\,
-\nabla_\phi\log p_\phi(\psi_i).
-\end{equation}
-This is policy gradient with the SCM sampler as the policy and the regret
-as the reward.
-
-\paragraph{Exact marginalization where it is affordable.} For any single
-categorical choice the score function is not actually necessary.
-Conditioning on the choice,
-\begin{equation}\label{eq:enum}
-\nabla_\phi\,J(\phi)
-=\sum_{k=1}^K\big(\nabla_\phi\pi_k(\phi)\big)\,\mu_k,
-\qquad
-\mu_k=\E\big[g_\theta(D)\mid c=k\big],
-\end{equation}
-which has zero variance in that coordinate, and \eqref{eq:reinforce} is
-recognizable as its one-sample Monte Carlo estimate. The obstruction is
-cost. Each $\mu_k$ is an expectation over the remainder of the generation
-and a forward pass of the model, so enumerating one choice multiplies the
-cost per sample by $K$, and enumerating $m$ nested choices multiplies it
-by up to $K^m$, since later choices exist only conditionally on earlier
-ones. The sensible hybrid enumerates the few global, low-cardinality
-knobs (graph depth, function-class selection) via \eqref{eq:enum} and
-applies \eqref{eq:reinforce} to the per-node remainder. Coordinate-wise
-enumeration of this kind is a Rao--Blackwellization of the score-function
-estimator, the local expectation gradients of \cite{titsias2015}.
-
-\subsection{Reparameterization for the continuous knobs}
-
-The terms of \eqref{eq:scorelatent} are handled independently, so any
-hyperparameter that enters the dataset through a differentiable, continuous
-map may have its score term replaced by a lower-variance pathwise estimator.
-In the TabICL prior these are the \emph{scale} knobs --- the weight-init scale
-and the additive-noise scale (\texttt{init\_std}, \texttt{noise\_std} in the
-code, the two entries of \texttt{\_REPARAM\_HPS}). The point is that a scale
-enters the generator smoothly, not as a discrete choice. Concretely, a hidden
-MLP-SCM weight matrix is drawn as
-\begin{equation}\label{eq:weightreparam}
-W=s_\phi\;\big(M\odot\varepsilon\big),\qquad
-\varepsilon\sim\mathcal N(0,1),\quad M\ \text{the (frozen) block-dropout mask},
-\end{equation}
-with only the scale $s_\phi=e^{\phi}$ trainable; the additive noise enters the
-same way as $\sigma_\phi\,\zeta$, $\zeta\sim\mathcal N(0,1)$. We are
-reparameterizing the weight \emph{distribution}, not learning the weights:
-$\varepsilon$ and $M$ are drawn fresh for every dataset, so the prior still
-produces a distribution over SCMs and only its scale is moved by gradient.
-This is the pathwise identity $D=h_\phi(\xi)$ with the frozen draws
-$\xi=(\varepsilon,M,\dots)$ playing the role of the fixed noise: provided
-$g_\theta\circ h_\phi$ is differentiable and locally dominated,
-\begin{equation}\label{eq:reparam}
-\nabla_\phi\,\E_\xi\big[g_\theta(h_\phi(\xi))\big]
-=\E_\xi\big[\big(\partial_\phi h_\phi(\xi)\big)^{\!\top}
-\nabla_D\,g_\theta(h_\phi(\xi))\big],
-\end{equation}
-where $\nabla_D$ is the gradient of the loss with respect to the dataset
-values; in code the gradient flows
-$g_\theta\!\to\!X\!\to\!W\!\to\!s_\phi\!\to\!\phi$ through
-\texttt{DifferentiableMLPSCM}. Two consequences. First, \eqref{eq:reparam}
-backpropagates through the model's input, one extra transformer backward per
-sample. Second, the variance comparison with \eqref{eq:reinforce} is clear: the
-score estimator's magnitude scales with the centered loss level
-$|g_\theta-\bar g|$, the pathwise estimator only with the local sensitivity
-$\nabla_D g_\theta$, so where both apply the pathwise route is far quieter ---
-which is why we take it for the scales.
-
-\paragraph{What cannot take this route, and why the estimator is hybrid.}
-The pathwise map exists only where $\phi$ moves a continuous quantity through a
-differentiable channel, and that excludes exactly the parts of the prior that
-carry the most structure. Graph depth, hidden width, and cause count set the
-\emph{shapes} of the tensors and the number of layers, so there is no
-differentiable interpolation between six layers and seven; the feature/target
-selection is a hard permutation (\texttt{torch.randperm}); the block count is
-an integer; and the TreeSCM branch fits sklearn/xgboost trees whose splits are
-step functions. None of these admits a pathwise gradient, and they are the very
-knobs that make the prior expressive, so they stay on the score-function
-estimator \eqref{eq:reinforce}. A middle option exists for the finite,
-fixed-support categoricals such as the activation family: a Gumbel-softmax
-relaxation would give a pathwise gradient by running the $K$ branches and
-blending them. We do not rely on it, because it is biased at any finite
-temperature and costs a forward pass per branch, whereas \eqref{eq:reinforce}
-is unbiased and indifferent to whether the variable is a scale, a category, or
-a layer count. The resulting division is the practical one: pathwise for the
-continuous scales, score-function (or the enumeration of \eqref{eq:enum}) for
-the discrete structure.
-
-\paragraph{Instantiation.} Both estimators run against the TabICL family: the
-scale hyperparameters flow through \eqref{eq:weightreparam}, the discrete
-structural choices expose the categorical and parametric log-probabilities of
-\eqref{eq:reinforce}, and hard guard rails on the hyperparameter ranges
-(\texttt{clamp\_phi}) implement the trust region of \eqref{eq:shapingobj} in its
-constrained form. The machinery exists and runs under test; its evaluation is
-scoped as an ablation, since the headline procedure of this paper does not
-depend on it, for reasons the next section makes structural.
-
-\subsection{The cost of the general game}\label{sec:cost}
-
-It is worth recording what \eqref{eq:game} with a trainable $\phi$ actually
-demands, because the list is what Section~\ref{sec:post} deletes. The reward
-$g_\theta$ moves at every model step, so the $\phi$-player chases a moving
-target. If the regret is measured against the prior-dependent Bayes
-baseline, the $\phi$-player also moves its own reward's reference.
-REINFORCE on a high-dimensional structural prior is noisy even with
-baselines. And the alternation of two gradient players is a saddle-point
-iteration, with the two-timescale and trust-region care familiar from GAN
-and actor--critic training. None of this is fatal; APT \cite{apt2025}
-trains a model this way. But all of it is cost and fragility, paid from
-scratch on every run.
-
-\section{The Post-Training Collapse}\label{sec:post}
-
-Now suppose, as is in fact the situation, that a strong checkpoint
-$\theta_0$ already exists: pretrained by someone else, on the prior
-$p_{\phi_0}$, at a compute scale we do not wish to repeat. The question
-changes from training a model adversarially from scratch to spending a
-modest additional budget where the released model is weak. This is not
-merely the affordable version of the game of Section~\ref{sec:thegame}. It is the
-version in which the game becomes well-posed. Three freezes, each removing
-one instability from the list in Section~\ref{sec:cost}:
-
-\paragraph{Freeze 1: the generator ($\phi=\phi_0$).} Drop the $\phi$-player
-entirely. The adversary acts by reweighting alone (Section~\ref{sec:is}), which
-realizes the tilt exactly, with no projection gap, and with the SNIS
-variance controlled by the $\ESS$ rule. The machinery of Section~\ref{sec:shaping},
-with its REINFORCE variance, score availability questions, and moving
-prior, leaves the critical path and survives only as an optional ablation.
-
-\paragraph{Freeze 2: the reward (rounds).} Replace the continuously moving
-reward $g_\theta$ by the regret of the round-start model. For rounds
-$k=0,1,2,\dots$ set
-\begin{equation}\label{eq:frozenreward}
-g_k(D)=\ell_{\theta_k}(D)-\lref(D),
-\end{equation}
-computed under no-grad, with $\theta_0$ the released checkpoint in round 0.
-Within a round, $g_k$ is a fixed function of the dataset. The tilt
-$\tilde p_k\propto p_{\phi_0}e^{\beta_kg_k}$ is then a fixed distribution,
-the SNIS weights are constants with respect to the trainable parameters
-(now by construction, independently of the Danskin argument of
-Remark~\ref{rem:cov}), and the inner loop is plain supervised learning on a
-fixed reweighted distribution. The moving-target problem does not have to
-be managed; it is absent. Note also that the KL term of \eqref{eq:game} is
-constant in $\theta$ once $\tilde p_k$ is fixed, so the learner correctly
-drops it. This is the last stop of the ownership pattern from
-Section~\ref{sec:shaping}: temperature in Section~\ref{sec:is}, penalty in
-Section~\ref{sec:shaping}, constant here.
-
-\paragraph{Freeze 3: most of the model (low-rank updates).} Restrict the
-update to a low-rank perturbation of the checkpoint,
-\begin{equation}\label{eq:lora}
-\theta=\theta_0+BA,\qquad \mathrm{rank}\le r\ll\dim\theta,
-\end{equation}
-applied to the in-context-learning attention blocks and the head (LoRA
-\cite{hu2022lora}), optionally with a soft anchor: a distillation penalty
-toward the checkpoint's own predictions on un-tilted data,
-\begin{equation}\label{eq:anchor}
-\Lambda(\theta)
-=\E_{D\sim p_{\phi_0}}\Big[\dC\big(F_\theta(\cdot\mid D),\,
-F_{\theta_0}(\cdot\mid D)\big)\Big],
-\end{equation}
-which is cheap to compute from the two models' quantile vectors. Here
-$\dC$ is the squared Cram\'er distance, defined in Section~\ref{sec:proper};
-using it keeps the anchor in the same geometry as the loss. Rank is the
-hard version and $\gamma\Lambda$ the soft version of the same constraint:
-the post-trained model must stay in a neighborhood of a checkpoint that is
-already strong, much as RLHF anchors the policy to its reference. This
-guards against the failure mode that tilted training invites, improving on
-the hard region while drifting off the prior's bulk, and the evaluation
-protocol includes a no-regression panel (performance on a uniform
-$p_{\phi_0}$ holdout and on the datasets where the checkpoint already beats
-the reference) to verify the guard empirically.
-
-\subsection{The algorithm}\label{sec:algorithm}
-
-The three freezes leave the procedure of Algorithm~\ref{alg:posttrain}.
-
-\begin{figure}[h]
-\centering
-\fbox{\begin{minipage}{0.92\linewidth}
-\textbf{Algorithm~1: Adversarial post-training of a released checkpoint}
-\refstepcounter{figure}\label{alg:posttrain}
-\vspace{2pt}\hrule\vspace{4pt}
-\textbf{Input:} released checkpoint $\theta_0$; prior sampler $p_{\phi_0}$;
-reference predictor (GBDT); $\ESS$ fraction $\alpha$; anchor weight $\gamma$;
-LoRA rank $r$.\\
-\textbf{For} round $k=0,1,2,\dots$ until the regret panel flattens:
-\begin{enumerate}
-\item \emph{Score.} Sample an evaluation stream from $p_{\phi_0}$; compute
-$g_k(D)$ by \eqref{eq:frozenreward} with the frozen round-start model
-$\theta_k$ and the reference.
-\item \emph{Fine-tune.} For each step: draw a batch
-$D_1,\dots,D_N\sim p_{\phi_0}$; set $\beta_k$ by the $\ESS$ rule
-(Lemma~\ref{lem:ess}, one bisection); form
-$\hat w_i=\mathrm{softmax}_i(\beta_kg_k(D_i))$; descend
-$\sum_i\hat w_i\,\ltheta(D_i)+\gamma\,\hat\Lambda(\theta)$
-with respect to the adapter parameters $(B,A)$ only, where $\hat\Lambda$
-estimates \eqref{eq:anchor} on a small un-tilted batch.
-\item \emph{Advance.} $\theta_{k+1}\leftarrow\theta$; re-score; repeat.
-\end{enumerate}
-\textbf{Output:} post-trained $\theta_0+BA$, and the terminal per-dataset
-regret panel (the persistent-regret clusters of Section~\ref{sec:collapse}).
-\end{minipage}}
-\end{figure}
-
-The loss $\ltheta$ is specified in Sections~\ref{sec:proper}
-and~\ref{sec:head} (with the optional ridge of Appendix~\ref{sec:cramer}),
-and the assembled objective appears in Section~\ref{sec:final}.
-
-\paragraph{Cost and compute.} The procedure is cheap relative to pretraining
-because the expensive object, the checkpoint, is inherited. Per fine-tuning
-step the model cost is one forward/backward pass over a batch of $N$ synthetic
-datasets through the frozen backbone with only the rank-$r$ adapters and head
-receiving gradients; the $\ESS$ bisection and the softmax are negligible. The
-non-trivial added cost is the \emph{reference}: a GBDT must be fit per
-synthetic dataset on every scoring pass, which is CPU-bound and can dominate
-wall-clock if not amortized. We mitigate by scoring once per round (Freeze~2)
-rather than per step, caching $g_k$ for the round, capping reference depth and
-estimator count, and fitting references in parallel with model steps. The
-headline configuration is designed to fit a single \textbf{4\,GB} consumer GPU
-(an RTX~3050~Ti laptop) by using a small backbone, $r\!\le\!64$, and modest
-$N$. \emph{[TODO: insert measured per-round wall-clock, GBDT-fit share of
-total time, peak VRAM, and total post-training cost versus pretraining once
-experiments are run.]}
-
-\subsection{What the collapse buys: a per-round improvement argument}
-\label{sec:descent}
-
-In the general game, convergence can be guaranteed only to a saddle point,
-and even that under restrictive conditions. The freezes trade this generality
-for a tractable per-round analysis that yields a conditional improvement
-argument, conditional on the inner loop reducing the loss on each round's
-tilt. We are careful not to overstate it: because each round re-tilts toward
-the current residual regret, the objective moves between rounds, and there is
-no single Lyapunov function decreasing across rounds. What follows is a bound
-on a \emph{moving} per-round objective, not a global monotone descent
-guarantee.
-
-Fix a round $k$, with the tilt $\tilde p_k\propto p_{\phi_0}e^{\beta_kg_k}$
-and the reference both held fixed, and suppose the inner loop reduces the
-tilted loss,
-$\E_{\tilde p_k}[\ell_{\theta_{k+1}}]\le\E_{\tilde p_k}[\ell_{\theta_k}]$. Two
-consequences are immediate. Since regret and loss differ only by the fixed
-reference, $g=\ell-\lref$, the tilted regret decreases by the same amount,
-$\E_{\tilde p_k}[g_{k+1}]\le\E_{\tilde p_k}[g_k]$; and if the update is a
-pointwise descent on the support of $\tilde p_k$ rather than an improvement on
-average, monotonicity of $\max(0,\cdot)$ propagates the decrease to the hinge,
-$\E_{\tilde p_k}[\max(0,g_{k+1})]\le\E_{\tilde p_k}[\max(0,g_k)]$.
-
-This per-round descent is meaningful because the tilted regret upper-bounds
-the regret under the original prior. The tilted mean of $g_k$ is
-non-decreasing in the temperature,
-\begin{equation}\label{eq:tiltdom}
-\E_{\tilde p^{\,\beta}_k}[g_k]\ \ge\ \E_{p_{\phi_0}}[g_k]
-\quad\text{for all }\beta_k\ge0,
-\end{equation}
-with equality if and only if $g_k$ is almost surely constant, since its
-derivative in the temperature is a variance,
-$\tfrac{d}{d\beta}\E_{\tilde p^{\,\beta}_k}[g_k]
-=\mathrm{Var}_{\tilde p^{\,\beta}_k}(g_k)\ge0$, and the tilt coincides with
-the prior at $\beta=0$. Consequently, each round drives down an upper bound on
-the prior-average regret: the freezes convert an abstract appeal to saddle
-convergence into a concrete monotone improvement.
-
-The binding requirement is the pointwise condition. Improvement on average is
-insufficient for the stronger and more desirable claim, that the model ceases
-to lose ground \emph{anywhere} on the tilt; this requires that the update not
-improve one part of the tilted region at the expense of another. The
-characteristic failure mode is a LoRA rank too small to accommodate the entire
-tilted region, which is why the rank is treated as a swept hyperparameter and
-the regret profile is monitored at every round rather than only at
-termination.
-
-The rounds are deliberately asymmetric. Each round's improvement is assessed
-under its own tilt, and the subsequent round re-tilts toward the residual
-regret, so probability mass migrates to the next-hardest region as the current
-one is absorbed. The curriculum terminates when regret is uniform across the
-support of the prior, the intended fixed point of the procedure.
-
-\subsection{The post-training correspondence}\label{sec:rlhf}
-
-The assembled design (frozen reference model, scalar reward, anchored
-sampling distribution, parameter-efficient update) follows the RLHF
-template \cite{christiano2017,ouyang2022}, and the map is worth making exact,
-including the place where it fails.
-
-\begin{center}
+\begin{table}[t]
+\centering\small
+\caption{The post-training correspondence to RLHF.}\label{tab:rlhf}
 \begin{tabular}{ll}
 \toprule
-Post-training for LLMs & This work \\
+Post-training for LLMs & Tilted post-training of a TFM \\
 \midrule
-frozen reference policy $\pi_{\mathrm{ref}}$ & checkpoint $\theta_0$
-(round-start $\theta_k$) \\
-reward model $r(x,y)$ & regret $g_k=\ell_{\theta_k}-\lref$ \\
-prompt distribution & synthetic prior $p_{\phi_0}$ \\
-PPO/GRPO update & SNIS-reweighted supervised step on LoRA \\
-reward hacking guard & regret reward (noise floor cancels) \\
-$\KL(\pi\|\pi_{\mathrm{ref}})$ on the \emph{policy}
-& rank $r$ + anchor $\gamma\Lambda$ on the \emph{model} \\
---- & $\KL(\tilde p\|p_{\phi_0})$ on the \emph{data},
-absorbed as temperature \\
+frozen reference policy $\pi_{\mathrm{ref}}$ & released checkpoint $\theta_0$ \\
+reward model $r(x,y)$ & regret $g=\ltheta-\lref$ (frozen snapshot) \\
+prompt distribution & synthetic prior $p_0$ (or real corpus) \\
+policy-gradient update & importance-weighted supervised step \\
+$\KL(\pi\|\pi_{\mathrm{ref}})$ on the \emph{policy}, in the loss
+& L2-SP anchor or LoRA rank on the \emph{parameters} \\
+--- & $\KL(q\|p_0)$ on the \emph{data}, spent as temperature \\
 \bottomrule
 \end{tabular}
-\end{center}
+\end{table}
 
-The disanalogy is in the last two rows. RLHF's KL penalizes the trainable
-policy, so it appears in the loss; our data-side KL constrains the
-adversary's variable and is spent in the weights (Section~\ref{sec:entropic}),
-while the role of RLHF's policy-KL is played on our side by the rank
-constraint and the distillation anchor. One further difference favors the
-tabular setting. Our reward is not a learned proxy of human preference but
-the measured loss gap against the strongest classical competitor, the exact
-quantity benchmarks report, so reward misspecification, the chronic disease
-of RLHF, reduces here to the auditable adequacy of the reference fit.
+\paragraph{What we do not claim.} The previous version of this paper argued that a
+regret reward avoids collapse onto unlearnable, noise-dominated data, because
+model and reference share the noise floor. \emph{We never measured this}, and we
+drop it as a claim. It also does not cover the failure we do find
+(Section~\ref{sec:why}). Regret against an oracle is large on noiseless functions
+that are unlearnable from the context. The gap there comes from the
+reference knowing $\psi$, not from noise. We also drop the earlier
+per-round descent argument and the robust midpoint-ridge loss. Neither was
+tested.
 
-\section{Which Losses May Play: Proper Scoring Rules}\label{sec:proper}
+\subsection{Three estimators of the tilt}\label{sec:estimators}
 
-Everything so far is agnostic in the scoring rule $S$;
-Proposition~\ref{prop:tilt} holds for any bounded reward. One load-bearing
-claim is not free, however. The anti-collapse argument of
-Section~\ref{sec:whyregret} asserted that on unlearnable data the regret is near
-zero. That assertion is a property of the loss, and the exact requirement
-has a name.
+\paragraph{(a) Per-batch SNIS with an ESS rule.} On a batch of $B$ datasets the
+weights are $\hat w_i=e^{\beta g_i}/\sum_je^{\beta g_j}$. The inverse temperature $\beta$ is
+re-solved every step by bisection so that Kish's effective sample size
+$\ESS=1/\sum_i\hat w_i^2=B\,e^{-D_2(\hat q\|\hat p)}$ equals $\alpha B$, with
+$\alpha=\tfrac12$ \cite{kish1965,kong1992,martino2017}. $\ESS$ is
+non-increasing in $\beta$, so the root is unique. This estimator has three defects
+for our purpose \cite{levy2020largescaledro}. First, no dataset can be
+up-weighted by more than $B$, and the realized maximum is far lower. Second,
+re-solving $\beta$ per batch means there is no fixed target distribution. Third,
+the self-normalized gradient is biased by $O(1/B)$. When almost every regret in a
+batch is zero, the ESS rule sends $\beta$ to very large values on the remaining
+tiny differences (Section~\ref{sec:why}).
 
-A scoring rule is \emph{strictly proper} if its expected score
-$s(F,G)=\E_{Y\sim G}[S(F,Y)]$ satisfies $s(F,G)\ge s(G,G)$ with equality
-iff $F=G$; the induced divergence is $d_S(F,G)=s(F,G)-s(G,G)\ge0$.
+\paragraph{(b) Running normalizer with truncation.} We fix $\beta$ once. It is
+calibrated so that $\ESS=\tfrac12$ of a pool of 64 batches (1,024 datasets). We then
+replace the batch sum by a moving average of $e^{\beta g}$:
+% src: experiments/paper1/configs.py (s_synth_oracle_tilt_rn: beta_mode="running",
+%      running_window=64, weight_cap=20.0, calib_batches=64; batch_size=16);
+%      src/tabzz/priors/running_tilt.py (RunningNormalizer)
+\begin{equation}\label{eq:running}
+w_i=\frac{e^{u_i-\log\hat Z_t}}{B},\quad
+u_i=\min\big(\beta g_i,\ \log\hat Z_{t-1}+\log c\big),\quad
+\hat Z_t=(1-a)\hat Z_{t-1}+\frac aB\sum_i e^{u_i},
+\end{equation}
+with $a=1/64$ and cap $c=20$. The returned weights are also capped at $c/B$,
+i.e.\ $c$ times uniform. The weights average about $1/B$, so the optimizer still
+steps every batch at the scale of a plain mean.
 
-\begin{lemma}[Proper scoring rules compose with the tilt]\label{lem:proper}
-Let $S$ be strictly proper, and let $F_r$ denote the reference predictive
-on a given context. Then the conditional expected regret decomposes as
-\[
-\E\big[g_\theta(D)\,\big|\,D_{\mathrm{train}},x_{\mathrm{test}}\big]
-=d_S\big(F_\theta,\,G_0\big)\;-\;d_S\big(F_r,\,G_0\big),
-\]
-where $G_0$ is the true conditional law of the target. In particular:
-(a) on data where no predictor can beat the noise floor ($d_S\approx0$ for
-both), expected regret is $\approx0$ and the tilt assigns no extra mass,
-which is the anti-collapse property. The property is approximate and holds in
-conditional expectation: what it requires is not that the data be
-high-entropy but that the model's and reference's divergences from $G_0$ be
-\emph{comparable} there, so the gap cancels. On unlearnable data both are
-near the floor and this holds; on short contexts where a finite-capacity
-model and the reference need not reach the same divergence, it can fail, and
-Section~\ref{sec:collapse} floors the context length and ensembles the
-reference for exactly this reason.
-(b) the argument uses only strict propriety, so it holds verbatim for the
-log score, where $d_S=\KL$, and for CRPS, where $d_S$ is the squared
-Cram\'er distance (below);
-(c) for a non-proper loss the decomposition fails, the excess loses its
-meaning as distance from optimal, and the anti-collapse argument no longer
-applies.
+\begin{lemma}[Truncation bounds a batch's effect on $\hat Z$]\label{lem:trunc}
+Under \eqref{eq:running}, $\hat Z_t\le(1-a+ac)\,\hat Z_{t-1}$ for every batch.
+Without truncation ($u_i=\beta g_i$) the ratio $\hat Z_t/\hat Z_{t-1}$ is
+unbounded.
 \end{lemma}
 
 \begin{proof}
-Conditioning on the context and test input,
-$\E[S(F,y_{\mathrm{test}})\mid\cdot]=s(F,G_0)=s(G_0,G_0)+d_S(F,G_0)$ by
-the definition of $d_S$; subtracting the same identity for $F_r$ cancels
-the shared floor $s(G_0,G_0)$. Claims (a)--(c) follow from the display.
+Each $e^{u_i}\le c\,\hat Z_{t-1}$, so the batch mean is at most $c\,\hat Z_{t-1}$.
 \end{proof}
 
-\paragraph{CRPS, and the divergence it induces.} For regression the rule
-of choice is the continuous ranked probability score,
-\[
-\CRPS(F,y)=\int_{\mathcal Y}\big(F(z)-\mathbf 1[z\ge y]\big)^2dz,
-\]
-and the associated distance between CDFs is the squared Cram\'er distance,
-\[
-\dC(F,G)=\int_{\mathcal Y}\big(F(y)-G(y)\big)^2dy ,
-\]
-of which CRPS is the restriction of one argument to a Dirac:
-$\CRPS(F,y)=\dC(F,\delta_y)$. The two are linked by the Gneiting--Raftery
-identity \cite{gneiting2007},
-\begin{equation}\label{eq:gr}
-\E_{Y\sim G}\big[\CRPS(F,Y)\big]
-=\dC(F,G)+\int_{\mathcal Y}G(1-G)\,dy ,
-\tag{$\star$}
+The order of operations is what matters. Our first E2 run capped only the
+returned weights, so the batch mean that updated $\hat Z$ was unbounded. A single
+high-regret batch then raised $\log\hat Z$ from 0.96 to 5.71 within eight steps.
+For the rest of the window, every later weight was crushed to about 1/50 to 1/100 of
+uniform, which amounts to cutting the learning rate (Figure~\ref{fig:e2}).
+% src: docs/reports/2026-10-05-wrapup-results.md "The untruncated run";
+%      runs/wrapup/synth_oracle_tilt_rn/logs/s0_train_untruncated_z.log (attempt 2, steps 1-57)
+Truncation biases the estimate towards uniform. We log the cap rate.
+
+\paragraph{Pareto-$\hat k$ diagnostic.} We fit a generalized Pareto distribution to
+the largest of the last 1,024 raw (untruncated) log-weights and report its shape
+$\hat k$, as in Pareto-smoothed importance sampling \cite{vehtari2015psis}. Below
+0.7, the weights are light-tailed enough for reliable estimates. Above 0.7, the tilt asks for
+more than the prior covers. In the untruncated run, $\hat k$ was already 1.06 at
+the step where the normalizer jumped.
+% src: runs/wrapup/synth_oracle_tilt_rn/logs/s0_train_untruncated_z.log, step 17 (khat=1.0601)
+
+\paragraph{(c) Settings-level, unanchored tilt (RTFM-style).} We split the
+synthetic prior into $K=12$ generator-setting cells: 9 MLP-SCM cells by tercile
+of the noise scale and the weight-initialization scale, and 3 tree-SCM cells by
+noise tercile only, since the tree SCM ignores the initialization scale. These
+are the two hyperparameters that carry the most difficulty signal in the
+difficulty probe (Section~\ref{sec:oracle}). For each cell we keep an exponential
+moving average $\bar g_k$ of its mean regret (weight 0.1) and set
+$\pi_k\propto\exp(\beta\bar g_k)$, with $\beta$ chosen so that the ESS over cells is
+$K/2$. Each batch draws one cell from $\pi$, and training is uniform within the
+cell.
+% src: docs/reports/2026-10-05-wrapup-results.md (Setup, E3);
+%      src/tabzz/training/scheme/adversaries.py (FamilyMixtureAdversary, ema=0.1,
+%      ess_target_frac=0.5 defaults from src/tabzz/config/base.py)
+The weights are anchored to uniform over cells, not to the prior's own cell
+masses. This is RTFM's entropy constraint, since
+$H(\pi)=\log K-\KL(\pi\|\mathrm{unif})$. It is not a tilt of $p_0$. The
+dataset-level tilts (a) and (b) are anchored to $p_0$.
+
+\section{Experimental Setup}\label{sec:setup}
+
+\paragraph{Model and evaluation.} We post-train the released
+\texttt{tabicl-regressor-v2} checkpoint \cite{tabiclv2} with a CRPS loss over its
+999 quantiles. The test set is the BeyondArena collection of small IID regression
+tasks ($\le$10k rows), with 3 folds per task. It is scored once per selected
+checkpoint and never used for selection. Validation, for early stopping and model
+selection only, uses the 7 held-out tasks of OpenML suite 335. Training data and
+test tasks are disjoint by construction. An overlap guard checks target
+fingerprints, normalized names and column-name Jaccard similarity; it removed 18
+renamed copies of test sets from the corpus.
+% src: docs/reports/2026-09-27-post-training-report.md (Setup)
+Statistics are paired and task-level: seeds are averaged per split, the standard
+error is taken over tasks, and CIs are 95\% $t$-intervals. We also report the share of tasks on
+which the arm is better.
+
+\paragraph{Task 31 is excluded.} Task 31 (\texttt{qsar\_tid\_11}, 1,024 features)
+ran out of memory at evaluation when two jobs shared the GPU. Its checkpoints had
+already been pruned to save disk, so it could not be re-scored. We drop it from
+every arm and from the reference alike, which leaves \textbf{16 tasks}. On these
+16 tasks the released model (G1) scores 0.3521 mean CRPS; on all 17 it scores
+0.3470. The excluded task scores much better than the rest.
+% src: docs/reports/2026-10-05-wrapup-results.md (Setup)
+
+\paragraph{Pipeline check and audit.} At learning rate 0 the
+checkpoint-to-evaluation path reproduces the released model (0.2561 vs 0.2562
+on the original 7-task test set; 0.3470 on the 17 tasks).
+% src: docs/reports/2026-09-27-post-training-report.md, finding 1 (gate G1)
+An audit before these runs found that no earlier tilt result had tested the
+method. With $\beta$ fixed at 1 on regrets of about 0.03, the tilt had
+$\ESS\approx0.997$, so it was a no-op. Post-training re-used cached batches and
+memorized them. The evaluation could only resolve effects of about 0.054 CRPS.
+% src: docs/design/2026-09-24-d1-audit-and-reset-design.md, Section 1
+Every run reported here comes after the fixes. Each step draws a fresh batch,
+$\beta$ comes from the ESS rule or a fixed calibration, and the statistics are
+task-level.
+
+\paragraph{Arms.} Table~\ref{tab:arms} lists the arms. All use cosine learning
+rate schedules with 100 warm-up steps, validation every 100 steps, early
+stopping, and keep the best validation checkpoint. That checkpoint can be step
+0, the released model. Within a seed, a tilted arm in E1 and E2 draws the same
+batches as its uniform control, so only the weights differ. The E3 arms are
+paired with their control by seed index only: each draws its own cell sequence.
+% src: experiments/paper1/configs.py; docs/reports/2026-10-05-wrapup-results.md (Setup)
+
+\begin{table}[t]
+\centering\small
+\caption{Arms. Real-corpus arms: LoRA rank 16, half of each batch from the synthetic
+prior (replay), lr $10^{-4}$, batch 4, 1,024 rows, $\le$4,000 steps, patience 8.
+Synthetic arms: full fine-tuning with L2-SP 0.003, lr $10^{-6}$, batch 16, 512
+rows, 16 oracle draws per target, $\le$600 steps, patience 3. GBDT regret is
+cross-fitted and clamped at 0.}
+\label{tab:arms}
+% src: experiments/paper1/configs.py (_FULL_SPECS: g2_corpus_replay_lora,
+%      g3_corpus_tilt_lora, s_synth_*); regret_best = min(CatBoost RMSEWithUncertainty,
+%      HistGBR) per src/tabzz/priors/baselines/factory.py
+
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{llllc}
+\toprule
+Exp. & Arm & Reward / reference & Weights & Seeds \\
+\midrule
+E1 & uniform (\texttt{g2\_corpus\_replay\_lora}) & --- & uniform & 5 \\
+E1 & tilt (\texttt{g3\_corpus\_tilt\_lora}) & CatBoost (Gaussian) & SNIS, ESS $B/2$ & 5 \\
+E2 & synth uniform & --- & uniform & 5 \\
+E2 & tilt, running $\hat Z$ & oracle (MC) & running, $\beta=4.142$, cap 20 & 5 \\
+E2 & old SNIS tilt & oracle (MC) & SNIS, ESS $B/2$ & 3 \\
+E3 & cells uniform & --- & uniform over 12 cells & 5 \\
+E3a & cells, GBDT reward & best of CatBoost, HistGBR & $\pi\propto e^{\beta\bar g}$ & 5 \\
+E3b & cells, oracle reward & oracle (MC) & $\pi\propto e^{\beta\bar g}$ & 5 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\paragraph{Real corpus.} The real corpus contains 105 OpenML regression datasets
+($\ge$1,024 rows, $\ge$20 distinct targets), de-duplicated and screened against the
+test set.
+% src: docs/reports/2026-09-27-post-training-report.md (Setup, Splits)
+An earlier pilot trained on only the 10 dev tasks of suite 335. It made test
+CRPS worse ($+0.0072$ at lr $3\cdot10^{-6}$, $p=0.03$), and validation loss rose from the first
+check. Synthetic replay with LoRA cut the validation damage from $+12.8\%$ to
+$+0.3\%$, but it still did not beat the released model.
+% src: docs/reports/2026-09-27-post-training-report.md, findings 2-3
+More real data was the lever that helped.
+
+\section{Continued Training Helps a Little}\label{sec:helps}
+
+Table~\ref{tab:helps} and the left panel of Figure~\ref{fig:forest} show the
+uniform arms. Both data sources give the same small gain over the released
+model: 0.43\% from the real corpus and 0.47\% from the synthetic prior, each
+better on 75\% of tasks. On synthetic data, drawing one cell per batch instead
+of sampling datasets directly changes nothing (cells uniform $-$ synth uniform
+$=+0.00008$, CI $[-0.00010,+0.00026]$, $p=0.355$).
+% src: docs/reports/2026-10-05-wrapup-results.md, E3 table (base-distribution row)
+Every uniform seed improves on validation. The best steps of the real-corpus
+uniform arm are 200, 700, 100, 100 and 200.
+% src: docs/reports/2026-10-05-wrapup-results.md, E1 diagnostics bullets
+
+\begin{table}[t]
+\centering\small
+\caption{Uniform continued training vs the released model (G1). Diff = arm $-$ G1
+in mean CRPS (negative is better), 16 tasks, 5 seeds.}
+\label{tab:helps}
+% src: docs/reports/2026-10-05-wrapup-results.md (E1 table, E2 table, E3 table);
+%      runs/wrapup/{corpus_replay,synth_uniform,synth_cells_uniform}/
+\begin{tabular}{lrrcrr}
+\toprule
+Arm & diff & \% & 95\% CI & $p$ & tasks better \\
+\midrule
+real corpus, uniform & $-0.00153$ & $-0.43\%$ & $[-0.00283,-0.00023]$ & 0.024 & 75\% \\
+synthetic, uniform & $-0.00164$ & $-0.47\%$ & $[-0.00321,-0.00008]$ & 0.040 & 75\% \\
+synthetic cells, uniform & $-0.00156$ & $-0.44\%$ & $[-0.00300,-0.00013]$ & 0.034 & 75\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The gain is small, and its CIs nearly touch zero. It does confirm, at five seeds,
+the three-seed result of the earlier report ($-0.49\%$, $p=0.022$ on 17 tasks).
+% src: docs/reports/2026-09-27-post-training-report.md, finding 4
+Two unrelated data sources give the same gain. This suggests that the released
+checkpoint was not trained to convergence on its own prior, or that any further
+low-learning-rate training with an anchor helps slightly. Our data cannot tell
+these apart.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figs/forest.pdf}
+\caption{Paired CRPS differences with 95\% CIs over 16 tasks. Left: every arm vs
+the released model. Right: every tilt vs its matched uniform control. Blue: CI
+below zero; orange: CI above zero; gray: CI contains zero. Both panels share one
+axis. The tilt effects on synthetic data are an order of magnitude smaller than
+the gain from training at all.}
+\label{fig:forest}
+% src: paper/figs/make_figs.py (numbers hard-coded from docs/reports/2026-10-05-wrapup-results.md)
+\end{figure}
+
+\section{Tilts Do Not Help}\label{sec:tilts}
+
+Table~\ref{tab:tilts} compares every tilt with its matched uniform control. No
+tilt beats its control. On real data the tilt is worse. On synthetic data every
+difference is below $10^{-4}$ CRPS, and every CI is at most $7\times10^{-4}$
+wide. Against the released model, all five synthetic arms, tilted or not, land
+between $-0.44\%$ and $-0.47\%$ (Figure~\ref{fig:forest}).
+
+\begin{table}[t]
+\centering\small
+\caption{Each tilt vs its matched uniform control, and the cross-arm comparisons.
+16 tasks; 5 seeds except the old SNIS tilt (3).}
+\label{tab:tilts}
+% src: docs/reports/2026-10-05-wrapup-results.md (E1, E2, E3 tables). The E2-vs-E3b row
+
+%      is the one-off paired_task_level comparison noted under the E3 table.
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{lrrcrr}
+\toprule
+Comparison & diff & \% & 95\% CI & $p$ & tasks better \\
+\midrule
+E1 tilt $-$ E1 uniform & $+0.00091$ & $+0.26\%$ & $[+0.00017,+0.00165]$ & 0.019 & 38\% \\
+E2 running-$\hat Z$ tilt $-$ synth uniform & $+0.00004$ & $+0.01\%$ & $[-0.00029,+0.00037]$ & 0.793 & 62\% \\
+old SNIS tilt $-$ synth uniform & $+0.00001$ & $+0.00\%$ & $[-0.00030,+0.00032]$ & 0.942 & 62\% \\
+E3b (oracle) $-$ cells uniform & $-0.00002$ & $-0.01\%$ & $[-0.00021,+0.00017]$ & 0.819 & 56\% \\
+E3a (GBDT) $-$ cells uniform & $-0.00002$ & $-0.01\%$ & $[-0.00017,+0.00012]$ & 0.758 & 50\% \\
+\midrule
+E3b $-$ E3a (reward) & $+0.00000$ & $+0.00\%$ & $[-0.00025,+0.00025]$ & 0.993 & 62\% \\
+E2 $-$ E3b (anchored vs unanchored) & $-0.00002$ & --- & $[-0.00024,+0.00020]$ & 0.859 & 50\% \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\subsection{E1: the regret tilt on the real corpus}
+
+The tilt improves on the released model by less than uniform does ($-0.18\%$,
+$p=0.034$), and is worse than uniform by $0.26\%$ ($p=0.019$, better on only
+38\% of tasks).
+% src: docs/reports/2026-10-05-wrapup-results.md (E1 table)
+The weights are the only difference between the two arms, and they act rarely.
+In seeds 3 and 4, the only seeds logged at every step, 20.3\% and 18.4\% of
+steps are tilted. The mean ESS over the run is 0.90 and 0.91 of the batch.
+% src: docs/reports/2026-10-05-wrapup-results.md (E1 diagnostics table: 122/600, 184/1000,
+%      0.899, 0.909)
+Three of five tilt seeds return the released weights (best validation step 0),
+while every uniform seed improves on validation. Both arms see identical batches
+within a seed. Our reading is that small weight differences send the runs to
+different early-stopping points, which shows up as ``tilt worse than uniform''. We cannot
+separate this trajectory effect from a genuine cost of the weights, but neither
+reading gives a gain. Milder tilts in the earlier three-seed study (ESS 0.8 and
+0.9) gave the same result: about $-0.00044$ vs the released model, against
+$-0.00170$ for uniform (17 tasks).
+% src: docs/reports/2026-09-27-post-training-report.md, finding 5 table
+
+\subsection{E2: the oracle tilt with a running normalizer}\label{sec:e2}
+
+E2 replaces the per-batch SNIS of the earlier synthetic run with the truncated
+running normalizer. The earlier null might have been an artifact of tail
+compression and of $\beta$ being re-solved every step. The fix does not change
+the verdict. The old and new estimators both land within $10^{-4}$ of uniform and
+of each other (Table~\ref{tab:tilts}). Table~\ref{tab:e2diag} shows that the
+fixed estimator behaves as designed. $\log\hat Z$ stays in $[0.89,1.09]$ in every
+seed, so truncation is load-bearing: $w_{\max}$ sits near the cap of 20, and the
+cap fires on 1.3--3.9\% of logged steps. The mean ESS is 0.61--0.62. The weights
+are still heavy-tailed: $\hat k>0.7$ on 19--61\% of logged steps, depending on the
+seed. Calibration does not move: cov50/80/95 is 0.518/0.821/0.956 for the tilt
+and 0.515/0.818/0.956 for uniform. Every seed improves on validation (best step
+200--600).
+% src: docs/reports/2026-10-05-wrapup-results.md (E2 weight-diagnostics table and bullets)
+
+\begin{table}[t]
+\centering\small
+\caption{E2 weight diagnostics per seed (logged steps), $\beta=4.142$ throughout.
+$w_{\max}$ is the largest weight relative to uniform.}
+\label{tab:e2diag}
+% src: docs/reports/2026-10-05-wrapup-results.md (E2 weight diagnostics table);
+%      runs/wrapup/synth_oracle_tilt_rn/logs/lr1e-06_g0.003_s{0..4}_train.log
+\begin{tabular}{crrrrcr}
+\toprule
+seed & $w_{\max}$ med / max & cap fired & $\hat k$ med & $\hat k>0.7$ & $\log\hat Z$ range & best step \\
+\midrule
+0 & 3.52 / 19.68 & 1/64 & 0.23 & 12/63 (19\%) & [0.907, 0.999] & 200 \\
+1 & 3.17 / 19.69 & 2/77 & 1.27 & 46/76 (61\%) & [0.907, 1.086] & 300 \\
+2 & 2.96 / 19.72 & 2/77 & 1.01 & 40/76 (53\%) & [0.897, 1.029] & 600 \\
+3 & 3.15 / 19.67 & 3/77 & 0.30 & 19/76 (25\%) & [0.889, 1.036] & 600 \\
+4 & 3.12 / 19.34 & 1/77 & 0.58 & 28/76 (37\%) & [0.889, 1.007] & 500 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figs/e2_normalizer.pdf}
+\caption{E2, seed 0, first 200 steps. Blue: the truncated running normalizer
+used for all E2 results. Orange: the first attempt, which capped only the returned weights. It
+saw the same batches and was stopped deliberately at step 57. At step 17 a
+single high-regret batch raises $\log\hat Z$ from 0.96 to 5.71, and every later
+$w_{\max}$ falls to 0.036--0.07 of uniform. Truncation before the update
+(Lemma~\ref{lem:trunc}) keeps $\log\hat Z$ near 1.}
+\label{fig:e2}
+% src: paper/figs/make_figs.py reading runs/wrapup/synth_oracle_tilt_rn/logs/
+%      lr1e-06_g0.003_s0_train.log and s0_train_untruncated_z.log (attempt 2)
+\end{figure}
+
+\subsection{E3: the RTFM-style cell tilt}\label{sec:e3}
+
+Both cell-level tilts match the cells-uniform control, each other, and the
+dataset-level E2 tilt on the same oracle reward (Table~\ref{tab:tilts}). The
+anchored-vs-unanchored comparison, which RTFM does not run, is null:
+E2 $-$ E3b $=-0.00002$ ($p=0.86$). The two rewards push $\pi$ to opposite ends
+of the noise range (Figure~\ref{fig:e3}, Table~\ref{tab:e3diag}). In all five
+seeds, the oracle reward puts its largest single-cell share on a lowest-noise
+MLP cell (25--36\%). In all five seeds, the GBDT reward puts its largest share
+on the highest-noise tree cell (27--36\%). Yet the two arms do not differ on test
+($p=0.993$). Neither tilt collapses: the final entropy of $\pi$ stays at 79--88\%
+of $\log 12$. Calibration is unchanged (cov50/80/95 of 0.511/0.816/0.955 for E3b,
+0.512/0.818/0.956 for E3a, 0.514/0.817/0.955 for cells uniform).
+% src: docs/reports/2026-10-05-wrapup-results.md (E3 tables, diagnostics bullets)
+
+\begin{table}[t]
+\centering\small
+\caption{E3 diagnostics per seed: final entropy of $\pi$ as a share of $\log 12$,
+the top cell and its share, and the share of logged steps with zero clamped regret.}
+\label{tab:e3diag}
+% src: docs/reports/2026-10-05-wrapup-results.md (E3 diagnostics tables);
+%      runs/wrapup/synth_rtfm_{oracle,gbdt}/logs/
+\begin{tabular}{c lll lll}
+\toprule
+& \multicolumn{3}{c}{E3b (oracle reward)} & \multicolumn{3}{c}{E3a (GBDT reward)} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+seed & entropy & top cell & zero-regret & entropy & top cell & zero-regret \\
+\midrule
+0 & 79\% & \texttt{mlp\_n0\_i1} (25\%) & 0/87 & 85\% & \texttt{tree\_n2} (34\%) & 35/77 (45\%) \\
+1 & 88\% & \texttt{mlp\_n0\_i1} (36\%) & 0/77 & 84\% & \texttt{tree\_n2} (31\%) & 49/77 (64\%) \\
+2 & 88\% & \texttt{mlp\_n0\_i0} (36\%) & 0/77 & 88\% & \texttt{tree\_n2} (36\%) & 38/75 (51\%) \\
+3 & 84\% & \texttt{mlp\_n0\_i2} (30\%) & 0/77 & 87\% & \texttt{tree\_n2} (35\%) & 44/77 (57\%) \\
+4 & 83\% & \texttt{mlp\_n0\_i2} (30\%) & 0/77 & 83\% & \texttt{tree\_n2} (27\%) & 37/77 (48\%) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figs/e3_pi.pdf}
+\caption{E3 cell mass over training, averaged over the five seeds (steps logged
+by at least three seeds). Blue: the three lowest-noise MLP cells combined.
+Orange: the highest-noise tree cell. Gray: the other eight cells. Dotted lines:
+the uniform mass of each group (3/12, 1/12, 8/12).}
+\label{fig:e3}
+% src: paper/figs/make_figs.py reading runs/wrapup/synth_rtfm_{oracle,gbdt}/logs/*_train.log
+\end{figure}
+
+\section{Why the Tilt Has Nothing to Work With}\label{sec:why}
+
+The tilt can only help if its reward separates ``the model is improvable here''
+from everything else. By \eqref{eq:chain}, the regret against a reference splits
+into two parts:
+\begin{equation}\label{eq:split}
+\ltheta-\lref=\underbrace{(\ltheta-\ell^{\mathrm{Bayes}})}_{\text{improvable}}
++\underbrace{(\ell^{\mathrm{Bayes}}-\lref)}_{\text{reference's advantage or deficit}}.
 \end{equation}
-so expected CRPS equals distance-to-truth plus an $F$-independent noise
-floor. CRPS is therefore strictly proper with $d_S=\dC$, and
-Lemma~\ref{lem:proper} applies with the Cram\'er distance in the role KL
-plays for the log score.
+For a reference no better than Bayes, such as a GBDT, the second term is
+non-positive in expectation. For a near-Bayes model it outweighs the first term,
+and the clamp maps the sum to zero. For the oracle, the second term is the value
+of knowing $\psi$. It is non-negative, it can be large, no learner can attain
+it from the context, and it dominates the reward.
 
-The concrete head that emits a proper, non-crossing predictive realizing this
-CRPS is the subject of Section~\ref{sec:head}.
+\subsection{The GBDT reference is beaten almost everywhere}
 
-\begin{remark}[What is excluded]\label{rem:excluded}
-Distance-weighted ordinal cross-entropy on discretized targets is not
-proper; by Lemma~\ref{lem:proper}(c) it may not drive the curriculum. If a
-non-proper loss is required for some reason, the curriculum can fall back
-on a learning-progress reward $R=-\Delta_t\ltheta$, in which the reference
-cancels in the temporal difference. This trades one property for another:
-it dispenses with the reference, but reintroduces a \emph{moving} target
-(the reward now depends on two successive models) and loses the clean
-competitor-benchmark reading that is the point of the regret reward. We
-therefore treat it as an ablation, not the main path.
-\end{remark}
+On the real corpus about 80\% of logged steps have zero clamped regret on every
+dataset in the batch (seed 3: 80.2\%; seed 4: 81.9\%). Those steps get uniform
+weights whatever $\beta$ is.
+% src: docs/reports/2026-10-05-wrapup-results.md (E1 diagnostics bullets: 101/126, 104/127);
+%      docs/reports/2026-09-27-post-training-report.md ("Why the tilt has nothing to work with")
+On the remaining steps the regrets are tiny (about 0.006). The ESS rule then
+drives $\beta$ to a median of 42--101 and a maximum of 1,015--5,762, and at
+that scale the weights follow noise in the reference.
+% src: docs/reports/2026-10-05-wrapup-results.md (E1 diagnostics table, seeds 3-4)
+On the synthetic prior the GBDT reference fares slightly better. Clamped regret
+is zero on 45--64\% of logged E3a steps, but the per-cell mean regrets are all
+0.0004--0.0016 CRPS. The cell that E3a concentrates on (\texttt{tree\_n2},
+0.0008--0.0016) is not separated from the rest. A tilt over cells that
+differ by about 0.001 CRPS is a tilt over noise.
+% src: docs/reports/2026-10-05-wrapup-results.md (E3a diagnostics bullets)
+This matches the earlier observation that the released model beats CatBoost on
+essentially every synthetic dataset. Its prior is, to this reference, already
+solved.
+% src: docs/reports/2026-09-27-post-training-report.md ("Conceptual lessons")
 
-\section{The Output Head: A Proper, Non-Crossing Predictive}\label{sec:head}
+\subsection{The oracle reference is unattainable}\label{sec:oracle}
 
-A scoring rule only delivers what Section~\ref{sec:proper} promises if the
-model can emit the object the rule scores. For regression that object is a
-predictive CDF, and the way it is parametrized decides both whether the loss
-stays proper and whether its gradients are stable. We review the two
-representations in current use, their failure modes, and the head we adopt.
+The oracle reward has plenty of signal in the raw sense. Its regret is never
+exactly zero (0 zero-regret steps in E3b). In a local probe, the oracle regret was
+about 0.18 at 256 and 512 rows, about 30 times the Monte Carlo noise of the oracle
+CRPS, and positive on 90--96\% of datasets.
+% src: docs/reports/2026-10-05-wrapup-results.md (E3b diagnostics table: 0/77-0/87);
+%      git commit 6eb8a6c message (local oracle_probe, M=16)
+Three probes of the synthetic prior show what this signal measures. Each scores the
+released model against the oracle on fresh SCM instances
+(Table~\ref{tab:probes}).
 
-\paragraph{The discretization trap.} The dominant alternative bins the target
-and trains a softmax cross-entropy over the bins, turning regression into a
-multiclass problem; TabPFN and its successors take this route
-\cite{hollmann2023tabpfn,hollmann2025tabpfn2}. Cross-entropy on bins is the
-log score, which is strictly proper but \emph{local}: it depends only on the
-probability assigned to the bin that is realized, and is therefore blind to
-the ordering and the metric of $\mathcal Y$. A forecast that places its mass
-one bin from the truth is scored exactly like one that places it at the
-opposite end of the range \cite{distregeval2026}. Two costs follow. The log
-score's gradient is unbounded, so low-density observations contribute
-disproportionately large updates and its finite-sample optimization is less
-stable than that of CRPS, which weights all quantile levels equally
-\cite{distregeval2026}; and the number of bins and their edges are a nuisance
-discretization, trading resolution against the data available per bin. The
-obvious repair --- reintroducing the metric through a distance-weighted
-ordinal cross-entropy --- forfeits propriety (Remark~\ref{rem:excluded}), so
-by Lemma~\ref{lem:proper}(c) it can no longer drive the curriculum. CRPS keeps
-both the metric sensitivity and the propriety; its price is that the model
-must emit a valid predictive CDF, which is what the head below supplies.
+\begin{table}[t]
+\centering\small
+\caption{Probes of the oracle regret gap $\ltheta-\lorc$ of the released model on
+the synthetic prior. The probes were run once and are reported from their recorded
+output. They were not re-run for this paper.}
+\label{tab:probes}
+% src: experiments/paper1/difficulty_probe.py (300 instances x 3 reps),
+%      learnability_probe.py (200 instances, ctx 128/512/2048), hardness_probe.py
+%      (400 instances, T=512). Recorded output: session scratchpad logs difficulty.log,
+%      learn.log, hard.log (not committed); headline values also in
 
-\paragraph{Quantile heads and the crossing problem.} The proper alternative
-predicts quantiles under the pinball (quantile) loss
-$\mathrm{pinball}_\tau(q,y)=(y-q)\big(\tau-\mathbf 1[y<q]\big)\ge0$, whose
-integral over the levels recovers the CRPS~\cite{laio2007,gneitingranjan2011},
-\begin{equation}\label{eq:pinball}
-\CRPS(F,y)=2\int_0^1 \mathrm{pinball}_\tau\big(q_\tau,y\big)\,d\tau,
-\qquad q_\tau=F^{-1}(\tau)\,.
-\end{equation}
-The identity is exact, and follows from
-the defining integral by a split at $y$ and integration by parts: with
-\[
-\CRPS(F,y)=\int_{-\infty}^{y}\!F(z)^2\,dz
-+\int_{y}^{\infty}\!\big(1-F(z)\big)^2\,dz,
-\]
-integrating each tail by parts (taking $v=z-y$, so the boundary terms vanish
-whenever $F$ has a finite first moment) gives
-$2\int_{-\infty}^{y}(y-z)F\,dF+2\int_{y}^{\infty}(z-y)(1-F)\,dF$, and the
-substitution $\tau=F(z)$ turns this into the right-hand side of
-\eqref{eq:pinball}. Averaging the pinball loss over a grid
-$\tau_1<\dots<\tau_m$ \emph{is} therefore minimizing a discretized CRPS.
-TabICL~v2 does exactly this with $m=999$ levels \cite{tabiclv2}. When those
-levels are predicted as independent outputs, however, nothing enforces
-monotonicity. We observe that the predicted levels then cross on real data,
-$q_{\tau_{i+1}}<q_{\tau_i}$ for some $i$, so the implied $F_\theta$ is not a
-valid CDF. Crossing is structural, not an optimization artifact that more
-training removes. The objective $\sum_i\mathrm{pinball}_{\tau_i}(q_{\tau_i},y)$
-is separable across levels: each $q_{\tau_i}$ is pulled only toward the
-$\tau_i$-quantile of the target, with no term coupling neighbouring levels and
-hence nothing penalizing an inversion $q_{\tau_{i+1}}<q_{\tau_i}$. On a dense
-grid this guarantees trouble. Adjacent levels estimate almost the same
-quantile, so the true gap $q_{\tau_{i+1}}-q_{\tau_i}$ is of order $1/m$ and is
-swamped by the finite-sample noise in either estimate; with $m=999$ the
-independent outputs invert order routinely, most often in the tails, where
-data is scarce and that noise is largest --- exactly the regions the
-curriculum is meant to drive down.
+%      docs/design/2026-10-04-wrapup-analysis-paper-design.md ("Already-done diagnostics")
+%      and the probe docstrings.
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{lll}
+\toprule
+Probe & Quantity & Value \\
+\midrule
+Difficulty & ICC(1) of the gap across re-draws of one instance & 0.959 \\
+ & ICC(1) of the clamped gap & 0.956 \\
+ & CV $R^2$, HPs $\to$ instance-mean gap (boosting / ridge) & 0.082 / 0.193 \\
+ & CV $R^2$, HPs $\to$ single-draw gap (boosting / ridge) & 0.094 / 0.218 \\
+ & top HPs by importance & \texttt{init\_std} 0.27, \texttt{noise\_std} 0.22 \\
+\midrule
+Learnability & mean gap of hardest quartile at $n=128/512/2048$ & 0.434 / 0.386 / 0.344 \\
+ & mean gap of all instances at $n=128/512/2048$ & 0.189 / 0.145 / 0.121 \\
+ & hardest-quartile instances keeping $>$80\% of their gap at $n=2048$ & 80\% \\
+\midrule
+Hardness & Spearman(gap, oracle $R^2$) & 0.72 \\
+ & median oracle $R^2$, easiest / hardest quartile & $-0.032$ / 0.998 \\
+ & median $R^2$ in hardest quartile: RF / kNN / linear / TabICL & 0.033 / $-0.007$ / 0.004 / 0.024 \\
+ & CV $R^2$, data properties $\to$ gap & 0.908 \\
+\bottomrule
+\end{tabular}}
+\end{table}
 
-The standard remedy is to repair the output after the fact, sorting the
-predicted quantiles (TabICL~v2's default) or projecting them with isotonic
-regression \cite{tabiclv2}. We argue this is the wrong place to fix the
-problem. The correction is applied only at inference, so the model is still
-\emph{trained} through a loss evaluated on crossing outputs: the gradients
-never see the monotonicity constraint and the network is never discouraged
-from violating it. Worse, sorting is a non-differentiable rearrangement that
-reassigns predictions to levels, so the value the loss optimized for level
-$\tau_i$ is not in general the one reported there; the patched CDF can mask the
-miscalibration that produced the crossing rather than cure it. For our purpose
-the defect is decisive: the curriculum needs $F_\theta$ to be a genuine CDF
-\emph{during} training, so that the CRPS and the Cram\'er anchor are
-well-defined and regret means distance-to-truth --- which a test-time sort
-cannot provide.
+\paragraph{Difficulty belongs to the instance.} Re-drawing the causes and noise of
+a fixed SCM instance hardly changes its gap. The intra-class correlation is 0.96,
+so almost all variance in difficulty lies between instances. The sampled
+hyperparameters explain little of it: cross-validated $R^2$ of 0.08--0.22. The
+two hyperparameters that explain the most are the weight-initialization scale
+and the noise scale, which is why E3's cells split on them. Even so, in these
+models the hyperparameters explain at most about a fifth of the difficulty
+variance, and that bounds what a tilt over settings can target.
 
-The empirical case for nonetheless preferring the quantile/CRPS route to
-discretized cross-entropy is that proper-scoring objectives consistently win on
-probabilistic-regression metrics: fit head-to-head, a model trained to CRPS
-aligns better with the data-generating distribution at finite samples than the
-same architecture trained to the discretized log score (cross-entropy)
-\cite{distregeval2026}; fine-tuning a foundation model to a proper scoring
-rule improves the corresponding probabilistic metric across a benchmark suite
-\cite{scoringbench2026}; and foundation models with quantile/CRPS outputs
-dominate purpose-built conditional-density baselines, including discretized
-cross-entropy networks, on density-estimation metrics \cite{cdebench2026}.
+\paragraph{Hard instances stay hard.} Extending the context from 512 to 2,048 rows
+lowers the hardest quartile's mean gap only from 0.386 to 0.344. 80\% of these
+instances keep more than 80\% of their gap. More data from the same function
+does not make it learnable at these sizes. A tilt towards these instances
+spends its budget where the model cannot improve.
 
-\paragraph{A median-anchored monotone head.} We eliminate crossing by
-construction, rather than by a penalty or a post-hoc sort. Guaranteeing
-monotonicity by cumulating non-negative (softplus or ReLU) increments is a
-standard device, used in non-crossing composite quantile
-networks \cite{hatalis2019noncrossing}, non-decreasing quantile-function
-networks in distributional RL \cite{zhou2021nondecreasing}, and
-non-crossing quantile networks \cite{shen2025noncrossing}. We adapt it with a
-\emph{median-anchored, outward} cumulation, which improves gradient
-conditioning, and apply it inside a tabular foundation model
-trained to CRPS. The head emits the
-median quantile $q_{\tau_c}$ (with $\tau_c=\tfrac12$, an exact level since $m$
-is odd) together with non-negative increments, and accumulates them
-\emph{outward from the median},
-\begin{equation}\label{eq:head}
-q_{\tau_{c+j}}=q_{\tau_c}+\sum_{l=1}^{j}\mathrm{softplus}(a_l),
-\qquad
-q_{\tau_{c-j}}=q_{\tau_c}-\sum_{l=1}^{j}\mathrm{softplus}(b_l),
-\qquad j=1,\dots,\tfrac{m-1}{2}.
-\end{equation}
-Because every increment is non-negative, $q_{\tau_1}\le\dots\le q_{\tau_m}$
-holds identically, $F_\theta$ is a genuine CDF, and the crossing rate --- a
-reported metric for current models --- is exactly zero. Both the CRPS by the
-quadrature \eqref{eq:pinball} and the Cram\'er anchor \eqref{eq:anchor} are
-then closed-form in the quantile vector.
+\paragraph{What makes an instance hard.} The gap tracks the oracle's $R^2$
+(Spearman 0.72). In the hardest quartile the oracle explains a median 99.8\% of the
+target's variance, while a random forest, $k$-NN, a linear model and TabICL
+itself all explain about none of it. These are near-noiseless functions that
+look like noise to every learner given 512 rows. Their oracle regret is the
+right-hand term of \eqref{eq:split}, not the left. The data properties predict
+the gap well (CV $R^2=0.91$). The difficulty is therefore real and measurable
+per instance, but no learner can attain it.
 
-Anchoring at the median, rather than at the lowest level as a one-sided
-cumulation would, deliberately shapes where the model spends capacity. The
-median output is shared by every quantile in \eqref{eq:head}, so it
-accumulates a gradient contribution from all $m$ pinball terms, whereas the
-increment at level $\tau_{c\pm j}$ enters only the levels at or beyond it.
-Learning signal is thus concentrated at the center of the distribution and
-tapers into the tails --- matching the data, which is densest near the median
-and sparse at the extremes, so the well-estimated center is updated most often
-and the data-starved tails are perturbed least. The construction also halves
-the depth of the cumulative sum, from $m$ steps in a one-sided head to at most
-$(m-1)/2$ from the center, so a tail quantile no longer accumulates the error
-of every interior increment and the head's gradients are better conditioned.
-None of this changes the objective: \eqref{eq:head} is a reparametrization of
-the same quantile vector, so the CRPS being minimized is unchanged and the
-stability comes for free.
+\paragraph{Consequence for the tilts.} The oracle reward points at the
+lowest-noise MLP cells (E3b), which is where near-noiseless but unlearnable
+functions live. The GBDT reward points at the highest-noise tree cells (E3a),
+on a signal of about 0.001 CRPS. Neither shift reaches a set of datasets on which
+training changes the held-out result. E3a and E3b differ by $0.00000$ on test.
+The anchored E2 tilt, which can re-weight individual datasets, does no better.
+We did not log which datasets E2 up-weights, but its reward is the same oracle
+regret, so we expect it to favor the same unattainable instances.
 
-\paragraph{Initialization: the increments need a negative bias.} The
-cumulation \eqref{eq:head} is degenerate at initialization unless the softplus
-pre-activations are biased, for a reason specific to the dense grid. Adjacent
-predicted quantiles are separated by $\delta_l=\mathrm{softplus}(z_l)$ for a
-pre-activation $z_l$, so the implied predictive density at that level is
-$f\approx\Delta\tau/\delta_l$ with $\Delta\tau=1/(m-1)$: the increment scale
-\emph{is} the inverse density. Two limits are degenerate: $\delta_l\to0$ sends
-$f\to\infty$ (a point mass at the median), and $\delta_l\to\infty$ sends
-$f\to0$ (mass leaves the window, $F_\theta\equiv\tfrac12$). A zero-initialized
-output layer gives $z_l\approx0$, hence $\delta_l=\mathrm{softplus}(0)=\ln2
-\approx0.69$ uniformly; summed over the $(m-1)/2\approx499$ steps to each tail
-(at $m=999$) this places the extreme quantiles at $\pm499\ln2\approx\pm346$, a
-predictive of spread $\approx700$ against standardized, unit-scale targets.
-Inside the target window the CDF barely departs from $\tfrac12$, so the CRPS is
-both enormous (in our runs $\approx58$ in standardized target units) and,
-because the predictive is essentially fixed and target-independent, nearly
-identical on every dataset. The second effect is the damaging one here: a
-constant per-dataset loss makes the regret constant, the tilt uniform, and the
-curriculum vacuous --- there is nothing to concentrate on. The head defect thus
-does not merely inflate the loss scale, it silently disables the entire scheme.
+\section{Lessons}\label{sec:lessons}
 
-We therefore initialize each increment logit with a negative bias, so the
-initial increments reproduce a sensible reference scale. Solving
-$\mathrm{softplus}(b)=\delta_{\mathrm{ref}}$ gives
-$b=\log\!\big(e^{\delta_{\mathrm{ref}}}-1\big)$; a uniform bias $b\approx-5$
-gives $\delta=\mathrm{softplus}(-5)\approx0.0067$, half-width
-$\approx499\times0.0067\approx3.4$, and spread $\approx6.8$, restoring
-unit-scale predictives and dropping the CRPS to $\approx0.7$, now varying
-across datasets so the tilt regains signal. The per-level refinement
-$b_l=\log\!\big(e^{\,\Phi^{-1}(\tau_l)-\Phi^{-1}(\tau_{l-1})}-1\big)$ reproduces
-a standard-normal predictive exactly. The bias also keeps $z_l$ clear of the
-collapse region: since $\mathrm{softplus}'(z)=\sigma(z)$, the point-mass limit
-$\delta_l\to0$ ($z_l\to-\infty$) has vanishing gradient $\sigma(z_l)\to0$ and
-is a trap, whereas a finite negative bias leaves the increments adaptable.
+\paragraph{A tilt needs an attainable reference.} The reward should measure the
+left-hand term of \eqref{eq:split}, the part a learner could close. Two
+candidates avoid both failures seen here. The first is the model's own
+prediction at a larger context, an attainable target by construction, which
+measures how much more data would help. The second is learning progress, the
+recent drop in a dataset's or instance's loss, as in Graves et
+al.\ \cite{graves2017acl} and Prioritized Level Replay \cite{jiang2021plr}.
+Neither is a benchmark gap. Both are zero where nothing can be learned.
 
-\section{The Assembled Objective}\label{sec:final}
+\paragraph{Control the instance, not the hyperparameters.} With an ICC of 0.96
+and $R^2\le0.22$ from hyperparameters, a tilt over settings or cells controls
+little of the difficulty. Instance replay, which keeps and re-draws from SCM
+instances found to be hard but learnable, targets the level at which difficulty
+lives.
 
-Algorithm~\ref{alg:posttrain} named the inner-loop objective but did not write
-it out; we do so here. Three ingredients, each derived earlier, combine into a
-single loss: the softmax-of-regret weights \eqref{eq:snis} that realize the KL
-trust region (Sections~\ref{sec:dro}--\ref{sec:entropic}); the CRPS loss
-emitted by the monotone head (Sections~\ref{sec:proper}--\ref{sec:head}); and
-the distillation anchor \eqref{eq:anchor}, which together with the LoRA rank
-holds the update in a neighborhood of the checkpoint. In round $k$, on a
-tilted batch $D_1,\dots,D_N\sim p_{\phi_0}$ and an un-tilted anchor batch
-$D'_1,\dots,D'_M\sim p_{\phi_0}$, the parameters $\theta=\theta_0+BA$ descend
-\begin{equation}\label{eq:final}
-\boxed{\;
-\hat{\mathcal L}(\theta)
-=\sum_{i=1}^{N}
-\underbrace{\frac{e^{\beta_kg_k(D_i)}}{\sum_je^{\beta_kg_k(D_j)}}}_{
-\text{softmax of frozen regrets}}
-\CRPS\big(F_\theta,y_i\big)
-+\frac{\gamma}{M}\sum_{m=1}^{M}
-\dC\big(F_\theta,F_{\theta_0}\big)\Big|_{D'_m},
-\;}
-\end{equation}
-with $\beta_k$ set per batch by $\ESS=\alpha N$ (Lemma~\ref{lem:ess}). Each
-term maps to a trust region established earlier. The weights are the KL trust
-region of Section~\ref{sec:dro}, spent at the adversary's optimum
-(Section~\ref{sec:entropic}); that they are constants with respect to $\theta$
-is exact for two independent reasons (Proposition~\ref{prop:danskin} and
-Freeze~2). The anchor and the rank of $BA$ are the soft and hard forms of the
-parameter trust region. Setting $\gamma=0$ and $\alpha=1$ recovers vanilla
-continued training on the prior; each knob opens one trust region. A further,
-optional robustness term acting on the model's predictive distribution adds a
-midpoint ridge inside the bracket; it is developed self-contained in
-Appendix~\ref{sec:cramer} and is off ($\eta=0$) by default.
+\paragraph{The estimator matters for correctness, not for this conclusion.}
+Per-batch SNIS and the running normalizer reach the same null, and so do the
+anchored and unanchored variants. The truncation fix was needed. Without it, one
+batch silently cuts the learning rate by two orders of magnitude for the rest
+of the normalizer's window. Logging $\log\hat Z$, the cap rate and $\hat k$ caught
+this within the first 20 steps.
 
-\section{Why It Does Not Collapse}\label{sec:collapse}
+\paragraph{Future work.} We plan to test self-regret at a larger context and learning-progress rewards with
+instance replay, on the regimes where the released model loses more often. These
+include non-IID (temporal, grouped) tasks and large tasks whose context must be
+truncated.
 
-The safeguards were not added by hand; each appeared at the step where its
-failure mode did.
-\begin{enumerate}
-\item \textbf{Regret reward} (Section~\ref{sec:whyregret},
-Lemma~\ref{lem:proper}). Pure-noise data carries a large loss but, in
-expectation, near-zero regret, so the adversary is not paid for the
-unlearnable. This is argued, not yet measured
-(Section~\ref{sec:whyregret}), and it requires rejecting degenerate datasets
-before the reference scores them. The residual
-caveat is inherited from the reference: on very short contexts a weak or
-overfit reference can manufacture spurious regret. We mitigate by flooring
-the context length of the reference fit, ensembling the reference, and
-sanity-checking against the oracle baseline where $\psi$ is available.
-\item \textbf{Trust regions on every player.} KL on the data law, spent as
-the softmax temperature and realized per batch as the R\'enyi-2/$\ESS$
-radius (Lemma~\ref{lem:ess}); rank and anchor on the parameters. (An
-optional Cram\'er trust region on the predictive law adds the midpoint ridge
-of Appendix~\ref{sec:cramer}.) No player is unbudgeted.
-\item \textbf{Self-correction across rounds} (Section~\ref{sec:descent}). As
-the model absorbs the tilted region its regret there falls, and the next
-round's tilt migrates onward. The curriculum exhausts itself when regret
-is flat across the prior's reachable support.
-\end{enumerate}
-A by-product worth reporting: the datasets that carry persistent positive
-regret at the end of post-training localize systematic blind spots,
-regimes where the competitor's inductive bias beats in-context learning or
-where the hand-designed prior under-trains competence. Clustering and
-naming them provides diagnostics for the next pretraining run at no extra
-cost.
+\section{Limitations}\label{sec:limits}
 
-\section{Experiments (Pre-Registered Plan)}\label{sec:experiments}
-
-\emph{To be populated; the design is fixed in advance.}
-
-\paragraph{Checkpoint and baselines.} Post-training applies to the
-released TabICL~v2 checkpoint \cite{tabiclv2}. Baselines: vanilla
-TabICL~v2; current TabPFN; the tuned GBDT ensemble (the reference itself,
-as a floor); and, as the ablation that isolates the contribution,
-TabICL~v2 continued-trained on un-tilted synthetic data at exactly matched
-compute.
-
-\paragraph{Grid.} Prior $\in$ \{uniform, SNIS tilt, tilt $+$ shaping
-(Section~\ref{sec:shaping})\}; reward $\in$ \{GBDT regret, oracle regret,
-learning progress\}; loss $\in$ \{v2 pinball (control), CRPS $+$ monotone
-head, $+$ ridge with $\eta$ sweep\}; update $\in$ \{LoRA
-$r\in\{4,16,64\}$, full fine-tuning of the last block\}; anchor
-$\gamma\in\{0,>0\}$. Three seeds on the headline cell.
-
-\paragraph{Metrics.} CRPS and NLL (primary), RMSE (secondary); quantile
-crossing rate (identically zero for our head; reported for baselines); PIT
-calibration across $\eta$; and the regret panel, i.e.\ the distribution of
-per-dataset regret against the GBDT reference before and after
-post-training, on TabArena-regression and the proper-scoring evaluation
-suites \cite{distregeval2026,scoringbench2026,cdebench2026}, plus a
-uniform synthetic holdout. Success criterion: positive-regret mass
-shrinks, and the no-regression panel of Section~\ref{sec:post} does not degrade.
-
-\section{Discussion}\label{sec:discussion}
-
-\paragraph{What post-training cannot fix.} The procedure adapts parameters
-in a low-rank neighborhood of the checkpoint, on data the released prior
-can generate. Regret rooted in capabilities the frozen embedding stages
-cannot represent, or in data the prior cannot produce, is out of reach.
-The persistent-regret clusters of Section~\ref{sec:collapse} are the diagnostic
-handoff to the next pretraining run, where architectural revisions belong;
-we keep those outside this paper's scope.
-
-\paragraph{Limitations.} The regret reward inherits the reference's blind
-spots where model and reference share them, muting the signal there.
-``Regret zero'' means parity with the competitor, not Bayes-optimality,
-since the Bayes baseline remains uncomputed. SNIS bias at finite batch
-size is controlled but not eliminated by ESS targeting. And
-the descent argument of Section~\ref{sec:descent} rests on an assumption,
-pointwise descent on the tilted support, that rank-limited updates can
-violate; this is detectable in the per-round regret panel but not excluded a
-priori.
-
-The tilt also reweights \emph{whole datasets}, not rows, so a dataset that is
-easy on average but contains a hard sub-region cannot be targeted within the
-dataset. We regard dataset-level granularity as the natural unit here rather
-than a defect: the prior samples datasets, and the reward (regret against a
-reference fit on the same context) is a dataset-level quantity. Pushing the
-tilt to row-level sampling is a genuine extension, noted as an open question
-above, and a real ceiling on the method's reach until it is taken.
-
-\paragraph{Open questions.} Whether persistent-regret clusters correspond
-to nameable phenomena; whether the tilt can be pushed to row-level
-sampling rather than the structural prior; how far an $\ESS$ schedule
-(annealing $\alpha$) emulates a full curriculum schedule; and whether
-refreshing the reference with the improved model itself, in the manner of
-self-play and expert iteration \cite{anthony2017expertiteration,silver2017alphazero},
-yields further gains or an instability.
-
-\appendix
-
-\section{A Robust Variant of the Loss, by the Same Recipe}\label{sec:cramer}
-
-This appendix develops the optional robustness term referred to in
-Section~\ref{sec:final}, self-contained. Start from what plain CRPS training
-does. By the Gneiting--Raftery identity \eqref{eq:gr}, expected CRPS is the
-Cram\'er distance from the model's CDF $F_\theta$ to the conditional law $G_0$
-the data were drawn from, plus an $F$-independent noise floor; the minimizer
-is therefore $F_\theta=G_0$. CRPS, in other words, instructs the model to
-match $G_0$ exactly. That is the right instruction only if $G_0$ is the truth.
-In synthetic pretraining it is not: $G_0$ is whatever label-noise the prior
-designer baked in --- its shape, scale, and tails are arbitrary modeling
-choices --- so matching it to the last detail risks fitting an artifact of the
-prior rather than anything real. The robustness term hedges against exactly
-this. It reuses the trust-region argument of the main text, which there
-constrained the \emph{data} distribution, and points it instead at the model's
-\emph{predictive label} distribution: rather than score against the nominal
-$G_0$, score against the worst conditional law $G$ within a budget of it. The
-term is strictly optional --- the procedure of Section~\ref{sec:post} is
-complete with plain CRPS --- and, as we now show, its worst case has a closed
-form that reduces to a simple ridge.
-
-The adversary below is maximized
-over bounded measurable $G$, dropping the constraint that $G$ be a valid
-(monotone, $[0,1]$) CDF (Remark~\ref{rem:cdf}); the result is a
-regularizer with a distributionally robust interpretation under this
-relaxation rather than a true predictive-law DRO. Operationally it is
-an $L^2$ shrinkage toward the uninformative midpoint, used at small $\eta$,
-with $\eta=0$ the default.
-
-Because the perturbed object is a distribution on the ordered real line,
-naturally represented by a CDF, the appropriate budget is not KL (which is
-blind to the order and to how far mass moves) but the squared $L^2$ distance
-between CDFs: the Cram\'er distance, which \eqref{eq:gr} has already identified
-as the divergence paired with CRPS. The same symmetry consideration that
-selected KL on the unordered dataset space selects Cram\'er here.
-
-\begin{proposition}[The Cram\'er adversary buys a midpoint ridge]
-\label{prop:ridge}
-Fix a dataset $D$, abbreviate $F_\theta=F_\theta(\cdot\mid D)$ and
-$G_0=G_0(\cdot\mid D)$, and consider
-\[
-V_\eta(F_\theta)
-=\sup_{G}\ \E_{Y\sim G}\big[\CRPS(F_\theta,Y)\big]
--\tfrac{1}{2\eta}\,\dC(G,G_0),
-\]
-the supremum over bounded measurable $G$ on $\mathcal Y$ (CDF validity is
-discussed in Remark~\ref{rem:cdf}). The maximizer is unique,
-\[
-G^\star=G_0+\eta\,(1-2F_\theta),
-\]
-and the value is the nominal expected CRPS plus a ridge penalizing
-distance from the uninformative midpoint:
-\[
-V_\eta(F_\theta)
-=\E_{Y\sim G_0}\big[\CRPS(F_\theta,Y)\big]
-+2\eta\,\big\|F_\theta-\tfrac12\big\|_{L^2(\mathcal Y)}^2 .
-\]
-\end{proposition}
-
-\begin{proof}
-By \eqref{eq:gr} and expansion of the Cram\'er term,
-\[
-\E_{Y\sim G}\big[\CRPS(F_\theta,Y)\big]
-=\int(F_\theta-G)^2+\int G(1-G)
-=\int F_\theta^2+\int G\,(1-2F_\theta):
-\]
-the $\int G^2$ terms cancel (the noise floor's concavity in $G$ offsets
-the distance term's convexity), leaving an objective linear in $G$. The
-supremum of a linear functional minus the quadratic penalty separates
-pointwise in $y$: maximize over $u=G(y)$
-\[
-u\big(1-2F_\theta(y)\big)-\tfrac{1}{2\eta}\big(u-G_0(y)\big)^2,
-\]
-a strictly concave parabola with unique maximizer
-$u^\star=G_0(y)+\eta(1-2F_\theta(y))$, which is $G^\star$. Substituting
-back and using the first display in reverse,
-\[
-V_\eta=\E_{G_0}\big[\CRPS(F_\theta,Y)\big]
-+\eta\!\int(1-2F_\theta)^2-\tfrac{\eta}{2}\!\int(1-2F_\theta)^2
-=\E_{G_0}\big[\CRPS(F_\theta,Y)\big]
-+\tfrac{\eta}{2}\!\int(1-2F_\theta)^2,
-\]
-and $\tfrac{\eta}{2}(1-2F_\theta)^2=2\eta(F_\theta-\tfrac12)^2$.
-\end{proof}
-
-The ridge has a transparent reading. The CDF $F_\theta\equiv\tfrac12$ is the
-maximally non-committal forecast, spread out and confident of nothing, and the
-penalty $2\eta\|F_\theta-\tfrac12\|^2$ charges the model for departing from it
---- that is, for being confident. That this is what robustness buys can be read
-off the adversary's optimal move $G^\star=G_0+\eta(1-2F_\theta)$: where the
-model commits ($F_\theta$ near $0$ or $1$, so $|1-2F_\theta|$ is large) the
-adversary shifts the data law hardest, toward where the model placed least
-mass; where the model hedges ($F_\theta\approx\tfrac12$) the perturbation
-vanishes and the adversary gains nothing. The adversary attacks confidence, so
-the robust response is calibrated under-confidence, with $\eta$ trading
-sharpness for robustness.
-
-Since we observe one draw $y_{\mathrm{test}}\sim G_0(\cdot\mid D)$ per
-dataset, the per-sample loss
-\begin{equation}\label{eq:ridgeloss}
-\ell^{\,\eta}_\theta(D)
-=\CRPS\big(F_\theta(\cdot\mid D),y_{\mathrm{test}}\big)
-+2\eta\,\big\|F_\theta(\cdot\mid D)-\tfrac12\big\|_{L^2(\mathcal Y)}^2
-\end{equation}
-is an unbiased estimate of $V_\eta(F_\theta)$. With the monotone head both
-terms are closed-form: quadrature for the CRPS, a fixed $y$-grid for the
-ridge.
-
-\begin{remark}[CDF validity of the adversary]\label{rem:cdf}
-The unconstrained maximizer $G^\star$ is a valid CDF whenever $\eta$ is
-small relative to the slope of $G_0$; for larger $\eta$ the unconstrained
-value is an upper bound and the true adversary is its projection onto the
-CDF set. Since the ridge is used as a training term at small $\eta$, the
-unconstrained form is the relevant one.
-\end{remark}
-
-\begin{remark}[A robustness--sharpness dial; keep $\eta$ small]
-\label{rem:underconf}
-The ridge shrinks $F_\theta$ toward the uninformative midpoint, so
-robustness to the confidence attack is bought with underconfidence. We
-treat $\eta=0$ as the default and report calibration (PIT histograms)
-across an $\eta$ sweep, so that the trade-off is exhibited rather than
-hidden.
-\end{remark}
-
-\begin{remark}[The reward uses the un-ridged score]\label{rem:reward-ridge}
-The ridge depends on $\theta$ but not on $y_{\mathrm{test}}$, and the
-reference has no ridge. Including it in the regret would add
-$2\eta\|F_\theta-\tfrac12\|^2$ to $g$, tilting toward datasets where the
-model is merely sharp, regardless of whether it is wrong, and corrupting
-the curriculum signal. The reward \eqref{eq:frozenreward} therefore uses
-plain CRPS for both model and reference; the ridge enters only the descent
-objective. By Remark~\ref{rem:shift} a dataset-independent ridge magnitude
-would cancel anyway; it is the dataset-dependent variation that must be
-kept out.
-\end{remark}
-
-\paragraph{The robust objective.} Folding \eqref{eq:ridgeloss} into the
-assembled objective \eqref{eq:final} adds the ridge inside the bracket, giving
-the round-$k$ objective in its robust form,
-\begin{equation}\label{eq:final-robust}
-\hat{\mathcal L}_\eta(\theta)
-=\sum_{i=1}^{N}
-\frac{e^{\beta_kg_k(D_i)}}{\sum_je^{\beta_kg_k(D_j)}}
-\Big[\CRPS\big(F_\theta,y_i\big)
-+2\eta\big\|F_\theta-\tfrac12\big\|^2\Big]
-+\frac{\gamma}{M}\sum_{m=1}^{M}
-\dC\big(F_\theta,F_{\theta_0}\big)\Big|_{D'_m},
-\end{equation}
-identical to \eqref{eq:final} except for the $2\eta\|F_\theta-\tfrac12\|^2$
-term, with the regret in the weights still using the un-ridged CRPS
-(Remark~\ref{rem:reward-ridge}). Setting $\eta=0$ recovers \eqref{eq:final}.
+\begin{itemize}
+\item \textbf{One model.} All results are for \texttt{tabicl-regressor-v2}. We
+make no claim about other tabular foundation models or about classification,
+where RTFM reports gains.
+\item \textbf{One test regime.} The test tasks are IID and have at most 10k rows.
+On real data, the model loses to trees on about 10\% of small IID datasets,
+and more often on non-IID and large tasks. Small IID tasks are therefore where a
+tilt has least to gain. Non-IID and large tasks are untested.
+% src: docs/reports/2026-09-27-post-training-report.md ("Conceptual lessons")
+\item \textbf{16 of 17 tasks.} Task 31 is excluded from every comparison because
+its evaluation ran out of memory and the checkpoints were pruned. The reason is
+operational, not methodological. The exclusion is applied identically to every arm and to
+the reference.
+\item \textbf{Small effects.} The uniform gain is about 0.45\%, and its CIs nearly
+touch zero. The nulls are tight (CI widths $\le7\times10^{-4}$ CRPS), but they rule
+out only effects of that size, on this test set.
+\item \textbf{Heavy-tailed E2 weights.} Even after the fix, $\hat k>0.7$ on
+19--61\% of logged steps. Some of E2's weight estimates are in the
+high-variance regime, and truncation biases them towards uniform.
+\item \textbf{E3 pairing.} The E3 arms are paired with their control by seed index
+only, not by identical batches. E1 and E2 share batches within a seed.
+\item \textbf{Early stopping and logging.} Every reported checkpoint is selected on
+validation, not taken at a fixed step. E1 seeds 0--2 log diagnostics only every 500
+steps, so E1's per-step statistics rest on seeds 3 and 4.
+\item \textbf{Probes.} The three probes use the released model at one training
+context. Their numbers come from a single run each and are not part of the
+seeded evaluation.
+\item \textbf{The untruncated run} that documents the instability is a single
+seed, stopped deliberately at step 57 and never evaluated. It illustrates the
+mechanism, not a result.
+\end{itemize}
+% src (limitations): docs/reports/2026-10-05-wrapup-results.md (Limitations)
 
 \begin{thebibliography}{99}
 \itemsep2pt
@@ -1816,6 +886,12 @@ arXiv:2602.11139, 2026.
 Y.~Wu, D.~L.~Bergman.
 Zero-shot meta-learning for tabular prediction tasks with adversarially
 pre-trained transformer. \emph{ICML}, 2025. arXiv:2502.04573.
+
+\bibitem{rtfm2025}
+Peroni, Le, Sheinin.
+Robust tabular foundation models. AAAI 2026 workshop \emph{Shaping Responsible
+Synthetic Data in the Era of Foundation Models}. arXiv:2512.03307, 2025.
+(Author first names to be confirmed.)
 
 \bibitem{mitra2025}
 X.~Zhang, D.~C.~Maddix, J.~Yin, N.~Erickson, A.~F.~Ansari, B.~Han, S.~Zhang,
@@ -1854,72 +930,20 @@ foundation models. arXiv:2609.06912, 2026.
 I.~Rubachev, A.~Kotelnikov, N.~Kartashev, A.~Babenko.
 On finetuning tabular foundation models. arXiv:2506.08982, 2025.
 
-\bibitem{exploringFT2026}
-Exploring fine-tuning for tabular foundation models. arXiv:2601.09654,
-2026. (Author list not verified at time of writing --- confirm before
-submission.)
-
-\bibitem{hu2022lora}
-E.~Hu, Y.~Shen, P.~Wallis, Z.~Allen-Zhu, Y.~Li, S.~Wang, L.~Wang, W.~Chen.
-LoRA: Low-rank adaptation of large language models. \emph{ICLR}, 2022.
-
 \bibitem{gneiting2007}
 T.~Gneiting, A.~E.~Raftery.
 Strictly proper scoring rules, prediction, and estimation.
 \emph{JASA}, 102(477):359--378, 2007.
-
-\bibitem{laio2007}
-F.~Laio, S.~Tamea.
-Verification tools for probabilistic forecasts of continuous hydrological
-variables. \emph{Hydrology and Earth System Sciences},
-11(4):1267--1277, 2007.
-
-\bibitem{gneitingranjan2011}
-T.~Gneiting, R.~Ranjan.
-Comparing density forecasts using threshold- and quantile-weighted scoring
-rules. \emph{Journal of Business \& Economic Statistics},
-29(3):411--422, 2011.
 
 \bibitem{hu2013kl}
 Z.~Hu, L.~J.~Hong.
 Kullback--Leibler divergence constrained distributionally robust
 optimization. \emph{Optimization Online}, 2013.
 
-\bibitem{kish1965}
-L.~Kish.
-\emph{Survey Sampling}. Wiley, New York, 1965.
-
-\bibitem{titsias2015}
-M.~K.~Titsias, M.~L\'azaro-Gredilla.
-Local expectation gradients for black box variational inference.
-\emph{NeurIPS}, 2015.
-
-\bibitem{kong1992}
-A.~Kong.
-A note on importance sampling using standardized weights.
-Technical Report 348, Department of Statistics, University of Chicago,
-1992.
-
-\bibitem{liu1996}
-J.~S.~Liu.
-Metropolized independent sampling with comparisons to rejection sampling
-and importance sampling. \emph{Statistics and Computing}, 6:113--119,
-1996.
-
-\bibitem{agapiou2017}
-S.~Agapiou, O.~Papaspiliopoulos, D.~Sanz-Alonso, A.~M.~Stuart.
-Importance sampling: intrinsic dimension and computational cost.
-\emph{Statistical Science}, 32(3):405--431, 2017.
-
-\bibitem{vanerven2014}
-T.~van~Erven, P.~Harremo\"es.
-R\'enyi divergence and Kullback--Leibler divergence.
-\emph{IEEE Transactions on Information Theory}, 60(7):3797--3820, 2014.
-
-\bibitem{martino2017}
-L.~Martino, V.~Elvira, F.~Louzada.
-Effective sample size for importance sampling based on discrepancy measures.
-\emph{Signal Processing}, 131:386--401, 2017.
+\bibitem{kuhn2024dro}
+D.~Kuhn, S.~Shafiee, W.~Wiesemann.
+Distributionally robust optimization.
+\emph{Acta Numerica} (survey), 2024. arXiv:2411.02549.
 
 \bibitem{donsker1975}
 M.~D.~Donsker, S.~R.~S.~Varadhan.
@@ -1931,6 +955,25 @@ J.~M.~Danskin.
 \emph{The Theory of Max--Min and its Application to Weapons Allocation}.
 Springer, 1967.
 
+\bibitem{kish1965}
+L.~Kish.
+\emph{Survey Sampling}. Wiley, New York, 1965.
+
+\bibitem{kong1992}
+A.~Kong.
+A note on importance sampling using standardized weights.
+Technical Report 348, Department of Statistics, University of Chicago,
+1992.
+
+\bibitem{martino2017}
+L.~Martino, V.~Elvira, F.~Louzada.
+Effective sample size for importance sampling based on discrepancy measures.
+\emph{Signal Processing}, 131:386--401, 2017.
+
+\bibitem{vehtari2015psis}
+A.~Vehtari, D.~Simpson, A.~Gelman, Y.~Yao, J.~Gabry.
+Pareto smoothed importance sampling. arXiv:1507.02646.
+
 \bibitem{christiano2017}
 P.~Christiano, J.~Leike, T.~Brown, M.~Martic, S.~Legg, D.~Amodei.
 Deep reinforcement learning from human preferences. \emph{NeurIPS}, 2017.
@@ -1939,28 +982,6 @@ Deep reinforcement learning from human preferences. \emph{NeurIPS}, 2017.
 L.~Ouyang et al.
 Training language models to follow instructions with human feedback.
 \emph{NeurIPS}, 2022.
-
-\bibitem{distregeval2026}
-J.~Landsgesell, P.~Knoll.
-Distributional regression with tabular foundation models: Evaluating
-probabilistic predictions via proper scoring rules. arXiv:2603.08206,
-2026.
-
-\bibitem{scoringbench2026}
-J.~Landsgesell et al.
-ScoringBench: A benchmark for evaluating tabular foundation models with
-proper scoring rules. arXiv:2603.29928, 2026. (Full author list to be
-confirmed before submission.)
-
-\bibitem{cdebench2026}
-R.~Izbicki, P.~L.~C.~Rodrigues.
-Benchmarking tabular foundation models for conditional density estimation
-in regression. arXiv:2603.26611, 2026.
-
-\bibitem{kuhn2024dro}
-D.~Kuhn, S.~Shafiee, W.~Wiesemann.
-Distributionally robust optimization.
-\emph{Acta Numerica} (survey), 2024. arXiv:2411.02549.
 
 \bibitem{freund1997adaboost}
 Y.~Freund, R.~E.~Schapire.
@@ -1973,11 +994,6 @@ An experimental comparison of three methods for constructing ensembles of
 decision trees: bagging, boosting, and randomization.
 \emph{Machine Learning}, 40(2):139--157, 2000.
 
-\bibitem{cao2012noiseadaboost}
-J.~Cao, S.~Kwong, R.~Wang.
-A noise-detection based AdaBoost algorithm for mislabeled data.
-\emph{Pattern Recognition}, 45(12):4451--4465, 2012.
-
 \bibitem{sagawa2020groupdro}
 S.~Sagawa, P.~W.~Koh, T.~B.~Hashimoto, P.~Liang.
 Distributionally robust neural networks for group shifts: On the importance
@@ -1988,53 +1004,15 @@ D.~Levy, Y.~Carmon, J.~C.~Duchi, A.~Sidford.
 Large-scale methods for distributionally robust optimization.
 \emph{NeurIPS}, 2020.
 
-\bibitem{lin2017focal}
-T.-Y.~Lin, P.~Goyal, R.~Girshick, K.~He, P.~Doll\'ar.
-Focal loss for dense object detection. \emph{ICCV}, 2017.
-
-\bibitem{schaul2016prioritized}
-T.~Schaul, J.~Quan, I.~Antonoglou, D.~Silver.
-Prioritized experience replay. \emph{ICLR}, 2016.
-
-\bibitem{ren2018reweight}
-M.~Ren, W.~Zeng, B.~Yang, R.~Urtasun.
-Learning to reweight examples for robust deep learning. \emph{ICML}, 2018.
-
-\bibitem{shu2019metaweightnet}
-J.~Shu, Q.~Xie, L.~Yi, Q.~Zhao, S.~Zhou, Z.~Xu, D.~Meng.
-Meta-Weight-Net: Learning an explicit mapping for sample weighting.
-\emph{NeurIPS}, 2019.
-
-\bibitem{anthony2017expertiteration}
-T.~Anthony, Z.~Tian, D.~Barber.
-Thinking fast and slow with deep learning and tree search.
-\emph{NeurIPS}, 2017.
-
-\bibitem{silver2017alphazero}
-D.~Silver et al.
-Mastering chess and shogi by self-play with a general reinforcement
-learning algorithm. arXiv:1712.01815, 2017.
-
-\bibitem{hatalis2019noncrossing}
-K.~Hatalis, A.~J.~Lamadrid, K.~Scheinberg, S.~Kishore.
-A novel smoothed loss and penalty function for noncrossing composite
-quantile estimation via deep neural networks. arXiv:1909.12122, 2019.
-
-\bibitem{zhou2021nondecreasing}
-F.~Zhou, Z.~Zhu, Q.~Kuang, L.~Zhang.
-Non-decreasing quantile function network with efficient exploration for
-distributional reinforcement learning. \emph{IJCAI}, 2021.
-
-\bibitem{shen2025noncrossing}
-G.~Shen, R.~Dai, G.~Wu, S.~Luo, C.~Shi, H.~Zhu.
-Deep distributional learning with non-crossing quantile network.
-arXiv:2504.08215, 2025.
-
 \bibitem{dennis2020paired}
 M.~Dennis, N.~Jaques, E.~Vinitsky, A.~Bayen, S.~Russell, A.~Critch,
 S.~Levine.
 Emergent complexity and zero-shot transfer via unsupervised environment
 design. \emph{NeurIPS}, 2020. arXiv:2012.02096.
+
+\bibitem{jiang2021plr}
+M.~Jiang, E.~Grefenstette, T.~Rockt\"aschel.
+Prioritized level replay. \emph{ICML}, 2021. arXiv:2010.03934.
 
 \bibitem{graves2017acl}
 A.~Graves, M.~G.~Bellemare, J.~Menick, R.~Munos, K.~Kavukcuoglu.
@@ -2068,5 +1046,4 @@ What is the effect of importance weighting in deep learning? \emph{ICML},
 
 \end{thebibliography}
 
-% end of references
 \end{document}
