@@ -1,7 +1,7 @@
 """Mixture over generator families, one family per batch (spec F0 reshape_family).
 
 Sampling a whole batch from one family keeps every batch shape-homogeneous
-(shared T, train size, feature padding) — mixing families inside a batch would
+(shared T, train size, feature padding), mixing families inside a batch would
 need cross-family padding. The FamilyMixtureAdversary sets ``logits``.
 """
 

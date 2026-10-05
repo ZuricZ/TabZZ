@@ -506,10 +506,10 @@ Expected: FAIL. `SchemeConfig` rejects `beta_mode='running'`, or `TypeError` on 
     calib_seed: int = 9_999
 ```
 - Docstring lines:
-  `running_window: beta_mode="running" — EMA horizon (batches) of the normalizer Ẑ.`
-  `weight_cap: beta_mode="running" — cap weights at this multiple of uniform (0 = off).`
-  `calib_batches: beta_mode="running" — batches scored once to fix β (ESS target on the pool).`
-  `calib_seed: beta_mode="running" — seed of the calibration draws (independent of the training stream).`
+  `running_window: beta_mode="running", EMA horizon (batches) of the normalizer Ẑ.`
+  `weight_cap: beta_mode="running", cap weights at this multiple of uniform (0 = off).`
+  `calib_batches: beta_mode="running", batches scored once to fix β (ESS target on the pool).`
+  `calib_seed: beta_mode="running", seed of the calibration draws (independent of the training stream).`
 - In `__post_init__`, set `"beta_mode": ("ess", "fixed", "running")` and add:
 ```python
         if self.running_window < 1:
@@ -633,7 +633,7 @@ Expected: all pass, including the existing tests.
 
 ```bash
 git add src/tabzz/config/base.py src/tabzz/priors/tilted_prior.py src/tabzz/training/scheme/unified.py tests/test_unified_scheme.py tests/test_tilted_prior.py
-git commit -m "feat(tilt): beta_mode=running — fixed calibrated beta, EMA normalizer, k-hat metrics, resumable"
+git commit -m "feat(tilt): beta_mode=running, fixed calibrated beta, EMA normalizer, k-hat metrics, resumable"
 ```
 
 ---
@@ -786,7 +786,7 @@ Expected: all pass.
 
 ```bash
 git add src/tabzz/priors/baselines/best_of.py src/tabzz/priors/baselines/factory.py src/tabzz/priors/baselines/__init__.py tests/test_best_of_baseline.py
-git commit -m "feat(baselines): regret_best — best-of-GBDTs reference (RTFM-style)"
+git commit -m "feat(baselines): regret_best, best-of-GBDTs reference (RTFM-style)"
 ```
 
 ---
@@ -806,7 +806,7 @@ git commit -m "feat(baselines): regret_best — best-of-GBDTs reference (RTFM-st
     the log-tercile edges of `noise_std` and `init_std`.
   - `make_cell_priors(prior_cfg, device) -> dict[str, TabICLPrior]`, with 12 cells: 9
     `"mlp_n{0,1,2}_i{0,1,2}"` (noise x init terciles) + 3 `"tree_n{0,1,2}"` (noise tercile only
-    — TreeSCM ignores `init_std`, so splitting tree cells on it would only duplicate the same
+   , TreeSCM ignores `init_std`, so splitting tree cells on it would only duplicate the same
     generator; narrowed from the original 2x3x3=18 design on 2026-10-04).
   - `_make_prior` with `cfg.prior == "cells"` returns `FamilyMixturePrior(make_cell_priors(...))`.
 
@@ -893,7 +893,7 @@ Expected: FAIL with `ModuleNotFoundError: ... cells`
 """Generator-setting cells for the settings-level (RTFM-style) tilt.
 
 A cell fixes the SCM family (MLP or tree) and a tercile bin of ``noise_std`` and of
-``init_std`` — the two HPs that carry what difficulty the HPs explain (difficulty probe,
+``init_std``, the two HPs that carry what difficulty the HPs explain (difficulty probe,
 2026-09-29). The tilt then reweights 2 × 3 × 3 = 18 cells instead of datasets.
 """
 
@@ -961,10 +961,10 @@ def make_cell_priors(
 ```
 
 **Superseded 2026-10-04 (controller ruling):** TreeSCM ignores `init_std` (confirmed by reading
-the tree branch of `_build_scm` in `adapters/scm_factory.py` — no `init_std` key is read), so
+the tree branch of `_build_scm` in `adapters/scm_factory.py`, no `init_std` key is read), so
 splitting tree cells by it produced 9 duplicate pairs of identical generators. The implemented
 `make_cell_priors` keeps the 9 `mlp_n{0..2}_i{0..2}` cells above but replaces the tree loop with
-a single `for ni in range(3)` producing 3 `tree_n{0..2}` cells filtered on `noise_std` alone — 12
+a single `for ni in range(3)` producing 3 `tree_n{0..2}` cells filtered on `noise_std` alone, 12
 cells total, not 18. `tests/test_cells.py::test_twelve_cells` (renamed from
 `test_eighteen_cells`) pins the count.
 
@@ -1010,7 +1010,7 @@ git commit -m "feat(priors): generator-setting cell priors (family x noise/init 
 - Produces: the configs `s_synth_uniform_full` (seeds 0–4), `s_synth_oracle_tilt_rn` (seeds 0–4),
   `s_synth_rtfm_gbdt` and `s_synth_rtfm_oracle` (seeds 0–4), plus their `_tiny` variants.
 - **Added 2026-10-04 (controller ruling):** `s_synth_cells_uniform` (prior `"cells"`, reward
-  `"oracle"`, adversary `"none"`, seeds 0–4) — the cells-uniform control. It draws one cell per
+  `"oracle"`, adversary `"none"`, seeds 0–4), the cells-uniform control. It draws one cell per
   batch, uniform over the 12 cells (Task 5), with the same anchor/lr/max_steps/max_seq_len as
   `s_synth_uniform_full`. `s_synth_rtfm_gbdt` and `s_synth_rtfm_oracle` are compared against it
   (not against `s_synth_uniform_full`), since it shares their base (cell-level) distribution;
@@ -1083,7 +1083,7 @@ Replace the synthetic `*[ ... for name, reward, adversary in (...)]` block with:
             ("s_synth_oracle_tilt_rn", "tabicl", "oracle_mc", "reweight", [0, 1, 2, 3, 4],
              dict(beta_mode="running", running_window=64, weight_cap=20.0, calib_batches=64)),
             # E3 (wrap-up): RTFM-style settings-level, unanchored tilt over 12 generator cells
-            # (9 MLP noise x init + 3 tree by noise — TreeSCM ignores init_std; Task 5).
+            # (9 MLP noise x init + 3 tree by noise: TreeSCM ignores init_std; Task 5).
             ("s_synth_rtfm_gbdt", "cells", "regret_best", "reshape_family", [0, 1, 2, 3, 4], {}),
             ("s_synth_rtfm_oracle", "cells", "oracle_mc", "reshape_family", [0, 1, 2, 3, 4], {}),
             # E3 control (controller ruling 2026-10-04): cells-uniform, no adversary. Compared
@@ -1118,7 +1118,7 @@ Run: `conda run -n tabzz python -m pytest tests/ -q -m ''`
 Expected: all pass. Fix any failure before committing.
 ```bash
 git add experiments/paper1/configs.py tests/test_experiment_configs.py
-git commit -m "feat(paper1): wrap-up configs — E2 running-normalizer tilt, E3 RTFM-style cell tilts, 5 seeds"
+git commit -m "feat(paper1): wrap-up configs, E2 running-normalizer tilt, E3 RTFM-style cell tilts, 5 seeds"
 ```
 
 ---
@@ -1355,7 +1355,7 @@ means for the paper. Add an index row in `docs/README.md` and a dated entry in
 
 ```bash
 git add docs/reports/ experiments/paper1/RESULTS.md
-git commit -m "docs(reports): wrap-up results — E1 5-seed corpus, E2 running-normalizer tilt, E3 RTFM-style cells"
+git commit -m "docs(reports): wrap-up results, E1 5-seed corpus, E2 running-normalizer tilt, E3 RTFM-style cells"
 ```
 Stage `docs/README.md` by hunk only, because it holds the user's own edits.
 
@@ -1399,6 +1399,6 @@ weight and k̂ traces and E3's π-over-cells trajectory.
 ```bash
 cd paper && pdflatex adversarial-post-training.tex && bibtex adversarial-post-training; pdflatex adversarial-post-training.tex; pdflatex adversarial-post-training.tex
 cd .. && git add paper/adversarial-post-training.tex paper/adversarial-post-training.pdf paper/figs
-git commit -m "docs(paper): rewrite as analysis paper — regret-tilted post-training does not help TabICL-v2, and why"
+git commit -m "docs(paper): rewrite as analysis paper, regret-tilted post-training does not help TabICL-v2, and why"
 ```
 Then ask the user to review the PDF.

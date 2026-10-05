@@ -1,4 +1,4 @@
-# Literature comparison — does prior work invalidate or already cover TabZZ D1?
+# Literature comparison: does prior work invalidate or already cover TabZZ D1?
 
 Date: 2026-09-24. Every paper below was checked against its arXiv or proceedings page on this
 date. Numbers marked *(reported)* are taken from the paper's HTML, as summarized by a fetch
@@ -99,7 +99,7 @@ Added 2026-09-29. **The closest prior work. It already publishes the core D1 mec
       variance split), which decides when any RTFM-style method can work;
     - regression calibration.
 
-### 1. APT: Wu & Bergman, *Zero-shot Meta-learning for Tabular Prediction Tasks with Adversarially Pre-trained Transformer*, ICML 2025 — [arXiv:2502.04573](https://arxiv.org/abs/2502.04573)
+### 1. APT: Wu & Bergman, *Zero-shot Meta-learning for Tabular Prediction Tasks with Adversarially Pre-trained Transformer*, ICML 2025: [arXiv:2502.04573](https://arxiv.org/abs/2502.04573)
 
 - **What it does.** A fraction of the generators are data agents that do **gradient ascent on the
   meta-learner's loss**, and the learner descends it. The paper says "we reset the adversarial data
@@ -126,7 +126,7 @@ Added 2026-09-29. **The closest prior work. It already publishes the core D1 mec
     **v2-class** model is a much stronger baseline, and RTFM (§0) has since beaten one
     (TabPFN v2, classification). The gap is closed for classification and open only for regression.
 
-### 2. Real-TabPFN: Garg, Ali, Hollmann, Purucker, Müller, Hutter — [arXiv:2507.03971](https://arxiv.org/abs/2507.03971)
+### 2. Real-TabPFN: Garg, Ali, Hollmann, Purucker, Müller, Hutter: [arXiv:2507.03971](https://arxiv.org/abs/2507.03971)
 
 - **What it does.** Continued pretraining of TabPFNv2 on a small curated set of large real datasets.
   - Full fine-tuning, not adapters.
@@ -149,7 +149,7 @@ Added 2026-09-29. **The closest prior work. It already publishes the core D1 mec
   This strongly supports the view that our 0.256→0.43 degradation comes from the recipe, not from post-training as such.
   **The uniform arm of our post-training must reproduce a Real-TabPFN-style gain before the tilt can be tested.**
 
-### 3. Mitra: Zhang et al. (Amazon), NeurIPS 2025 — [arXiv:2510.21204](https://arxiv.org/abs/2510.21204)
+### 3. Mitra: Zhang et al. (Amazon), NeurIPS 2025: [arXiv:2510.21204](https://arxiv.org/abs/2510.21204)
 
 - **What it does.**
   - Builds a *generalizability matrix* by pretraining one model per candidate prior and cross-evaluating.
@@ -166,7 +166,7 @@ Added 2026-09-29. **The closest prior work. It already publishes the core D1 mec
   regret diagnostic, but a reviewer will say "Mitra already knew this". A tilt that only rediscovers
   "add tree priors" is not a contribution. It has to find something a static mixture misses.
 
-### 4. O'Prior / Shaping the Prior: Bouadi et al. — [arXiv:2605.18971](https://arxiv.org/abs/2605.18971)
+### 4. O'Prior / Shaping the Prior: Bouadi et al.: [arXiv:2605.18971](https://arxiv.org/abs/2605.18971)
 
 - **What it does.** Holds architecture, optimizer and compute fixed and varies only the prior. It has four components:
   - a hierarchical SCM;
@@ -190,7 +190,7 @@ Added 2026-09-29. **The closest prior work. It already publishes the core D1 mec
   - Their statement that curriculum is schedule-dependent is a direct opening for an adaptive,
     principled schedule, which is what a KL-tilt over families would give.
 
-### 5. Structural Coverage: Zhao, Thompson, Steinberg, Rahman, Bonilla, Ong — [arXiv:2609.06912](https://arxiv.org/abs/2609.06912)
+### 5. Structural Coverage: Zhao, Thompson, Steinberg, Rahman, Bonilla, Ong: [arXiv:2609.06912](https://arxiv.org/abs/2609.06912)
 
 - **What it does.**
   - Recovers the generators of TabICLv1, TabICLv2, TabSwift and Mitra.
@@ -205,28 +205,28 @@ Added 2026-09-29. **The closest prior work. It already publishes the core D1 mec
   gap **and** a regret region means "fix the prior here"; a coverage gap with no regret means "doesn't matter".
   This gives Direction 2 a principled targeting rule, and we can reuse their descriptors off the shelf.
 
-### 6. TabForestPFN: den Breejen, Bae, Cha, Yun — [arXiv:2405.13396](https://arxiv.org/abs/2405.13396)
+### 6. TabForestPFN: den Breejen, Bae, Cha, Yun: [arXiv:2405.13396](https://arxiv.org/abs/2405.13396)
 
 - **What it does.** Adds a forest generator of "unrealistic but complex" datasets. This improves
   fine-tuning, and mixing it with the original prior keeps zero-shot performance. Classification only.
 - **What it changes for us.** More evidence that *adding complex families* helps. It does not
   compare against reweighting.
 
-### 7. TabDPT: Ma et al., NeurIPS 2025 — [arXiv:2410.18164](https://arxiv.org/abs/2410.18164)
+### 7. TabDPT: Ma et al., NeurIPS 2025: [arXiv:2410.18164](https://arxiv.org/abs/2410.18164)
 
 - **What it does.** Pretrains on 123 real OpenML datasets. It scales with model size and data, and
   is strong on regression (CTR23) and classification (CC18).
 - **What it changes for us.** Real data alone can train a competitive TFM. This raises the bar for
   any claim that *synthetic* prior reshaping beats simply adding real data.
 
-### 8. Towards Evaluating Data Priors for TFMs — [arXiv:2606.29241](https://arxiv.org/abs/2606.29241)
+### 8. Towards Evaluating Data Priors for TFMs: [arXiv:2606.29241](https://arxiv.org/abs/2606.29241)
 
 - **What it does.** A unified interface for public priors; trains the same model on each and
   finds that "different priors favor different downstream behaviors". It does not adapt priors.
 - **What it changes for us.** It is a possible evaluation harness and baseline set for prior
   comparisons.
 
-### 9. Decoupled PFNs — [arXiv:2605.06413](https://arxiv.org/abs/2605.06413) (the source of our decoupled-icl branch)
+### 9. Decoupled PFNs: [arXiv:2605.06413](https://arxiv.org/abs/2605.06413) (the source of our decoupled-icl branch)
 
 - **What it does.**
   - Shows that the epistemic/aleatoric split "is not identifiable in general from the posterior
@@ -244,14 +244,14 @@ Added 2026-09-29. **The closest prior work. It already publishes the core D1 mec
 
 | Paper | Finding | Implication for D1 |
 |---|---|---|
-| [Arnold, Dhillon, Ravichandran, Soatto — *Uniform Sampling over Episode Difficulty*, NeurIPS 2021](https://arxiv.org/abs/2108.01662) | Sampling uniformly **over difficulty** beats curriculum and easy- or hard-mining in few-shot learning. | Direct evidence against a *hardness* tilt. Uniform-over-difficulty is itself a reweighting (it down-weights the common easy episodes), so reweighting can help; the *target* is what matters. It is a cheap extra arm: tilt toward flattening the regret histogram rather than toward high regret. |
-| [Kumar, Deleu, Bengio — *The Effect of Diversity in Meta-Learning*, AAAI 2023](https://arxiv.org/abs/2201.11775) | More task diversity often gives no significant gain and sometimes hurts. | A caution for Direction 2 as well: adding families is not free. Measure the effect; don't assume it. |
-| [Collins et al. — TR-MAML, NeurIPS 2020](https://arxiv.org/abs/2002.04766) | Minimax over tasks gives the best worst case at a slight cost in average performance. | DRO buys **worst-case / tail** performance, not the average. |
-| [Wang, Lv, Feng, Xie, Huang — DR-MAML (CVaR over tasks)](https://arxiv.org/abs/2310.00708) | Tail-risk (CVaR) task reweighting improves worst-case sharply with average equal or better *(reported: sinusoid avg MSE 0.89 vs 1.02; worst 2.91 vs 3.89)*. | **The most supportive precedent.** A KL tilt is a smooth CVaR. **We evaluate the wrong metric**: we should report tail CRPS over tasks and worst-regime CRPS, not only the mean. |
-| [Wang et al. — *Robust Fast Adaptation from Adversarially Explicit Task Distribution Generation*, KDD 2025](https://arxiv.org/abs/2407.19523) | A Stackelberg-game adversarial generator of the *task distribution* for meta-learning, robust under task-subpopulation shift. | **The closest precedent to φ-reshaping** (a learned adversarial task distribution), in generic meta-learning rather than PFNs. Its objective and regularizer were not verified from the abstract; read the full paper and cite it. |
-| [Byrd & Lipton — *What is the Effect of Importance Weighting in Deep Learning?*, ICML 2019](https://arxiv.org/abs/1812.03372) | Importance weights change the model early, but "its effect diminishes over successive epochs". L2 and batch norm restore some of it. | Explains the "tilt ≈ uniform" pattern even at ESS < 1, especially with repeated passes over the same batch (our round scheme). Resampling proportional to w (not weighting the loss) is the standard fix. |
-| Sagawa et al. — Group-DRO, ICLR 2020 (well known; not re-fetched) | Worst-group gains need strong regularization, and average accuracy usually drops. | Same message as TR-MAML: reweighting trades average for tail. |
-| [Rubachev, Kotelnikov, Kartashev, Babenko — *On Finetuning Tabular Foundation Models*](https://arxiv.org/abs/2506.08982) | For TabPFNv2, full fine-tuning is the most practical option (better than parameter-efficient methods such as LoRA). It is less stable under gradual temporal shift. | Supports abandoning "LoRA" in favour of a low-lr full fine-tune with an anchor. Temporal shift, which is where our tilted region lives, is also where fine-tuning is least stable. |
+| [Arnold, Dhillon, Ravichandran, Soatto, *Uniform Sampling over Episode Difficulty*, NeurIPS 2021](https://arxiv.org/abs/2108.01662) | Sampling uniformly **over difficulty** beats curriculum and easy- or hard-mining in few-shot learning. | Direct evidence against a *hardness* tilt. Uniform-over-difficulty is itself a reweighting (it down-weights the common easy episodes), so reweighting can help; the *target* is what matters. It is a cheap extra arm: tilt toward flattening the regret histogram rather than toward high regret. |
+| [Kumar, Deleu, Bengio, *The Effect of Diversity in Meta-Learning*, AAAI 2023](https://arxiv.org/abs/2201.11775) | More task diversity often gives no significant gain and sometimes hurts. | A caution for Direction 2 as well: adding families is not free. Measure the effect; don't assume it. |
+| [Collins et al., TR-MAML, NeurIPS 2020](https://arxiv.org/abs/2002.04766) | Minimax over tasks gives the best worst case at a slight cost in average performance. | DRO buys **worst-case / tail** performance, not the average. |
+| [Wang, Lv, Feng, Xie, Huang, DR-MAML (CVaR over tasks)](https://arxiv.org/abs/2310.00708) | Tail-risk (CVaR) task reweighting improves worst-case sharply with average equal or better *(reported: sinusoid avg MSE 0.89 vs 1.02; worst 2.91 vs 3.89)*. | **The most supportive precedent.** A KL tilt is a smooth CVaR. **We evaluate the wrong metric**: we should report tail CRPS over tasks and worst-regime CRPS, not only the mean. |
+| [Wang et al., *Robust Fast Adaptation from Adversarially Explicit Task Distribution Generation*, KDD 2025](https://arxiv.org/abs/2407.19523) | A Stackelberg-game adversarial generator of the *task distribution* for meta-learning, robust under task-subpopulation shift. | **The closest precedent to φ-reshaping** (a learned adversarial task distribution), in generic meta-learning rather than PFNs. Its objective and regularizer were not verified from the abstract; read the full paper and cite it. |
+| [Byrd & Lipton, *What is the Effect of Importance Weighting in Deep Learning?*, ICML 2019](https://arxiv.org/abs/1812.03372) | Importance weights change the model early, but "its effect diminishes over successive epochs". L2 and batch norm restore some of it. | Explains the "tilt ≈ uniform" pattern even at ESS < 1, especially with repeated passes over the same batch (our round scheme). Resampling proportional to w (not weighting the loss) is the standard fix. |
+| Sagawa et al., Group-DRO, ICLR 2020 (well known; not re-fetched) | Worst-group gains need strong regularization, and average accuracy usually drops. | Same message as TR-MAML: reweighting trades average for tail. |
+| [Rubachev, Kotelnikov, Kartashev, Babenko, *On Finetuning Tabular Foundation Models*](https://arxiv.org/abs/2506.08982) | For TabPFNv2, full fine-tuning is the most practical option (better than parameter-efficient methods such as LoRA). It is less stable under gradual temporal shift. | Supports abandoning "LoRA" in favour of a low-lr full fine-tune with an anchor. Temporal shift, which is where our tilted region lives, is also where fine-tuning is least stable. |
 
 ## Unsupervised Environment Design / automated curriculum (RL): the closest precedent for *regret-as-reward*
 
@@ -259,9 +259,9 @@ The earlier sweep missed this literature, and it narrows our novelty claim.
 
 | Paper | Finding | Implication for D1 |
 |---|---|---|
-| [Dennis, Jaques, Vinitsky, Bayen, Russell, Critch, Levine — PAIRED, *Emergent Complexity and Zero-shot Transfer via Unsupervised Environment Design*, NeurIPS 2020](https://arxiv.org/abs/2012.02096) | The environment adversary maximizes **regret**, defined as antagonist return minus protagonist return. It uses regret precisely because pure minimax produces **unsolvable** environments, whereas regret yields solvable, progressively harder ones. | **The same idea as our regret-vs-reference reward** (our GBDT/TabPFN reference plays the antagonist) and the same anti-collapse argument. "Regret as the adversary's reward" is **not novel in general**. RTFM (§0) has since applied it to PFN priors with a fixed external reference. What remains is a KL trust region anchored to p₀ and the proper-scoring-rule decomposition. The paper must cite PAIRED and position against it. |
-| [Jiang, Grefenstette, Rocktäschel — Prioritized Level Replay, ICML 2021](https://arxiv.org/abs/2010.03934) | Samples training levels by estimated learning potential rather than uniformly (follow-up work uses regret-style scores). | Precedent for **adaptive reweighting of procedurally generated tasks**, which is our setting with "levels" replaced by "synthetic datasets". Check the exact score used before citing it as regret-based. |
-| [Graves, Bellemare, Menick, Munos, Kavukcuoglu — *Automated Curriculum Learning for Neural Networks*, 2017](https://arxiv.org/abs/1704.03003) | A nonstationary multi-armed bandit (Exp3-style) chooses among **task families** using learning-progress rewards, in some cases halving the time to reach good performance. | **Direct precedent for "adaptive mixture over families".** Our family-level tilt is a KL-regularized bandit over generator families with a regret reward instead of learning progress. Include a learning-progress bandit as a baseline arm. |
+| [Dennis, Jaques, Vinitsky, Bayen, Russell, Critch, Levine, PAIRED, *Emergent Complexity and Zero-shot Transfer via Unsupervised Environment Design*, NeurIPS 2020](https://arxiv.org/abs/2012.02096) | The environment adversary maximizes **regret**, defined as antagonist return minus protagonist return. It uses regret precisely because pure minimax produces **unsolvable** environments, whereas regret yields solvable, progressively harder ones. | **The same idea as our regret-vs-reference reward** (our GBDT/TabPFN reference plays the antagonist) and the same anti-collapse argument. "Regret as the adversary's reward" is **not novel in general**. RTFM (§0) has since applied it to PFN priors with a fixed external reference. What remains is a KL trust region anchored to p₀ and the proper-scoring-rule decomposition. The paper must cite PAIRED and position against it. |
+| [Jiang, Grefenstette, Rocktäschel, Prioritized Level Replay, ICML 2021](https://arxiv.org/abs/2010.03934) | Samples training levels by estimated learning potential rather than uniformly (follow-up work uses regret-style scores). | Precedent for **adaptive reweighting of procedurally generated tasks**, which is our setting with "levels" replaced by "synthetic datasets". Check the exact score used before citing it as regret-based. |
+| [Graves, Bellemare, Menick, Munos, Kavukcuoglu, *Automated Curriculum Learning for Neural Networks*, 2017](https://arxiv.org/abs/1704.03003) | A nonstationary multi-armed bandit (Exp3-style) chooses among **task families** using learning-progress rewards, in some cases halving the time to reach good performance. | **Direct precedent for "adaptive mixture over families".** Our family-level tilt is a KL-regularized bandit over generator families with a regret reward instead of learning progress. Include a learning-progress bandit as a baseline arm. |
 
 Updated novelty statement (revised 2026-09-29, after finding RTFM): the individual ingredients all
 have precedents, and so does their combination for PFN priors. Regret as reward comes from PAIRED,

@@ -1,6 +1,6 @@
-# Paper 1 — Experimental Results
+# Paper 1: Experimental Results
 
-> **⚠ 2026-09-24 audit — the results below are invalidated.** None of them tested the method.
+> **⚠ 2026-09-24 audit, the results below are invalidated.** None of them tested the method.
 > See `docs/design/2026-09-24-d1-audit-and-reset-design.md` §2.
 >
 > | Result | Why it is invalid |
@@ -14,7 +14,7 @@
 
 ---
 
-## Phase-1 gates G1 / G2 (2026-09-25, branch `fix/d1-audit`) — valid
+## Phase-1 gates G1 / G2 (2026-09-25, branch `fix/d1-audit`): valid
 
 **Splits.** Train: OpenML suite 335 "dev" partition (10 tasks). Val: suite 335 "held_out"
 partition (7 tasks, never trained on). Test: BeyondArena IID held-out pool (7 tasks, 3 folds →
@@ -25,12 +25,12 @@ Settings are chosen on **val** only. Test CRPS is a paired task-level comparison
 **Hardware.** A30 24 GB, 16 vCPU; torch 2.10 cu128. Reproduce with
 `python -m experiments.paper1.g2_sweep` (commits up to `2c09d02`).
 
-### G1 — lr=0 reproduces the released model: **PASS**
+### G1: lr=0 reproduces the released model: **PASS**
 
 `g1_released_lr0` (20 steps at lr 0) → test CRPS **0.2561** vs released 0.2562 ± 0.001, both
 locally (3050 Ti) and on the A30. The checkpoint → eval path is sound.
 
-### G2 — uniform continued training on real data: **no setting improves the model**
+### G2: uniform continued training on real data: **no setting improves the model**
 
 Full fine-tune (all 29.4M params), AdamW, cosine schedule with warmup 100, peak lr as listed,
 2000 steps, 16 datasets × 256 rows per batch, fresh batches every step (F1).
@@ -67,7 +67,7 @@ contexts do not fix it, so a context-length mismatch is not the cause. The G2 re
 (spec §3) therefore does not give the adversarial arms a non-destructive base to build on.
 Reweighting a pool whose uniform training only hurts cannot help.
 
-### G2-replay — synthetic replay + LoRA: non-destructive, but still no gain (2026-09-26)
+### G2-replay: synthetic replay + LoRA: non-destructive, but still no gain (2026-09-26)
 
 `g2_replay_lora` draws each batch whole from the real pool or the synthetic TabICL prior, 50/50
 (`ReplayPrior`), and trains LoRA r16 only (843k of 29.4M params). Everything else matches
@@ -85,7 +85,7 @@ model's val loss. **Replay makes post-training safe, not useful.** The remaining
 lever is data: the 10-task pool may simply hold nothing the model does not already know. Plan B
 trains on the verified 279-dataset OpenML corpus (`experiments/corpus/regression_corpus.csv`).
 
-### Plan B — corpus post-training WORKS; the regret tilt does not help (2026-09-26/27)
+### Plan B: corpus post-training WORKS; the regret tilt does not help (2026-09-26/27)
 
 **Setup.**
 - Training data: 105 real OpenML regression datasets (`experiments/corpus/train_corpus.csv`). They
@@ -170,7 +170,7 @@ reproducible from the named configs in `experiments/paper1/configs.py` via
 
 ---
 
-## Stage 1 — Headline vs. Uniform Control (synthetic prior)
+## Stage 1: Headline vs. Uniform Control (synthetic prior)
 
 **Question.** Does the adversarial tilt (β=1, SNIS-reweighted rounds) beat a
 compute-matched β=0 control on the synthetic prior? This is the decisive
@@ -207,7 +207,7 @@ ablation: same everything, only the tilt temperature differs.
 
 Per-round ESS fraction stayed **0.97–0.99** in every headline round.
 
-### Verdict — null (as expected on this distribution)
+### Verdict: null (as expected on this distribution)
 
 Headline ≈ uniform_control within seed noise: the loss gap (0.0015) and regret
 gap (0.0010) are an order of magnitude below the seed-to-seed spread (~0.05 loss,
@@ -218,7 +218,7 @@ are almost the same computation. Regret is small (~0.03) and near-constant acros
 datasets, so the tilt has nothing to concentrate on.
 
 **Root cause.** On the synthetic prior the model already matches the GBDT roughly
-everywhere — there is **no tilted region**. The exploitable regret (and any tilt
+everywhere, there is **no tilted region**. The exploitable regret (and any tilt
 gain) lives on real / OOD data, not the synthetic holdout. This is the expected
 outcome of the synthetic control, not a failure of the method.
 
@@ -230,9 +230,9 @@ outcome of the synthetic control, not a failure of the method.
 
 ---
 
-## Stage 2 — Ablations
+## Stage 2: Ablations
 
-### `headline_rmse` — RMSE-regret variant (branch `rmse-regret`)
+### `headline_rmse`: RMSE-regret variant (branch `rmse-regret`)
 
 Cheap heuristic reward: model still trains on CRPS, but the tilt weights on the
 **RMSE gap** to a single-output MSE GBDT (`loss_function="RMSE"`) instead of
@@ -246,7 +246,7 @@ quantiles point prediction. Everything else identical to `headline`.
 - **Timing (seed 0, T4):** **6.8 min** (406 s run span) vs headline's **15.5 min**
   (929 s) → **2.3× faster**. So the MultiQuantile reference was ~half of
   headline's wall-time; collapsing it to a single MSE fit removes most of that.
-- **Tilt signal:** RMSE regret has *more* spread than CRPS regret here —
+- **Tilt signal:** RMSE regret has *more* spread than CRPS regret here , 
   per-round `excess` reaches 0.155 (vs ≤0.046 for CRPS headline) and ESS dips to
   **0.93** (vs 0.97–0.99). Still near-uniform, so no strong tilted region on the
   synthetic prior, but the RMSE reward is marginally more discriminative.
@@ -261,19 +261,19 @@ quantiles point prediction. Everything else identical to `headline`.
 
 **Takeaway:** the RMSE-regret variant is a real ~2.3× speed win at r=16/full-model
 on T4, with slightly stronger (but still weak) tilt signal on the synthetic prior.
-The reference *was* a meaningful share of wall-time — worth keeping for larger
+The reference *was* a meaningful share of wall-time, worth keeping for larger
 runs. Full 3-seed + real-data comparison still pending.
 
 _Other ablations (oracle, progress, nll, saddle, LoRA-rank sweep, anchor,
-learnable prior) — to be populated._
+learnable prior), to be populated._
 
 ---
 
-## Stage 3 — Real-data regret panels (does the tilted region exist?)
+## Stage 3: Real-data regret panels (does the tilted region exist?)
 
 **Question.** The synthetic Stage-1 comparison was null because the synthetic
 prior has no tilted region (regret near-constant, ESS≈0.98). Does a tilted region
-exist on **real** data — i.e. datasets where the released TabICL v2 loses RMSE to
+exist on **real** data, i.e. datasets where the released TabICL v2 loses RMSE to
 a gradient-boosted tree? These panels score the **released checkpoint** in-context
 (fit context on train, predict test), reward = RMSE regret vs a CatBoost MSE
 reference. Harness: `src/tabzz/eval/tabarena/`, leakage-guarded
@@ -283,7 +283,7 @@ reference. Harness: `src/tabzz/eval/tabarena/`, leakage-guarded
 
 | regime | source | mean n_train | FM context | `tilted_frac` | `win_rate` |
 |---|---|---|---|---|---|
-| synthetic prior | TabICLPrior | 256 (seq) | full | **~0** | — |
+| synthetic prior | TabICLPrior | 256 (seq) | full | **~0** |, |
 | **small IID** (unstarved) | BeyondArena small-IID | 1,190 | full | **0.10** | **0.90** |
 | **small non-IID** (unstarved) | BeyondArena non-IID ≤8k | ~965 | full | **0.25** | 0.75 |
 | non-IID (mixed, capped) | BeyondArena non-IID all | 25,868 | capped 8,192 | **0.50** | 0.50 |
@@ -297,33 +297,33 @@ column dropped from features.)*
 
 ### Findings
 
-1. **A real tilted region exists** — unlike the synthetic prior (~0), real data has
+1. **A real tilted region exists**, unlike the synthetic prior (~0), real data has
    a non-zero tilted fraction.
 2. **Two independent axes inflate it, and they stack:**
-   - **non-IID structure** — intrinsically harder even *unstarved*: 0.25 (non-IID)
+   - **non-IID structure**, intrinsically harder even *unstarved*: 0.25 (non-IID)
      vs 0.10 (IID), ~2.5×.
-   - **data starvation** — capping the FM's context while the GBDT trains on all
+   - **data starvation**, capping the FM's context while the GBDT trains on all
      rows: large IID jumps to 0.56, non-IID (mixed) to 0.50.
 3. **On small IID, TabICL v2 is genuinely strong** (~90% win, intrinsic tilt ~10%).
-   Its weakness concentrates exactly where BeyondArena says trees win — **non-IID
-   and large/starved data** — and much of the *large* tilt is the starvation
+   Its weakness concentrates exactly where BeyondArena says trees win, **non-IID
+   and large/starved data**, and much of the *large* tilt is the starvation
    handicap, not intrinsic model quality.
 
 ### Caveats
-- These score the **released checkpoint** — a baseline, *not* a test of adversarial
+- These score the **released checkpoint**, a baseline, *not* a test of adversarial
   post-training. The tilt-vs-uniform method comparison needs saved post-trained
   checkpoints (not yet wired).
 - **Non-IID samples are tiny** (2–5 tasks; BeyondArena has few small non-IID
   *regression* datasets, and 2 large ones skipped on OOM). The **direction is
   robust** (consistent across four independent slices); the exact fractions are noisy.
 - Reconstructed leak-safe splits (group-disjoint / time-ordered, asserted at
-  generation) — not byte-identical to BeyondArena's official folds.
+  generation), not byte-identical to BeyondArena's official folds.
 - suite 335 numbers use a capped FM context; the reconstructed BeyondArena IID
   splits are leak-safe but not leaderboard-identical.
 
 ---
 
-## Stage — TabPFN-regret tilt vs uniform, method test (2026-07-18)
+## Stage: TabPFN-regret tilt vs uniform, method test (2026-07-18)
 
 **Question.** Does post-training with the **TabPFN-v3-regret** tilt (up-weight the
 datasets where TabICL loses to the TabPFN foundation model) beat a compute-matched
@@ -336,7 +336,7 @@ not just a diagnostic.
   synthetic arm uses `TabICLPrior`. Checkpoints scored on held-out **BeyondArena-IID**
   (`--reward tabpfn`, `--loaded-checkpoint`), paired over 21 splits / 7 tasks.
 
-### Result — NULL (tilt did not help)
+### Result: NULL (tilt did not help)
 | Comparison | mean CRPS diff | reading |
 |---|---|---|
 | real **tilt − uniform** | **+0.0008 ± 0.0004** | tilt marginally *worse* (~0.14%), wrong direction |
@@ -350,7 +350,7 @@ but held-out CRPS was unchanged vs uniform.
 `TabICLModel.__init__` constructs `TabICL(...)` with **random weights** (no
 `load_state_dict`/download); with `lora_rank>0`, `apply_lora` **freezes that random base**
 and trains only LoRA A/B. So the paper1 post-training trains **LoRA on a frozen
-randomly-initialized base** — it never loads the released TabICL checkpoint. Same-path
+randomly-initialized base**, it never loads the released TabICL checkpoint. Same-path
 held-out CRPS (`LoadedCheckpointPredictor`, BeyondArena-IID, TabPFN ref = 0.2514):
 
 | model | CRPS |
@@ -360,13 +360,13 @@ held-out CRPS (`LoadedCheckpointPredictor`, BeyondArena-IID, TabPFN ref = 0.2514
 | synth_tilt / synth_uniform | 0.5780 / 0.5778 |
 
 ### Interpretation (three clean conclusions)
-1. **LoRA post-training works**: 0.7307 → ~0.578 (~21%) — the scheme *does* improve the
+1. **LoRA post-training works**: 0.7307 → ~0.578 (~21%), the scheme *does* improve the
    model, so the machinery is sound.
 2. **The tilt adds nothing over uniform**: all four post-trained arms sit at 0.578 within
    ±0.0008. Same random base + compute; same-path comparison ⇒ the null is clean.
 3. **Everything is far from released quality (~0.37) and TabPFN (0.25) because the base is
    random.** The harness, as configured, does **not** test "post-train the *released*
-   TabICL" — the training model must be initialized from the released pretrained weights
+   TabICL", the training model must be initialized from the released pretrained weights
    before `apply_lora` for that claim. This is the single change that would make the
    experiment test the intended hypothesis.
 
@@ -378,7 +378,7 @@ held-out CRPS (`LoadedCheckpointPredictor`, BeyondArena-IID, TabPFN ref = 0.2514
 
 ---
 
-## Stage — TabPFN-regret tilt, PRETRAINED base (2026-07-19)
+## Stage: TabPFN-regret tilt, PRETRAINED base (2026-07-19)
 
 After fixing the random-init bug (`ModelConfig.pretrained` loads the released
 tabicl-regressor-v2; grouped models forward per-dataset), the method test was re-run
@@ -395,7 +395,7 @@ Paired tilt − uniform (negative = tilt helped): **real +0.0269 ± 0.0130** (ti
 ~2 SE); synth +0.0073 ± 0.0116 (worse, within noise).
 
 ### Two findings
-1. **The regret-tilt does not help — it slightly hurts** (real +0.027 CRPS, ~2 SE;
+1. **The regret-tilt does not help, it slightly hurts** (real +0.027 CRPS, ~2 SE;
    synth within noise). Clean negative, same base + compute + eval path.
 2. **The LoRA post-training recipe itself catastrophically degrades the released model:
    0.256 → 0.43–0.46** (~70% worse), across *all four* arms (tilt/uniform, real/synth).
@@ -406,10 +406,10 @@ Paired tilt − uniform (negative = tilt helped): **real +0.0269 ± 0.0130** (ti
 
 ### Likely causes of the degradation (to investigate)
 - Distribution shift: post-training on the OpenML dev pool / synthetic prior, evaluated on
-  BeyondArena — the model adapts to a different distribution and generalizes worse.
+  BeyondArena, the model adapts to a different distribution and generalizes worse.
 - LoRA hyperparameters (lr, 10 rounds × 100 steps, rank 16, stages icl+head) over-move the
   weights; no anchor (γ=0) to the released model.
-- Anti-forgetting: the `headline_anchor` (γ=0.1 distillation) config exists — worth trying
+- Anti-forgetting: the `headline_anchor` (γ=0.1 distillation) config exists, worth trying
   as the first mitigation.
 
 ### Caveats
@@ -418,7 +418,7 @@ wrapper's ensembling, but it is identical across all rows here so the comparison
 
 ---
 
-## Stage — D1 φ-reshaping ablation (Section 5), pretraining-time (2026-07-21)
+## Stage: D1 φ-reshaping ablation (Section 5), pretraining-time (2026-07-21)
 
 **Question.** After fixing the φ-player fidelity (KL coeff = 1/β, score term ÷N), does
 running the φ-player (reshaping the prior) beat an identical-compute frozen-φ control, on
@@ -433,19 +433,19 @@ substrate); the ablation varies only the D1 reshaping axis.
 
 ### Diagnostics (does φ move?)
 Fidelity fix works: `kl_phi` grows on `on` (0 → ~0.005, wandering) and is exactly 0 on `off`.
-But `ess` stays 0.95–1.0 throughout both arms — the tilt never sharpens. At 100× phi_lr the
+But `ess` stays 0.95–1.0 throughout both arms, the tilt never sharpens. At 100× phi_lr the
 tilt still didn't sharpen (ess flat), so the weak signal is **structural** to the synthetic
 prior, not a tuning artifact. When φ *is* pushed hard it drifts toward degenerate datasets
-(constant targets, NaN y — three distinct full-scale crashes, each now floored/sanitized),
+(constant targets, NaN y, three distinct full-scale crashes, each now floored/sanitized),
 i.e. "harder" collapses to "pathological", not "harder-but-learnable".
 
-### Result — favorable trend, null by the 2σ bar
+### Result: favorable trend, null by the 2σ bar
 | arm | held-out CRPS |
 |---|---|
 | reshaping_on (φ live) | **0.4693** |
 | reshaping_off (φ frozen) | 0.4886 |
 
-Paired `on − off = −0.0192 ± 0.0125` (n=21). Reshaping is ~4% better but only ~1.5σ — does
+Paired `on − off = −0.0192 ± 0.0125` (n=21). Reshaping is ~4% better but only ~1.5σ, does
 NOT clear the preregistered |diff| > 2·SE bar → **null**. Notably the *sign is favorable*
 (unlike the post-training TabPFN-regret tilt, which was worse). Underpowered: n=21, single
 seed, and φ barely moved. A real small effect and noise are both consistent.
@@ -462,12 +462,12 @@ the paired comparison holds.
 
 ---
 
-## Wrap-up — E1 5-seed corpus, E2 running-normalizer tilt, E3 RTFM-style cells (2026-10-05)
+## Wrap-up: E1 5-seed corpus, E2 running-normalizer tilt, E3 RTFM-style cells (2026-10-05)
 
 Full report: `docs/reports/2026-10-05-wrapup-results.md`. Design:
 `docs/design/2026-10-04-wrapup-analysis-paper-design.md`. Raw data in `runs/wrapup/<arm>/`
 (gitignored). Stats via `paired_task_level`, 17 BeyondArena IID tasks minus task 31
-(`qsar_tid_11`, excluded for all arms and G1 — its eval OOMs on a shared A30 and the
+(`qsar_tid_11`, excluded for all arms and G1, its eval OOMs on a shared A30 and the
 checkpoints were pruned), so **n_tasks = 16** everywhere below. G1 = 0.3521 on this 16-task
 pool (0.3470 on all 17).
 
@@ -495,14 +495,14 @@ before the Ẑ update, 5 seeds, seeds 3–4 new for the uniform control):**
 | E2 tilt, running-Z (`s_synth_oracle_tilt_rn`) | −0.00160 | −0.46% | [−0.00299, −0.00022] | 0.026 | 75% |
 | **E2 tilt − synth uniform** | **+0.00004** | **+0.01%** | **[−0.00029, +0.00037]** | **0.793** | 62% |
 | old per-batch-SNIS tilt (3 seeds, pre-fix) − G1 | −0.00159 | −0.45% | [−0.00294, −0.00025] | 0.024 | 75% |
-| old SNIS tilt − synth uniform (3 seeds) | +0.00001 | +0.00% | — | 0.942 | 62% |
+| old SNIS tilt − synth uniform (3 seeds) | +0.00001 | +0.00% |, | 0.942 | 62% |
 
 The running-normalizer fix does not change the verdict: the pre-fix (per-batch SNIS) and
 post-fix tilts both land on the same null against uniform. The instability the fix targets is
-real — `logs/s0_train_untruncated_z.log` concatenates two attempts: the first crashed on an
+real, `logs/s0_train_untruncated_z.log` concatenates two attempts: the first crashed on an
 unrelated device-placement bug right after the step-0 validation, before any training step;
 the second ran steps 1–57 and was stopped deliberately (SIGTERM) once the instability below
-was visible, to apply the fix — it did not crash. It shows log_z jumping 0.964 → 5.713 between
+was visible, to apply the fix, it did not crash. It shows log_z jumping 0.964 → 5.713 between
 steps 9 and 17 after one high-reward batch, with w_max hitting the 20× cap and every later
 weight collapsing to ~1/50–1/100 of uniform. Post-fix, w_max sits near the cap in
 every seed (median 3.0–3.5, max 19.3–19.7), cap_frac > 0 on 1.3–3.9% of steps, khat (PSIS)
@@ -510,8 +510,8 @@ exceeds 0.7 on 19–61% of steps (seed-dependent), and log_z stays in [0.89, 1.0
 Best val step is never 0. Mean coverage (cov50/80/95) is unchanged by the tilt (0.518/0.821/0.956
 vs. 0.515/0.818/0.956 uniform).
 
-**E3 (RTFM-style unanchored tilt over 12 generator-setting cells — 9 `mlp_n{0,1,2}_i{0,1,2}`,
-3 `tree_n{0,1,2}`; π_k ∝ exp(β ḡ_k), one cell drawn per batch — 5 seeds each, vs. the
+**E3 (RTFM-style unanchored tilt over 12 generator-setting cells, 9 `mlp_n{0,1,2}_i{0,1,2}`,
+3 `tree_n{0,1,2}`; π_k ∝ exp(β ḡ_k), one cell drawn per batch, 5 seeds each, vs. the
 cells-uniform control, same base cell distribution):**
 
 | arm | diff vs G1 | % | 95% CI | p | tasks better |
@@ -521,20 +521,20 @@ cells-uniform control, same base cell distribution):**
 | E3a, GBDT reward (`s_synth_rtfm_gbdt`) | −0.00159 | −0.45% | [−0.00310, −0.00007] | 0.042 | 62% |
 | **E3b − cells-uniform** | **−0.00002** | **−0.01%** | **[−0.00021, +0.00017]** | **0.819** | 56% |
 | **E3a − cells-uniform** | **−0.00002** | **−0.01%** | **[−0.00017, +0.00012]** | **0.758** | 50% |
-| E3b − E3a | +0.00000 | — | [−0.00025, +0.00025] | 0.993 | 62% |
-| E2 (tilt_rn) − E3b (anchored vs. unanchored, same oracle reward) | −0.00002 | — | [−0.00024, +0.00020] | 0.859 | 50% |
+| E3b − E3a | +0.00000 |, | [−0.00025, +0.00025] | 0.993 | 62% |
+| E2 (tilt_rn) − E3b (anchored vs. unanchored, same oracle reward) | −0.00002 |, | [−0.00024, +0.00020] | 0.859 | 50% |
 
-(E3's two arms are paired with the cells-uniform control by seed index only — each arm draws
+(E3's two arms are paired with the cells-uniform control by seed index only, each arm draws
 its own batch stream, unlike E2, which shares a batch stream with its uniform control. The
 E2-vs-E3b row is a one-off `paired_task_level` call, not part of `final_stats.py`.)
 
 Both RTFM-style arms are indistinguishable from the cells-uniform control, from each other, and
 from E2. π never collapses (final entropy 79–88% of the 12-cell max in every seed, both arms).
 **E3b (oracle) consistently concentrates on the lowest-noise MLP cells** (`mlp_n0_*`, 25–36%,
-all 5 seeds) — oracle regret is never exactly zero, but the cells it rewards most are the most
+all 5 seeds), oracle regret is never exactly zero, but the cells it rewards most are the most
 learnable, not the hardest, ones. **E3a (GBDT) consistently concentrates on the highest-noise
 tree cells** (`tree_n2`, 27–36%, all 5 seeds), but `gbar_tree_n2` (0.0008–0.0016) is the same
-order of magnitude as every other cell's `gbar` — the signal is ~0.001 CRPS, i.e. noise. GBDT
+order of magnitude as every other cell's `gbar`, the signal is ~0.001 CRPS, i.e. noise. GBDT
 regret is exactly zero on 45–64% of logged steps. Both arms' identical eval outcome, despite
 concentrating on opposite ends of the noise spectrum, is consistent with neither reward
 carrying real signal. Calibration is unchanged (cov50/80/95 ≈ 0.511–0.512/0.816–0.818/
@@ -543,9 +543,9 @@ carrying real signal. Calibration is unchanged (cov50/80/95 ≈ 0.511–0.512/0.
 ### Verdict
 
 Continued training helps a little from either real or synthetic data (−0.43% to −0.47%, 5
-seeds, all p < 0.05). No weighting scheme — real-data regret, synthetic oracle regret with an
+seeds, all p < 0.05). No weighting scheme, real-data regret, synthetic oracle regret with an
 anchored running-normalizer tilt, or either RTFM-style unanchored cell tilt (GBDT or oracle
-reward) — beats its matched uniform control; on real data the tilt is measurably worse
+reward), beats its matched uniform control; on real data the tilt is measurably worse
 (+0.26%, p = 0.019). On synthetic data every tilt-vs-uniform comparison is a true null, with
 CIs tight enough to rule out a meaningful effect in either direction: ≤0.0007 wide for the old
 SNIS tilt (0.00062) and E2 (0.00066), ≤0.0004 wide for E3a (0.00029) and E3b (0.00038). The

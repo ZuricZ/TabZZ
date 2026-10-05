@@ -191,8 +191,8 @@ class Sweep:
         """Train and score one sweep cell; returns its CSV.
 
         With ``prune_ckpt`` set, the training step is skipped whenever the CSV
-        already exists — the checkpoint may have been pruned by an earlier
-        run — and the checkpoint is deleted once the CSV is written.
+        already exists, the checkpoint may have been pruned by an earlier
+        run, and the checkpoint is deleted once the CSV is written.
         """
         ckpt, csv = self.root / f"{s.tag}.pt", self.root / f"{s.tag}.csv"
         if self.prune_ckpt and csv.exists():

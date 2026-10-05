@@ -80,7 +80,7 @@ def test_summary_selects_on_validation_not_test(tmp_path: Path):
         "  restored best weights from step 300 (val_loss=0.41000)\n"
     )
     (tmp_path / f"logs/{b.tag}_train.log").write_text(
-        "  restored best weights from step 700 (val_loss=0.40000) — early stop\n"
+        "  restored best weights from step 700 (val_loss=0.40000), early stop\n"
     )
     out = summarize([a, b], tmp_path, tmp_path / "g1.csv").set_index("lr")
     assert out.loc[1e-4, "val_loss"] == 0.4 and out.loc[1e-4, "best_step"] == 700

@@ -3,7 +3,7 @@ from collections.abc import Callable
 import numpy as np
 import torch
 
-# vendored TabICL import — only adapters/ may import from third_party
+# vendored TabICL import, only adapters/ may import from third_party
 from tabicl.prior._dataset import PriorDataset
 
 from tabzz.adapters.scm_factory import generate_scm_dataset, generate_scm_dataset_with_oracle
@@ -39,7 +39,7 @@ class TabICLPrior(Prior):
         Args:
             cfg: Prior configuration hyperparameters.
             device: Torch device string, e.g. "cpu" or "cuda".
-            hp_filter: Optional rejection filter over upstream HP dicts — only
+            hp_filter: Optional rejection filter over upstream HP dicts, only
                 regression. When None (default), HPs are drawn unfiltered via
                 the upstream grouped sampler, matching prior behaviour exactly.
                 When set, HPs are drawn one at a time and kept only if
@@ -89,7 +89,7 @@ class TabICLPrior(Prior):
             A regression dataset still degenerate after ``cfg.max_resample``
             retries is kept in the batch, not dropped (M10). It is masked out
             downstream only by references that expose ``last_valid``
-            (``RegretBaseline``, ``TabPFNRegretBaseline``) — the oracle,
+            (``RegretBaseline``, ``TabPFNRegretBaseline``), the oracle,
             progress and raw-loss-reward arms do not mask it.
         """
         if self.cfg.task == "regression":

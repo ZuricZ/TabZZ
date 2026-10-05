@@ -31,13 +31,13 @@ class ExperimentConfig:
 
     Attributes:
         name: Unique identifier for this config (key in CONFIGS).
-        prior: Prior type — "tabicl" (frozen TabICL) or "learnable"
+        prior: Prior type, "tabicl" (frozen TabICL) or "learnable"
             (LearnableHPPrior).
-        reward: Reward signal — "progress" (ProgressBaseline), "regret"
+        reward: Reward signal, "progress" (ProgressBaseline), "regret"
             (RegretBaseline / GBDT reference), or "oracle" (OracleBaseline).
-        loss: Loss name passed to ``make_loss`` — "nll" or "crps".
+        loss: Loss name passed to ``make_loss``, "nll" or "crps".
         update: Preset label ("saddle" or "round") consumed by
-            ``_make_headline`` to derive ``scheme_cfg`` — not itself a scheme
+            ``_make_headline`` to derive ``scheme_cfg``, not itself a scheme
             class; the unified ``TrainingScheme`` runs every preset.
         anchor: Distillation weight γ (0.0 = disabled).
         seeds: List of random seeds to run for this config.
@@ -205,13 +205,13 @@ def _make_headline(
         val_seq_len: Rows per validation dataset (None = training length).
         patience: Early-stopping patience in validation checks (0 = off).
         fast_draw: RealDataPrior row sampling without a full-table shuffle.
-        synthetic_frac: prior="replay"/"corpus_replay" only — share of synthetic batches.
+        synthetic_frac: prior="replay"/"corpus_replay" only, share of synthetic batches.
         ess_target_frac: Override the ESS/B target of the β solver (tilt strength).
         oracle_samples: Oracle re-draws per target on the synthetic prior (0 = off).
         beta_mode: Override scheme_cfg.beta_mode ("ess" | "fixed" | "running").
-        running_window: beta_mode="running" — EMA horizon (batches) of Ẑ.
-        weight_cap: beta_mode="running" — cap weights at this multiple of uniform.
-        calib_batches: beta_mode="running" — batches used to calibrate β (4 when tiny).
+        running_window: beta_mode="running", EMA horizon (batches) of Ẑ.
+        weight_cap: beta_mode="running", cap weights at this multiple of uniform.
+        calib_batches: beta_mode="running", batches used to calibrate β (4 when tiny).
 
     Returns:
         ExperimentConfig.
@@ -300,12 +300,12 @@ def _make_headline(
 
 
 # ---------------------------------------------------------------------------
-# Full configs (all seeds, full model — for H100 runs)
+# Full configs (all seeds, full model, for H100 runs)
 # ---------------------------------------------------------------------------
 
 _FULL_SPECS: list[dict] = [
     # -----------------------------------------------------------------
-    # Stage 1 — The two decisive runs (paper lives or dies here)
+    # Stage 1, The two decisive runs (paper lives or dies here)
     # -----------------------------------------------------------------
     # S1.A Headline: tilt + CRPS + monotone head + LoRA r=16 + GBDT regret
     dict(
@@ -318,7 +318,7 @@ _FULL_SPECS: list[dict] = [
         seeds=[0, 1, 2],
     ),
     # S1.B Uniform control: identical compute, beta=0 → uniform SNIS weights
-    # (no tilt). Proves the tilt — not extra compute — drives the gain.
+    # (no tilt). Proves the tilt, not extra compute, drives the gain.
     dict(
         name="uniform_control",
         prior="tabicl",
@@ -329,7 +329,7 @@ _FULL_SPECS: list[dict] = [
         seeds=[0, 1, 2],
     ),
     # -----------------------------------------------------------------
-    # Stage 0 — Pre-flight smoke (few rounds; just checks OOM + timing)
+    # Stage 0, Pre-flight smoke (few rounds; just checks OOM + timing)
     # -----------------------------------------------------------------
     dict(
         name="stage0_smoke",
@@ -340,7 +340,7 @@ _FULL_SPECS: list[dict] = [
         anchor=0.0,
     ),
     # -----------------------------------------------------------------
-    # Stage 2 — Ablations (run only after Stage 1 wins)
+    # Stage 2, Ablations (run only after Stage 1 wins)
     # -----------------------------------------------------------------
     # Reward row (novelty defended):
     #   oracle = floor 0 → g = ℓ_θ (raw-loss / APT-style tilt, no noise-floor cancel)
@@ -429,7 +429,7 @@ _FULL_SPECS: list[dict] = [
         anchor=0.0,
     ),
     # -----------------------------------------------------------------
-    # TabPFN-regret method test — tilt vs uniform on synthetic vs real
+    # TabPFN-regret method test, tilt vs uniform on synthetic vs real
     # (does up-weighting the datasets where TabPFN beats TabICL help?)
     # -----------------------------------------------------------------
     dict(name="tabpfn_synth_tilt", prior="tabicl", reward="regret_tabpfn",
@@ -441,7 +441,7 @@ _FULL_SPECS: list[dict] = [
     dict(name="tabpfn_real_uniform", prior="real", reward="regret_tabpfn",
          loss="crps", update="round", anchor=0.0, seeds=[0, 1, 2]),
     # -----------------------------------------------------------------
-    # D1 reshaping ablation — phi-player on vs frozen (Section 5)
+    # D1 reshaping ablation, phi-player on vs frozen (Section 5)
     # -----------------------------------------------------------------
     dict(name="reshaping_on", prior="learnable", reward="regret", loss="crps",
          update="saddle", anchor=0.0, seeds=[0, 1, 2], phi_lr=1e-3),
@@ -525,12 +525,12 @@ _FULL_SPECS: list[dict] = [
             ("s_synth_oracle_tilt_rn", "tabicl", "oracle_mc", "reweight", [0, 1, 2, 3, 4],
              dict(beta_mode="running", running_window=64, weight_cap=20.0, calib_batches=64)),
             # E3 (wrap-up): RTFM-style settings-level, unanchored tilt over 12 generator cells
-            # (9 MLP noise x init + 3 tree by noise — TreeSCM ignores init_std).
+            # (9 MLP noise x init + 3 tree by noise, TreeSCM ignores init_std).
             ("s_synth_rtfm_gbdt", "cells", "regret_best", "reshape_family", [0, 1, 2, 3, 4], {}),
             ("s_synth_rtfm_oracle", "cells", "oracle_mc", "reshape_family", [0, 1, 2, 3, 4], {}),
             # E3 control: same base distribution as the two RTFM arms above (one cell per
             # batch, uniform over the 12 cells) but no adversary, so both s_synth_rtfm_gbdt
-            # and s_synth_rtfm_oracle are compared against this arm (paired by seed only —
+            # and s_synth_rtfm_oracle are compared against this arm (paired by seed only , 
             # the per-cell draw is not identical across arms, unlike the dataset-level tilts).
             ("s_synth_cells_uniform", "cells", "oracle", "none", [0, 1, 2, 3, 4], {}),
         )

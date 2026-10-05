@@ -68,8 +68,8 @@ class TiltedPrior(Prior):
     Args:
         base: Base prior p_φ(D).
         model: ICL model providing ℓ_θ.
-        baseline: Legacy — reference floor (with ``loss_fn``).
-        loss_fn: Legacy — training scoring rule (with ``baseline``).
+        baseline: Legacy, reference floor (with ``loss_fn``).
+        loss_fn: Legacy, training scoring rule (with ``baseline``).
         beta: Fixed inverse temperature (used when beta_mode == "fixed").
         reward: The Reward strategy (preferred over baseline/loss_fn).
         beta_mode: "fixed", "ess" or "running".
@@ -77,10 +77,10 @@ class TiltedPrior(Prior):
             to calibrate β once in running mode).
         beta_max: Cap for the ESS solver's bracket (and the running-mode calibration).
         cross_fit: Score and train on disjoint query rows.
-        running_window: beta_mode="running" — EMA horizon (batches) of the normalizer Ẑ.
-        weight_cap: beta_mode="running" — cap weights at this multiple of uniform (0 = off).
-        calib_batches: beta_mode="running" — batches scored once to fix β.
-        calib_seed: beta_mode="running" — seed of the calibration draws, independent of
+        running_window: beta_mode="running", EMA horizon (batches) of the normalizer Ẑ.
+        weight_cap: beta_mode="running", cap weights at this multiple of uniform (0 = off).
+        calib_batches: beta_mode="running", batches scored once to fix β.
+        calib_seed: beta_mode="running", seed of the calibration draws, independent of
             the training generator passed to :meth:`sample` (paired-stream design).
 
     Raises:

@@ -87,7 +87,7 @@ class _FakeDeviceTensor:
 
     Lets a test exercise the ``weights() -> .to(g.device)`` path (the bug: the
     old implementation hardcoded ``.cpu()`` on the return value and silently
-    dropped the caller's device) without requiring a second physical device —
+    dropped the caller's device) without requiring a second physical device , 
     "meta" stands in for e.g. "cuda:0".
     """
 

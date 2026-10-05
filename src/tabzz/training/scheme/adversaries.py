@@ -45,7 +45,7 @@ class Adversary:
     """Base adversary: controls ``prior`` and updates it from rewards.
 
     The scheme samples through ``TiltedPrior(adversary.prior)``, not through
-    this class directly (M3) — an APT-style adversary controls the data it
+    this class directly (M3), an APT-style adversary controls the data it
     generates by owning and updating ``prior``, not by intercepting sampling.
 
     Args:
@@ -130,7 +130,7 @@ class ReinforceHPAdversary(Adversary):
 
     Args:
         prior: A LearnableHPPrior-like object with ``phi``, ``phi_0``, ``reparam``.
-        phi_optimizer: Optimizer over ``prior.parameters()`` (Adam, weight_decay=0 — F11).
+        phi_optimizer: Optimizer over ``prior.parameters()`` (Adam, weight_decay=0, F11).
         guard_cfg: Trust-region settings.
     """
 

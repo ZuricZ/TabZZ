@@ -73,7 +73,7 @@ reference G1 = 0.3470. Compute runs on the rented GPU, preferably an H100.
     `init_std`).
 - **Arms:** `s_synth_rtfm_gbdt` (reward = regret vs best-of-GBDTs) and `s_synth_rtfm_oracle`
   (reward = oracle regret), 5 seeds each.
-- **Control (added 2026-10-04):** `s_synth_cells_uniform` — same base distribution as the two
+- **Control (added 2026-10-04):** `s_synth_cells_uniform`, same base distribution as the two
   RTFM arms (one cell drawn per batch, uniform over the 12 cells), no adversary, 5 seeds. The two
   RTFM arms are compared against this control, not against E2's `s_synth_uniform_full` (which
   samples datasets directly rather than drawing a cell first), since it is the one that holds the

@@ -22,7 +22,7 @@ not the tilt itself.
 
 1. **Running normalizer, step every batch.** w_i = e^{βg_i}/Ẑ, loss (1/B) Σ w_i ℓ_i, where Ẑ is
    a moving average of e^{βg} over the last K batches (bias O(1/(K·B)) plus lag). This is the
-   moving-average estimator used for KL-regularized DRO (Qi et al., NeurIPS 2021 — verify the
+   moving-average estimator used for KL-regularized DRO (Qi et al., NeurIPS 2021, verify the
    citation before relying on it).
 2. **Fixed β**, calibrated once so ESS ≈ 0.5 on a ~1k-dataset calibration pool (optionally
    re-calibrated slowly). q is then a fixed, reportable object.
@@ -35,7 +35,7 @@ not the tilt itself.
 ## Rejected
 
 - **Exact SNIS via accumulation over n batches** (divide summed Σ e^{βg}∇ℓ by S = Σ e^{βg}):
-  exact, but n× fewer optimizer steps — past the critical batch size (McCandlish et al. 2018)
+  exact, but n× fewer optimizer steps, past the critical batch size (McCandlish et al. 2018)
   that wastes the 600-step budget.
 - **Sampling-importance-resampling (SIR) from a pool:** discards generated datasets and adds
   multinomial noise on top of the same information; weighted IS dominates it for a given pool.

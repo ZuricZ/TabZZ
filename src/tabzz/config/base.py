@@ -10,13 +10,13 @@ class ModelConfig:
     num_quantiles: int = 999  # used only when task == "regression"
     pretrained: bool = False  # load released tabicl-regressor-v2 weights (post-training
     # the real model). When True the architecture comes from the released checkpoint's
-    # config — the embed_dim/*_blocks/*_nhead fields below and monotone_head are ignored.
+    # config, the embed_dim/*_blocks/*_nhead fields below and monotone_head are ignored.
     monotone_head: bool = True  # D2: non-crossing head (False = TabICL's
-    # independent-quantile decoder, crossing possible) — for head ablations.
+    # independent-quantile decoder, crossing possible), for head ablations.
     lora_rank: int = 0  # 0 = disabled; {4, 16, 64} for LoRA
     lora_alpha: float = 16.0  # LoRA scaling (effective scale = alpha/rank)
     lora_stages: list[str] = field(default_factory=lambda: ["icl", "head"])
-    trainable: str = "auto"  # "auto"|"lora"|"full"|"head" — auto = lora if lora_rank>0 else full
+    trainable: str = "auto"  # "auto"|"lora"|"full"|"head", auto = lora if lora_rank>0 else full
     embed_dim: int = 128
     col_num_blocks: int = 3
     col_nhead: int = 4
@@ -84,14 +84,14 @@ class TrainingConfig:
     """Training loop hyperparameters.
 
     Attributes:
-        lr_schedule: "constant" (today's behaviour, no warmup — existing runs
+        lr_schedule: "constant" (today's behaviour, no warmup, existing runs
             and tests are unchanged) | "cosine" | "wsd".
         warmup_steps: Linear-warmup steps. Applies only when
-            ``lr_schedule != "constant"`` — warmup lets AdamW's moment
+            ``lr_schedule != "constant"``, warmup lets AdamW's moment
             estimates settle before the released weights start moving.
         min_lr_frac: Floor of the decay, as a fraction of the peak lr.
             Annealing to a low (not zero) lr gives the best final eval.
-        decay_frac: WSD only — fraction of the steps spent in the final decay.
+        decay_frac: WSD only, fraction of the steps spent in the final decay.
         val_every: Steps between validation checks on tasks never trained on
             (0 = off). With validation, the best-scoring weights (the starting
             model included) are what the run returns.
@@ -136,7 +136,7 @@ class SchemeConfig:
     """Unified training scheme settings (spec F0): three independent axes + loop knobs.
 
     Attributes:
-        init: "scratch" | "released" — starting weights.
+        init: "scratch" | "released", starting weights.
         data: "synthetic" | "real".
         adversary: "none" | "reweight" | "reshape_hp" | "reshape_family".
         reward_refresh_every: Fresh batches scored per refresh with a frozen θ
@@ -152,10 +152,10 @@ class SchemeConfig:
         anchor_refresh_every: Re-snapshot θ₀ every N steps (0 = never).
         adversary_reset_every: Adversary.reset() every N steps (0 = never; APT-style).
         family_ema: EMA weight for FamilyMixtureAdversary.
-        running_window: beta_mode="running" — EMA horizon (batches) of the normalizer Ẑ.
-        weight_cap: beta_mode="running" — cap weights at this multiple of uniform (0 = off).
-        calib_batches: beta_mode="running" — batches scored once to fix β (ESS target on the pool).
-        calib_seed: beta_mode="running" — seed of the calibration draws (independent of the
+        running_window: beta_mode="running", EMA horizon (batches) of the normalizer Ẑ.
+        weight_cap: beta_mode="running", cap weights at this multiple of uniform (0 = off).
+        calib_batches: beta_mode="running", batches scored once to fix β (ESS target on the pool).
+        calib_seed: beta_mode="running", seed of the calibration draws (independent of the
             training stream).
     """
 
@@ -212,7 +212,7 @@ class LearnableHPConfig:
     guard_beta_max: float = 10.0
     entropy_weight: float = 0.1
     min_entropy: float = 0.3  # nats; entropy floor for discrete HP distributions
-    reparam: bool = False  # Phase B gate — set True to activate DifferentiableMLPSCM
+    reparam: bool = False  # Phase B gate, set True to activate DifferentiableMLPSCM
     # joblib workers for MLPSCM generation; >1 speeds up on Linux/fork (not
     # Windows/spawn); forced to 1 when reparam=True.
     n_jobs: int = 1

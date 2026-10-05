@@ -3,8 +3,8 @@
 Per step: if the queue of pre-scored batches is empty, sample
 ``reward_refresh_every`` fresh batches, score each with the current θ
 (frozen snapshot) and run the adversary's refresh-time update. Then pop one
-batch, take one θ step on its (detached) loss rows, and — for a pathwise
-adversary — run the adversary on the graph-attached batch with θ frozen.
+batch, take one θ step on its (detached) loss rows, and, for a pathwise
+adversary, run the adversary on the graph-attached batch with θ frozen.
 Each batch trains exactly once (audit F1).
 """
 
@@ -147,7 +147,7 @@ class TrainingScheme:
 
     @property
     def at_refresh_boundary(self) -> bool:
-        """True when no pre-scored batch is queued — the only point a checkpoint is exact.
+        """True when no pre-scored batch is queued, the only point a checkpoint is exact.
 
         Mid-window, the queue holds batches scored by an earlier θ; they are not
         saved, so a checkpoint there could not resume the same trajectory.

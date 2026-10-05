@@ -55,7 +55,7 @@ def test_presets_map_old_update_flags():
     assert CONFIGS["tabpfn_real_tilt"].scheme_cfg.data == "real"
     assert "learnable_crps" not in CONFIGS  # dead config removed (F0)
     # s_synth_oracle_tilt_rn(_tiny) intentionally opts into beta_mode="running"
-    # (E2, wrap-up) — the fixed calibrated beta + EMA normalizer tilt.
+    # (E2, wrap-up), the fixed calibrated beta + EMA normalizer tilt.
     for name, c in CONFIGS.items():
         if name.removesuffix("_tiny") == "s_synth_oracle_tilt_rn":
             assert c.scheme_cfg.beta_mode == "running", name
@@ -153,7 +153,7 @@ def test_baseline_none_uses_raw_loss_reward():
 def test_headline_rmse_reward_scores_model_side_with_rmse_metric():
     """The old _run_round scored the model side with RMSEMetric when
     baseline.metric == 'rmse' (headline_rmse / regret_rmse); build_scheme must
-    reproduce this — training loss stays CRPS, only the reward's scorer changes.
+    reproduce this, training loss stays CRPS, only the reward's scorer changes.
     """
     from tabzz.losses.rmse import RMSEMetric
     from tabzz.priors.baselines import make_baseline

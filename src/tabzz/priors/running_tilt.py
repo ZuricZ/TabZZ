@@ -23,14 +23,14 @@ class RunningNormalizer:
     When ``cap`` > 0 the cap is applied as truncated importance sampling
     *before* the normalizer update, not just on the returned weights: each
     batch's unnormalized log-weight ``β·g`` is clamped to ``log_z_prev +
-    log(cap)`` — i.e. to ``cap`` times the previous Ẑ — before it feeds the
+    log(cap)``, i.e. to ``cap`` times the previous Ẑ, before it feeds the
     EMA. Capping only the output weights (the old behaviour) left the batch
     mean used to update Ẑ unbounded, so one heavy-tailed batch could jump Ẑ
     by orders of magnitude and starve every subsequent batch's weights for
     the rest of the EMA window. Truncating first bounds a single batch's
     effect on Ẑ to at most a factor ``(1 − a + a·cap)``, where ``a =
     1/window``. The k̂ diagnostic window (:attr:`recent`) still stores the
-    raw, untruncated ``β·g`` — it must see the true tail to be useful.
+    raw, untruncated ``β·g``, it must see the true tail to be useful.
 
     Args:
         beta: Fixed inverse temperature.
@@ -73,7 +73,7 @@ class RunningNormalizer:
             1/B over batches.
 
         Raises:
-            ValueError: If any value of ``beta * g`` is not finite — a bad reward must
+            ValueError: If any value of ``beta * g`` is not finite, a bad reward must
                 not silently corrupt the running log_z.
         """
         lu = self.beta * g.detach().double().cpu()

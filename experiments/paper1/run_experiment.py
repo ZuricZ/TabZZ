@@ -247,7 +247,7 @@ def _run(
         stop: Flag that, once set, checkpoints and ends the run early.
 
     Returns:
-        (optimizer, last loss, finished) — finished is False when stopped early.
+        (optimizer, last loss, finished), finished is False when stopped early.
     """
     from tabzz.training.runner import EarlyStopper, run_loop
     from tabzz.training.scheme import build_scheme
@@ -354,7 +354,7 @@ def main() -> None:
         "--max-steps",
         type=int,
         default=None,
-        help="Override training_cfg.max_steps — cap the run to a feasible step budget.",
+        help="Override training_cfg.max_steps, cap the run to a feasible step budget.",
     )
     parser.add_argument(
         "--eval-every",

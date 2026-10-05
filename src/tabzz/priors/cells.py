@@ -1,10 +1,10 @@
 """Generator-setting cells for the settings-level (RTFM-style) tilt.
 
-A cell fixes the SCM family (MLP or tree) and a tercile bin of ``noise_std`` — one of the two
+A cell fixes the SCM family (MLP or tree) and a tercile bin of ``noise_std``, one of the two
 HPs that carry what difficulty the HPs explain (difficulty probe, 2026-09-29). MLP cells are
 further split by a tercile bin of ``init_std``: 3 (noise) × 3 (init) = 9 ``mlp_n{0..2}_i{0..2}``
 cells. TreeSCM ignores ``init_std`` entirely (see the tree branch of ``_build_scm`` in
-``adapters/scm_factory.py`` — no ``init_std`` key is read), so splitting tree cells by it would
+``adapters/scm_factory.py``, no ``init_std`` key is read), so splitting tree cells by it would
 only duplicate the same generator 3x; tree cells are therefore just 3 ``tree_n{0..2}`` cells,
 filtered on ``noise_std`` alone. The tilt then reweights 9 + 3 = 12 cells instead of datasets.
 """
@@ -50,7 +50,7 @@ def make_cell_priors(
     """One restricted TabICLPrior per generator-setting cell.
 
     MLP cells fix (noise bin, init bin): 9 ``mlp_n{0..2}_i{0..2}`` cells. Tree cells fix only
-    the noise bin (TreeSCM ignores ``init_std`` — splitting on it would duplicate the same
+    the noise bin (TreeSCM ignores ``init_std``, splitting on it would duplicate the same
     generator): 3 ``tree_n{0..2}`` cells. 9 + 3 = 12 cells total.
 
     Args:

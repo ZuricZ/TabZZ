@@ -7,7 +7,7 @@ small real gain (about −0.45% CRPS, real or synthetic data); no tilt beats its
 the diagnostics and why.
 
 **The deliverable:** `paper/adversarial-post-training.tex` (and `.pdf`), rewritten 2026-10-05 as an
-analysis paper ("Regret-tilted post-training does not help TabICL-v2 regression — and why").
+analysis paper ("Regret-tilted post-training does not help TabICL-v2 regression, and why").
 It was built from [`design/2026-10-04-wrapup-analysis-paper-design.md`](design/2026-10-04-wrapup-analysis-paper-design.md).
 
 **Background:** [`design/2026-09-24-d1-audit-and-reset-design.md`](design/2026-09-24-d1-audit-and-reset-design.md)

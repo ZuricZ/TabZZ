@@ -7,7 +7,7 @@ def snis_weights(excess_losses: Tensor, beta: float) -> Tensor:
 
     w_i = exp(beta * g_i) / sum_j exp(beta * g_j)
 
-    This is a softmax over excess losses — trivial to implement, free of Z.
+    This is a softmax over excess losses, trivial to implement, free of Z.
     beta=0 gives uniform weights (recovers plain training on the prior).
     Large beta concentrates mass on the highest-excess-loss dataset.
 
@@ -32,7 +32,7 @@ def tilted_objective(
     L_tilde(theta) = sum_i w_i * l_theta(D_i)
 
     Gradients flow through per_dataset_losses only; weights are stop-gradiented
-    (treating w_i as constants — exact by Danskin's theorem and, in rounds, by
+    (treating w_i as constants, exact by Danskin's theorem and, in rounds, by
     the frozen reward).
 
     Args:
@@ -56,7 +56,7 @@ def beta_from_kl_budget(excess_losses: Tensor, target_kl: float) -> float:
 
     Args:
         excess_losses: (B,) sample of g_theta(D_i) from p_phi.
-        target_kl:     epsilon — desired KL budget.
+        target_kl:     epsilon, desired KL budget.
 
     Returns:
         beta >= 0 (float).
@@ -107,7 +107,7 @@ def solve_beta_for_ess(
 
     The upper bracket doubles from 1 until ESS drops below the target (or
     beta_max is hit), then bisects. The old fixed cap of 20 could not reach the
-    target when g is in CRPS units (~0.03) — audit F4. If the target is still
+    target when g is in CRPS units (~0.03), audit F4. If the target is still
     not reached at beta_max, beta_max is returned; callers log that as saturation.
 
     Args:

@@ -1,7 +1,7 @@
 import numpy as np
 import torch
 
-# vendored TabICL import — only adapters/ may import from third_party
+# vendored TabICL import, only adapters/ may import from third_party
 from tabicl._sklearn.regressor import TabICLRegressor
 from torch import Tensor
 
@@ -19,7 +19,7 @@ class RealTabICLRegressor:
     ``RegretBaseline`` (CatBoost) to locate the tilted region (datasets where the
     real model loses to a GBDT).
 
-    This is pure inference — TabICL is an in-context model, so ``fit`` only stores
+    This is pure inference, TabICL is an in-context model, so ``fit`` only stores
     the context; no gradient training happens.
 
     Args:
