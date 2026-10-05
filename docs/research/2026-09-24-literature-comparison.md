@@ -4,14 +4,24 @@ Date: 2026-09-24. Every paper below was checked against its arXiv or proceedings
 date. Numbers marked *(reported)* are taken from the paper's HTML, as summarized by a fetch
 tool, and have not been re-derived. Check them against the PDF before quoting them in the paper.
 
+**Updated 2026-09-29.** Added RTFM (§0), which already publishes the core D1 mechanism. The TL;DR,
+the APT and PAIRED entries, the novelty statement, the coverage table and the repositioning are
+revised to match. The 2026-09-24 sweep missed RTFM even though it predates this repo.
+
 ## TL;DR
 
-- **Nothing invalidates the core idea, but its novelty is narrower than the paper claims.**
-  - No prior work tilts or reshapes a **PFN prior** with regret against a reference, under a KL/ESS trust region.
-  - However, **PAIRED (NeurIPS 2020)** already uses regret as the adversary's reward, with the same
-    "avoid unsolvable tasks" argument.
-  - **Graves et al. 2017** already uses a bandit over task families.
-  - The contribution is the combination applied to PFN priors, not the mechanism.
+- **Revised 2026-09-29: the core D1 mechanism is already published, by RTFM** (Peroni, Le, Sheinin,
+  [arXiv:2512.03307](https://arxiv.org/abs/2512.03307), 2 Dec 2025, AAAI 2026 workshop; see §0).
+  - RTFM reshapes the SCM prior's hyperparameter distribution toward high regret against strong
+    baselines (best of XGBoost, CatBoost, RF, LR, MLP). It uses a softmax (exponential) tilt under an
+    entropy constraint and post-trains a released TFM (TabPFN v2) on synthetic data only.
+  - The 2026-09-24 claim "no prior work tilts or reshapes a PFN prior with regret against a
+    reference, under a KL/ESS trust region" was **false** and is withdrawn.
+  - **PAIRED (NeurIPS 2020)** already uses regret as the adversary's reward, with the same
+    "avoid unsolvable tasks" argument. **Graves et al. 2017** already uses a bandit over task families.
+  - What remains is narrower: regression with CRPS and an oracle reference, a tilt anchored to the
+    original prior (RTFM's is not), tilting below the settings level, tree SCMs, TabICL v2.
+    See the revised novelty statement below.
   - Searches are never exhaustive; re-run them before submission.
 - **Three of our claims are narrowed or undercut:**
   1. **APT already shows that adversarial prior training works, including for regression.**
@@ -33,6 +43,61 @@ tool, and have not been re-derived. Check them against the PDF before quoting th
   priors. Fix the citation.
 
 ## Per-paper comparison
+
+### 0. RTFM: Peroni, Le, Sheinin, *Robust Tabular Foundation Models*, AAAI 2026 workshop *Shaping Responsible Synthetic Data in the Era of Foundation Models*, [arXiv:2512.03307](https://arxiv.org/abs/2512.03307) (v1, 2 Dec 2025)
+
+Added 2026-09-29. **The closest prior work. It already publishes the core D1 mechanism.**
+
+- **What it does.**
+  - Parameterizes the MLP-SCM generator by a settings vector θ: mean hidden size, layers, number of
+    inputs, activation, number of features, number of classes, categorical ratio, ordered
+    categorical ratio, missing ratio, input distribution.
+  - Defines the optimality gap of a setting as the TFM's loss minus the best baseline's loss:
+    δ̂_θ(W) = E_{D∼p(·|θ)}[ℓ_W(D) − min_i ℓ_{f_i}(D)], with f_i ∈ {XGBoost, CatBoost, RF, LR, MLP}.
+    The baselines cannot beat the Bayes predictor, so this is a lower bound on the true gap.
+  - Solves min_W max_{Q: H(Q) ≥ H_min} E_{θ∼Q}[δ_θ(W)]. The inner solution is q_i ∝ exp(η·δ̂_{θ_i}),
+    with η found by bisection so that H(Q) = c·log n_trials (their Proposition 1).
+  - Alternates two stages. First, TPE (Optuna) proposes 100 settings, each scored on 20 datasets.
+    Second, 3,000 fine-tuning steps (batch 64) on settings drawn from Q. 30 rounds, about 90k
+    extra datasets in total.
+  - After 5 rounds the original TabPFN is added to the baseline set, to limit forgetting.
+- **Results *(reported)*.** TabPFN v2 classifier. TabArena mean normalized AUC 0.903 → 0.930;
+  TabPertNet 0.748 → 0.817 ("up to 6%"). Classification only, MLP SCMs only. Regression and tree
+  SCMs are listed as future work.
+- **Overlap.** Very high:
+  - regret against a reference as the adversary's reward;
+  - an exponential tilt over generator settings with an entropy constraint;
+  - gradient-free search over settings;
+  - post-training a released TFM on synthetic data only.
+
+  Our proposed headline, "an adaptive, regret-driven mixture over prior families", is what RTFM
+  does at the level of settings.
+- **Differences that remain.**
+  1. **Anchor.** RTFM's constraint is H(Q) = log n − KL(Q ‖ uniform over the TPE trials). The
+     trials are themselves selected for a high gap, so Q is not tied to the original prior, and the
+     model trains on the shaped prior directly. Our tilt is KL-anchored to p₀, which keeps a fixed,
+     reportable target q ∝ p₀·e^{βg}. Their need to add the original model as a baseline is
+     consistent with drift away from p₀. Anchored vs unanchored is a testable comparison that
+     RTFM does not run.
+  2. **Reference.** RTFM uses the best of several baselines; we use the cause-conditional oracle.
+     On its own prior the released TabICL v2 beats CatBoost almost everywhere (oracle-tilt design
+     §1), so a baseline gap carries little in-prior signal for us. RTFM partly avoids this by
+     searching wide ranges. The oracle has its own problems: clamp bias and the causal
+     information gap (oracle-tilt design §7).
+  3. **Task and loss.** Regression with CRPS, where oracle regret targets miscalibrated predictive
+     uncertainty. RTFM is classification with cross-entropy.
+  4. **Granularity and scope.** RTFM tilts only over settings. We also tilt per dataset (running
+     normalizer), and could tilt per SCM instance (replay). We include tree SCMs, and the base
+     model is TabICL v2.
+- **What it changes for us.**
+  - Cite RTFM as the direct precedent, and write every novelty claim relative to it.
+  - An **RTFM arm on TabICL v2 regression** becomes a required baseline at matched compute:
+    baseline-gap reward, TPE, softmax over settings, no anchor.
+  - The strongest remaining angles are empirical and methodological, not a new mechanism:
+    - anchored vs unanchored tilting;
+    - whether regret variance lives between settings at all (the settings / instance / draw
+      variance split), which decides when any RTFM-style method can work;
+    - regression calibration.
 
 ### 1. APT: Wu & Bergman, *Zero-shot Meta-learning for Tabular Prediction Tasks with Adversarially Pre-trained Transformer*, ICML 2025 — [arXiv:2502.04573](https://arxiv.org/abs/2502.04573)
 
@@ -58,8 +123,8 @@ tool, and have not been re-derived. Check them against the PDF before quoting th
   - APT's evidence that the gain comes from **diversity** argues against our thesis that
     **hardness** is the right target. This is a key open question for the paper.
   - APT's baseline is TabPFN v1 and its regression setting is small data. A released
-    **v2-class** model is a much stronger baseline, and no adversarial method has been shown to
-    beat one. That is a genuine gap we could fill.
+    **v2-class** model is a much stronger baseline, and RTFM (§0) has since beaten one
+    (TabPFN v2, classification). The gap is closed for classification and open only for regression.
 
 ### 2. Real-TabPFN: Garg, Ali, Hollmann, Purucker, Müller, Hutter — [arXiv:2507.03971](https://arxiv.org/abs/2507.03971)
 
@@ -194,31 +259,41 @@ The earlier sweep missed this literature, and it narrows our novelty claim.
 
 | Paper | Finding | Implication for D1 |
 |---|---|---|
-| [Dennis, Jaques, Vinitsky, Bayen, Russell, Critch, Levine — PAIRED, *Emergent Complexity and Zero-shot Transfer via Unsupervised Environment Design*, NeurIPS 2020](https://arxiv.org/abs/2012.02096) | The environment adversary maximizes **regret**, defined as antagonist return minus protagonist return. It uses regret precisely because pure minimax produces **unsolvable** environments, whereas regret yields solvable, progressively harder ones. | **The same idea as our regret-vs-reference reward** (our GBDT/TabPFN reference plays the antagonist) and the same anti-collapse argument. "Regret as the adversary's reward" is **not novel in general**. What is novel is applying it to PFN priors with a *fixed external* reference, a KL/ESS trust region and a proper-scoring-rule decomposition. The paper must cite PAIRED and position against it. |
+| [Dennis, Jaques, Vinitsky, Bayen, Russell, Critch, Levine — PAIRED, *Emergent Complexity and Zero-shot Transfer via Unsupervised Environment Design*, NeurIPS 2020](https://arxiv.org/abs/2012.02096) | The environment adversary maximizes **regret**, defined as antagonist return minus protagonist return. It uses regret precisely because pure minimax produces **unsolvable** environments, whereas regret yields solvable, progressively harder ones. | **The same idea as our regret-vs-reference reward** (our GBDT/TabPFN reference plays the antagonist) and the same anti-collapse argument. "Regret as the adversary's reward" is **not novel in general**. RTFM (§0) has since applied it to PFN priors with a fixed external reference. What remains is a KL trust region anchored to p₀ and the proper-scoring-rule decomposition. The paper must cite PAIRED and position against it. |
 | [Jiang, Grefenstette, Rocktäschel — Prioritized Level Replay, ICML 2021](https://arxiv.org/abs/2010.03934) | Samples training levels by estimated learning potential rather than uniformly (follow-up work uses regret-style scores). | Precedent for **adaptive reweighting of procedurally generated tasks**, which is our setting with "levels" replaced by "synthetic datasets". Check the exact score used before citing it as regret-based. |
 | [Graves, Bellemare, Menick, Munos, Kavukcuoglu — *Automated Curriculum Learning for Neural Networks*, 2017](https://arxiv.org/abs/1704.03003) | A nonstationary multi-armed bandit (Exp3-style) chooses among **task families** using learning-progress rewards, in some cases halving the time to reach good performance. | **Direct precedent for "adaptive mixture over families".** Our family-level tilt is a KL-regularized bandit over generator families with a regret reward instead of learning progress. Include a learning-progress bandit as a baseline arm. |
 
-Updated novelty statement: the individual ingredients all have precedents. Regret as reward comes from
-PAIRED, a bandit over families from Graves et al., and the KL tilt from DRO. The contribution is
-**the combination, applied to PFN prior design, with a strong external reference and a
-scoring-rule analysis**, together with the first evidence (if the experiments work) that it improves
-a released v2-class TFM beyond static mixtures (Mitra) and fixed curricula (O'Prior).
+Updated novelty statement (revised 2026-09-29, after finding RTFM): the individual ingredients all
+have precedents, and so does their combination for PFN priors. Regret as reward comes from PAIRED,
+a bandit over families from Graves et al. and the KL tilt from DRO. RTFM already combines them to
+reshape a TFM's SCM prior and post-train on synthetic data. What is left is **an extension and a
+comparison**:
+- regression with a proper scoring rule and an oracle reference;
+- a tilt anchored to the original prior, against RTFM's unanchored one;
+- tilting below the settings level (per dataset, per SCM instance);
+- evidence on whether settings-level shaping can work for a v2-class regression model at all.
 
 ## Is our goal already achieved?
 
 | TabZZ claim or goal | Covered by | Status |
 |---|---|---|
-| Adversarial synthetic prior improves a TFM | APT (v1-era, raw loss plus resets) | **Covered at the proof-of-concept level.** Not shown for a v2-class model. |
-| Regret against a reference as the adversary's reward | PAIRED (RL environment design) | **Covered in RL.** Novel only in the application to PFN priors. |
-| KL/ESS trust region, exponential tilt as KL-DRO | Hu & Hong (math), DR-MAML (CVaR analogue in meta-learning) | Math is standard; applying it to PFN priors is **open**. |
+| Adversarial synthetic prior improves a TFM | APT (v1-era, raw loss plus resets); RTFM (TabPFN v2, classification) | **Covered**, including for a v2-class model (RTFM). Not shown for regression. |
+| Regret against a reference as the adversary's reward | PAIRED (RL environment design); RTFM (PFN priors, best-of-baselines reference) | **Covered**, including for PFN priors. An *oracle* reference is not covered. |
+| KL/ESS trust region, exponential tilt as KL-DRO | Hu & Hong (math), DR-MAML (CVaR analogue in meta-learning); RTFM (entropy-constrained softmax over settings) | **Covered** in its unanchored form (KL to uniform over search trials). A tilt anchored to the original prior p₀ is **open**. |
 | Post-training a released TFM on real data | Real-TabPFN, Real-TabPFN-2.5 | **Covered** for TabPFN, uniformly weighted, classification (plus a 2.5 regression checkpoint). |
-| *Targeted* (tilted) post-training | — | **Open.** |
+| *Targeted* (tilted) post-training | RTFM (synthetic data, classification) | **Covered** for classification on synthetic data. Open for regression. Real-data tilting failed for us. |
 | Adding priors for regimes where the model is weak | Mitra (trees), O'Prior (shift/temporal/confounding), TabForestPFN | **Largely covered** as static design. |
-| *Adaptive*, regret-driven mixture over prior families | Graves et al. 2017 (a bandit over families, learning-progress reward, not TFMs); O'Prior uses a static schedule and Mitra static weights | **Open for TFMs.** This is the strongest angle, but it is an application or combination rather than a new mechanism. |
+| *Adaptive*, regret-driven mixture over prior families | Graves et al. 2017 (bandit over families, learning-progress reward, not TFMs); RTFM (adaptive softmax over TPE-found settings, TabPFN v2); O'Prior static schedule; Mitra static weights | **Covered for TFMs by RTFM** at the settings level. Adaptive weights over whole *generator families* (tree, temporal, shift) are a small step beyond it. |
 | Regret as a diagnostic of prior weakness | Structural Coverage (a structural, not performance-based, diagnostic) | Partly covered; ours is complementary. |
 | CRPS plus a monotone quantile head (D2) | Non-crossing quantile networks (cited in the paper) | Only the application is novel. |
 
 ## Recommended repositioning for the paper
+
+> **Revised 2026-09-29.** RTFM already covers item 1 at the settings level. The recommended
+> headline is now **anchored vs unanchored regret tilting of the prior, for regression**, with an
+> RTFM arm on TabICL v2 regression as a required baseline, plus the settings / instance / draw
+> variance split as the diagnostic of when settings-level shaping can work. Items 2 to 4 still
+> apply; add the RTFM arm to every comparison.
 
 1. **Headline:** "An adaptive, regret-driven mixture over prior families." The tilt acts over
    *families* (for example O'Prior/Mitra-style SCM, tree, temporal and shift generators), not over
@@ -235,5 +310,5 @@ a released v2-class TFM beyond static mixtures (Mitra) and fixed curricula (O'Pr
    permuted-weights arm that keeps the ESS but targets randomly.
 4. **Citation fixes:**
    - tex:108 wrongly cites `mitra2025` for real-data continued pretraining.
-   - Add O'Prior, Structural Coverage, TabDPT, Real-TabPFN-2.5, Arnold et al., DR-MAML, TR-MAML,
+   - Add RTFM (arXiv:2512.03307), O'Prior, Structural Coverage, TabDPT, Real-TabPFN-2.5, Arnold et al., DR-MAML, TR-MAML,
      Wang et al. KDD 2025, and Byrd & Lipton.
