@@ -530,7 +530,7 @@ _FULL_SPECS: list[dict] = [
             ("s_synth_rtfm_oracle", "cells", "oracle_mc", "reshape_family", [0, 1, 2, 3, 4], {}),
             # E3 control: same base distribution as the two RTFM arms above (one cell per
             # batch, uniform over the 12 cells) but no adversary, so both s_synth_rtfm_gbdt
-            # and s_synth_rtfm_oracle are compared against this arm (paired by seed only , 
+            # and s_synth_rtfm_oracle are compared against this arm (paired by seed only;
             # the per-cell draw is not identical across arms, unlike the dataset-level tilts).
             ("s_synth_cells_uniform", "cells", "oracle", "none", [0, 1, 2, 3, 4], {}),
         )
