@@ -45,3 +45,45 @@ def test_beta_from_kl_budget_zero_budget_returns_zero():
     excess = torch.tensor([0.0, 0.5, 1.0])
     beta = beta_from_kl_budget(excess, target_kl=0.0)
     assert beta == 0.0
+
+
+def test_solve_beta_reaches_target_for_small_g():
+    """g in CRPS units (~0.03) needs beta far above the old cap of 20 (audit F4)."""
+    from tabzz.priors.tilt import ess_fraction, snis_weights, solve_beta_for_ess
+
+    g = torch.linspace(0.0, 0.06, 16)
+    beta = solve_beta_for_ess(g, target_frac=0.5)
+    assert beta > 20.0
+    assert abs(ess_fraction(snis_weights(g, beta)) - 0.5) < 0.02
+
+
+def test_solve_beta_constant_g_returns_zero():
+    from tabzz.priors.tilt import solve_beta_for_ess
+
+    assert solve_beta_for_ess(torch.full((8,), 0.3), target_frac=0.5) == 0.0
+
+
+def test_solve_beta_saturates():
+    """A spread too small to reach the target within beta_max returns ~beta_max."""
+    from tabzz.priors.tilt import ess_fraction, snis_weights, solve_beta_for_ess
+
+    g = torch.tensor([0.0, 1e-10, 2e-10, 3e-10])
+    beta = solve_beta_for_ess(g, target_frac=0.5, beta_max=1e4)
+    assert beta > 0.99e4
+    assert ess_fraction(snis_weights(g, beta)) > 0.55
+
+
+def test_ess_fraction_uniform_is_one():
+    from tabzz.priors.tilt import ess_fraction
+
+    assert abs(ess_fraction(torch.full((10,), 0.1)) - 1.0) < 1e-6
+
+
+def test_solve_beta_monotone_in_target():
+    """For fixed non-constant g, solve_beta_for_ess is monotone decreasing in target_frac."""
+    from tabzz.priors.tilt import solve_beta_for_ess
+
+    g = torch.tensor([0.0, 0.1, 0.2, 1.0])
+    beta_high = solve_beta_for_ess(g, target_frac=0.8)
+    beta_low = solve_beta_for_ess(g, target_frac=0.5)
+    assert beta_high <= beta_low

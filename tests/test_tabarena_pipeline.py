@@ -161,3 +161,27 @@ def test_finetune_skips_when_too_few_train_rows():
         cfg=FinetuneConfig(max_steps=50, min_train_rows=16),
     )
     assert model is not None
+
+
+def test_chunked_test_prediction_equals_single_pass():
+    """Test rows attend only to context rows, so predicting them in chunks is exact
+    (needed for wide eval sets like qsar_tid_11, which OOMs in one pass)."""
+    import torch
+
+    from tabzz.eval.tabarena.pipeline import predict_in_chunks
+    from tabzz.interfaces.dataset import SyntheticBatch
+    from tests.helpers import tiny_regression_model
+
+    torch.manual_seed(0)
+    model = tiny_regression_model()
+    model.eval()
+    n_tr, n_te, H = 40, 25, 5
+    X = torch.randn(1, n_tr + n_te, H)
+    y = torch.randn(1, n_tr + n_te)
+    b = SyntheticBatch(X=X, y=y, d=torch.tensor([H]), seq_lens=torch.tensor([n_tr + n_te]),
+                       train_sizes=torch.tensor([n_tr]), task="regression")
+    with torch.no_grad():
+        full = model.forward_train(b)
+        chunked = predict_in_chunks(model, b, max_test=7)
+    assert chunked.shape == full.shape
+    torch.testing.assert_close(chunked, full, rtol=1e-4, atol=1e-5)

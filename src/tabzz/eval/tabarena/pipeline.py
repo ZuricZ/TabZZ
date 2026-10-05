@@ -2,11 +2,11 @@
 
 Two halves, in the order the runner uses them:
 
-1. **Prep** — :func:`preprocess_split` (leakage-safe numeric/categorical encoding
+1. **Prep**, :func:`preprocess_split` (leakage-safe numeric/categorical encoding
    + target standardization, fit on train rows only) and :func:`batch_from_split`
    (pack a real ``(X, y)`` split into the ``SyntheticBatch`` the whole scoring
    path already speaks).
-2. **Predict** — a :class:`Predictor` maps one prepared split to test quantiles.
+2. **Predict**, a :class:`Predictor` maps one prepared split to test quantiles.
    :class:`InContextPredictor` does a single forward pass through the released (or
    loaded) checkpoint; :class:`FinetunePredictor` real-data finetunes on the
    train/validation rows first (:func:`finetune_on_task`), then predicts.
@@ -214,7 +214,7 @@ def finetune_on_task(
     Each step draws a fresh in-context (context, target) partition of the
     *training* rows and backpropagates CRPS; validation CRPS (context = all train
     rows, targets = val rows) drives early stopping. Only train/val rows are
-    touched — the test split is untouched until final scoring.
+    touched, the test split is untouched until final scoring.
 
     Args:
         model_cfg: Model configuration (task is forced to "regression").
@@ -371,4 +371,72 @@ class FinetunePredictor:
         model.eval()
         with torch.no_grad():
             q = model.forward_train(test_batch)  # (1, n_test, m)
+        return q[0].detach().cpu().numpy()
+
+
+def predict_in_chunks(model, batch: SyntheticBatch, max_test: int = 1024) -> torch.Tensor:
+    """forward_train on one dataset, feeding at most ``max_test`` test rows per pass.
+
+    Test rows attend only to the context rows, so each chunk (context + a slice of test
+    rows) gives exactly the predictions of a single pass, at bounded memory. Wide eval sets
+    (qsar_tid_11: 1024 features x ~4.6k test rows) otherwise run out of GPU memory.
+
+    Args:
+        model: A TabICLModel in eval mode.
+        batch: One-dataset batch (B=1): context rows first, then test rows.
+        max_test: Test rows per forward pass.
+
+    Returns:
+        (1, n_test, m) predicted quantiles.
+    """
+    n_tr = int(batch.train_sizes[0])
+    n_te = batch.X.shape[1] - n_tr
+    if n_te <= max_test:
+        return model.forward_train(batch)
+    outs = []
+    for a in range(0, n_te, max_test):
+        b = min(a + max_test, n_te)
+        rows = torch.cat([torch.arange(n_tr), torch.arange(n_tr + a, n_tr + b)]).to(batch.X.device)
+        sub = SyntheticBatch(
+            X=batch.X[:, rows],
+            y=batch.y[:, rows],
+            d=batch.d,
+            seq_lens=torch.full_like(batch.seq_lens, n_tr + b - a),
+            train_sizes=batch.train_sizes,
+            task=batch.task,
+        )
+        outs.append(model.forward_train(sub))
+    return torch.cat(outs, dim=1)
+
+
+class LoadedCheckpointPredictor:
+    """Load a post-trained TabICL checkpoint and predict in-context.
+
+    Rebuilds a TabICLModel from the given config (must match training, including
+    lora_rank), loads the saved module state_dict, and predicts test quantiles
+    via forward_train, the same path FinetunePredictor uses after finetuning.
+    This avoids converting to TabICL's native checkpoint format.
+
+    Args:
+        model_cfg: Model config identical to the training config (arch + lora_rank).
+        ckpt_path: Checkpoint written by save_checkpoint (model.module state).
+        device: Torch device string.
+    """
+
+    def __init__(self, model_cfg: ModelConfig, ckpt_path: str, device: str = "cpu") -> None:
+        self.model = TabICLModel(replace(model_cfg, task="regression"), device=device)
+        state = torch.load(ckpt_path, map_location=device, weights_only=True)
+        self.model.module.load_state_dict(state["model_state_dict"])
+        self.model.eval()
+
+    def predict(
+        self,
+        X_num: np.ndarray,
+        y_std: np.ndarray,
+        split: Split,
+        test_batch: SyntheticBatch,
+    ) -> np.ndarray:
+        """Predict test quantiles for one split."""
+        with torch.no_grad():
+            q = predict_in_chunks(self.model, test_batch)  # (1, n_test, m)
         return q[0].detach().cpu().numpy()

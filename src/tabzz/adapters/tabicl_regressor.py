@@ -1,7 +1,7 @@
 import numpy as np
 import torch
 
-# vendored TabICL import — only adapters/ may import from third_party
+# vendored TabICL import, only adapters/ may import from third_party
 from tabicl._sklearn.regressor import TabICLRegressor
 from torch import Tensor
 
@@ -19,7 +19,7 @@ class RealTabICLRegressor:
     ``RegretBaseline`` (CatBoost) to locate the tilted region (datasets where the
     real model loses to a GBDT).
 
-    This is pure inference — TabICL is an in-context model, so ``fit`` only stores
+    This is pure inference, TabICL is an in-context model, so ``fit`` only stores
     the context; no gradient training happens.
 
     Args:
@@ -30,6 +30,9 @@ class RealTabICLRegressor:
             interpolated up to num_quantiles for scoring.
         min_train_rows: Datasets with fewer train rows score the trivial Gaussian
             floor (the model needs some context).
+        reuse_model: Load the checkpoint on the first ``fit`` only. Upstream rebuilds
+            and reloads the network on every ``fit`` (~1 s), which dominates many
+            small refits (e.g. predictive resampling).
         **reg_kwargs: Extra kwargs forwarded to TabICLRegressor (e.g.
             checkpoint_version, model_path, allow_auto_download).
     """
@@ -41,6 +44,7 @@ class RealTabICLRegressor:
         num_quantiles: int = 999,
         num_ref_quantiles: int = 99,
         min_train_rows: int = 8,
+        reuse_model: bool = False,
         **reg_kwargs,
     ) -> None:
         self.num_quantiles = num_quantiles
@@ -49,6 +53,14 @@ class RealTabICLRegressor:
         self._alphas = np.linspace(0.0, 1.0, num_ref_quantiles + 2)[1:-1]
         reg_kwargs.setdefault("allow_auto_download", True)
         self._reg = TabICLRegressor(n_estimators=n_estimators, device=device, **reg_kwargs)
+        if reuse_model:
+            load = self._reg._load_model
+
+            def _load_once() -> None:
+                if not hasattr(self._reg, "model_"):
+                    load()
+
+            self._reg._load_model = _load_once
 
     def _trivial(self, y_tr, n_test):
         from scipy.stats import norm

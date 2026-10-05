@@ -39,7 +39,8 @@ runs/
 .DS_Store
 Thumbs.db
 
-# Design docs / working notes (local only)
-.docs/
-docs/
+# Local-only agent instructions
 CLAUDE.md
+
+# Scratch renders of the paper
+paper/_*.pdf

@@ -1,4 +1,6 @@
+import re
 import time
+from pathlib import Path
 
 import pytest
 import torch
@@ -6,6 +8,26 @@ import torch
 from tabzz.adapters.tabicl_prior import TabICLPrior
 from tabzz.config.base import PriorConfig
 from tabzz.interfaces.dataset import SyntheticBatch
+
+_TABICL_IMPORT_RE = re.compile(r"^\s*(from tabicl\b|import tabicl\b)", re.MULTILINE)
+
+
+def test_adapter_seam_no_tabicl_import_outside_adapters():
+    """I6: only src/tabzz/adapters/ may import from the vendored tabicl package.
+
+    Mirrors the audit's verification grep: `from tabicl` / `import tabicl` must
+    not appear in src, tests or experiments outside src/tabzz/adapters/.
+    """
+    repo_root = Path(__file__).resolve().parents[1]
+    offenders = []
+    for top in ("src", "tests", "experiments"):
+        for path in (repo_root / top).rglob("*.py"):
+            rel = path.relative_to(repo_root).as_posix()
+            if rel.startswith("src/tabzz/adapters/"):
+                continue
+            if _TABICL_IMPORT_RE.search(path.read_text(encoding="utf-8")):
+                offenders.append(rel)
+    assert offenders == []
 
 
 @pytest.fixture
@@ -114,6 +136,7 @@ def test_tabicl_model_forward_shape(tiny_model, tiny_prior):
     assert logits.requires_grad
 
 
+@pytest.mark.slow
 def test_tabicl_model_eval_no_grad(tiny_model, tiny_prior):
     g = torch.Generator()
     g.manual_seed(3)

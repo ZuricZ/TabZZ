@@ -4,13 +4,12 @@ import random
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-
-# Deliberate import from third_party inside priors/: differentiable_scm.py owns the
-# reparam gradient path (Phase B), which requires direct subclassing of MLPSCM.
-# scm_factory.py owns the standard Phase A path. Both are adapter-boundary exceptions
-# with explanatory comments; no other priors/ files import from tabicl.
-from tabicl.prior._mlp_scm import MLPSCM
 from torch import Tensor
+
+# MLPSCM is subclassed directly by DifferentiableMLPSCM below (Phase B's reparam
+# gradient path). Imported from the adapter, not tabicl, to keep the adapter
+# seam intact (I6), priors/ never imports tabicl directly.
+from tabzz.adapters.scm_factory import MLPSCM, restandardize_by_train
 
 
 class DifferentiableGaussianNoise(nn.Module):
@@ -156,7 +155,7 @@ class DifferentiableMLPSCM(MLPSCM):
 
         if torch.any(torch.isnan(X)) or torch.any(torch.isnan(y)):
             # TODO(reparam): zeros_like detaches X from the graph, so exploded
-            # (NaN) draws — ~1/4 of samples at the current init_std range —
+            # (NaN) draws, ~1/4 of samples at the current init_std range;
             # silently contribute ZERO phi-gradient. When Phase B is wired, either
             # narrow the init_std upper bound or reject grad-preservingly so the
             # loss lost to detachment is visible. See plan silly-wishing-wind.md.
@@ -224,14 +223,14 @@ def generate_reparam_dataset(
         reparam_tensors: {"init_std": Tensor, "noise_std": Tensor}, grad to phi.
         seq_len: Total sequence length (train + test rows).
         num_features: Active features for this dataset.
-        train_size: Train/test split position (unused; kept for call symmetry).
+        train_size: Train/test split position.
         max_features: Padding target for X's last dim.
         device: Torch device string.
 
     Returns:
         X: (seq_len, max_features) float tensor carrying grad to phi.
         y: (seq_len,) continuous float tensor carrying grad to phi.
-        d: scalar long tensor — number of active features.
+        d: scalar long tensor, number of active features.
     """
     scm = DifferentiableMLPSCM(
         init_std_tensor=reparam_tensors["init_std"],
@@ -252,7 +251,8 @@ def generate_reparam_dataset(
         pre_sample_cause_stats=hp_dict.get("pre_sample_cause_stats", False),
         device=device,
     )
-    X_raw, y_raw = scm()  # grad-carrying — no torch.no_grad()
+    X_raw, y_raw = scm()  # grad-carrying, no torch.no_grad()
     X, y = _diff_standardize_pad(X_raw, y_raw, max_features)
+    y = restandardize_by_train(y, train_size)
     d = torch.tensor(num_features, device=device, dtype=torch.long)
     return X.float(), y.float(), d

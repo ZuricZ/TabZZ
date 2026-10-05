@@ -1,25 +1,26 @@
-"""BeyondArena regression source — vendored metadata + HF data + native splits.
+"""BeyondArena regression source, vendored metadata + HF data + native splits.
 
 BeyondArena's task list and per-dataset metadata (target, task type, size, split
 rules) are a bundled CSV (vendored here as ``data/beyondarena_regression.csv``),
 so this source needs no ``tabarena`` runtime dependency. Raw tables are loaded
 from the HF dataset ``TabArena/BeyondArena`` by dataset name.
 
-Splits, per ``task_type`` — all **leak-safe by construction** (asserted at
+Splits, per ``task_type``, all **leak-safe by construction** (asserted at
 generation), using the split-key columns present in the HF table:
 
 * ``random`` (IID): KFold.
-* ``grouped``: GroupKFold on ``group_on`` — no group in both train and test.
-* ``temporal``: expanding time-ordered windows on ``time_on`` —
+* ``grouped``: GroupKFold on ``group_on``, no group in both train and test.
+* ``temporal``: expanding time-ordered windows on ``time_on``;
   ``max(time[train]) <= min(time[test])``, no lookahead.
 
-The split-key column (``group_on`` / ``time_on``) is dropped from the features —
+The split-key column (``group_on`` / ``time_on``) is dropped from the features;
 it's an identifier / the ordering key, not a predictor. These reconstructed
 splits are leak-safe and honor each dataset's protocol, but are not byte-
 identical to BeyondArena's official folds.
 """
 
 import csv
+import importlib.util
 from pathlib import Path
 
 import numpy as np
@@ -28,6 +29,16 @@ from tabzz.eval.tabarena.loader import Split, TaskData, TaskSpec
 
 _META_PATH = Path(__file__).parent / "data" / "beyondarena_regression.csv"
 _HF_REPO = "TabArena/BeyondArena"
+# Hub parquet + fastparquet is the default: it is fast (HF ``datasets`` took minutes per
+# table on a Linux box) and is the path G1 was validated on. HF ``datasets`` is only the
+# fallback when fastparquet is missing (it needs pyarrow, which crashes after torch on Windows).
+_USE_HF_DATASETS = importlib.util.find_spec("fastparquet") is None
+
+
+# Dropped from the "all" test pool: same data as a task we train or validate on.
+EVAL_EXCLUDE = {
+    "mercedes_benz_greener_manufacturing": "same data as an OpenML-335 validation task",
+}
 
 
 def load_metadata() -> list[dict]:
@@ -36,13 +47,51 @@ def load_metadata() -> list[dict]:
         return list(csv.DictReader(f))
 
 
+def _load_table(dataset_name: str):
+    """Load one BeyondArena dataset as a DataFrame.
+
+    Downloads the dataset's ``dataset.parquet`` files from the hub and reads
+    them with pandas (fastparquet), concatenated in sorted path order. Falls
+    back to HF ``datasets`` when fastparquet is not installed.
+
+    Args:
+        dataset_name: The HF config / folder name.
+
+    Returns:
+        pandas.DataFrame with every column of the raw table.
+    """
+    import pandas as pd
+
+    if _USE_HF_DATASETS:
+        from datasets import load_dataset
+
+        return load_dataset(_HF_REPO, dataset_name, split="train").to_pandas()
+
+    import huggingface_hub
+
+    root = huggingface_hub.snapshot_download(
+        repo_id=_HF_REPO, repo_type="dataset", allow_patterns=[f"{dataset_name}/*/dataset.parquet"]
+    )
+    files = sorted((Path(root) / dataset_name).rglob("dataset.parquet"))
+    if not files:
+        raise FileNotFoundError(f"no dataset.parquet for {dataset_name!r} in {_HF_REPO}")
+    df = pd.concat([pd.read_parquet(f, engine="fastparquet") for f in files], ignore_index=True)
+    # fastparquet returns dictionary-encoded columns as `category`; HF datasets returns plain
+    # values. Match it, or numeric columns get ordinal-encoded instead of standardized.
+    for col in df.columns:
+        if isinstance(df[col].dtype, pd.CategoricalDtype):
+            cats = df[col].cat.categories
+            df[col] = df[col].astype(cats.dtype if pd.api.types.is_numeric_dtype(cats) else object)
+    return df
+
+
 class BeyondArenaSource:
     """:class:`TabArenaSource` over BeyondArena regression datasets.
 
     Args:
         max_instances: Keep only datasets with ``num_instances <= this`` so the
             FM's context covers the data (unstarved). None keeps all.
-        task_types: Which task types to include — subset of
+        task_types: Which task types to include, subset of
             ``{"random", "grouped", "temporal"}``. Default IID only.
         n_folds: Number of folds (test ≈ 1/n_folds per fold; expanding windows
             for temporal).
@@ -87,10 +136,9 @@ class BeyondArenaSource:
     def load_task(self, task_id: int) -> TaskData:
         """Load one dataset's raw table from HF; cache the split key; drop it."""
         import pandas as pd
-        from datasets import load_dataset
 
         r = self._meta[task_id]
-        df = load_dataset(_HF_REPO, r["dataset_name"], split="train").to_pandas()
+        df = _load_table(r["dataset_name"])
         target = r["target_name"]
         y = df[target].to_numpy(dtype=float)
 
@@ -98,7 +146,7 @@ class BeyondArenaSource:
         tt = r["task_type"]
         if tt == "grouped":
             col = r["group_on"]
-            # Groups as strings with an NA sentinel — robust to None/missing ids.
+            # Groups as strings with an NA sentinel, robust to None/missing ids.
             self._splitkey[task_id] = pd.Series(df[col]).fillna("__NA__").astype(str).to_numpy()
             drop.append(col)
         elif tt == "temporal":
@@ -118,7 +166,13 @@ class BeyondArenaSource:
             [str(dt) in ("object", "category", "bool") for dt in X_df.dtypes], dtype=bool
         )
         self._nrows[task_id] = len(y)
-        return TaskData(task_id=task_id, X=X_df.to_numpy(), y=y, categorical_mask=cat_mask)
+        return TaskData(
+            task_id=task_id,
+            X=X_df.to_numpy(),
+            y=y,
+            categorical_mask=cat_mask,
+            feature_names=[str(c) for c in X_df.columns],
+        )
 
     def load_splits(self, task_id: int) -> list[Split]:
         """Native leak-safe splits dispatched on task_type."""

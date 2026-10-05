@@ -1,0 +1,339 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{bm}
+\usepackage{hyperref}
+
+\newtheorem{proposition}{Proposition}
+\newtheorem{definition}{Definition}
+\newtheorem{remark}{Remark}
+
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\Var}{\mathrm{Var}}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\D}{\mathcal{D}}
+\newcommand{\N}{\mathcal{N}}
+\newcommand{\xs}{x_{\star}}
+\newcommand{\ys}{y_{\star}}
+\newcommand{\fs}{f_{\star}}
+\newcommand{\1}{\mathbf{1}}
+
+\title{Decoupled PFNs for adversarial prior refinement on TabICL's SCM priors}
+\author{TabZZ, D1 design note (supersedes the Bayes-floor note)}
+\date{2026-06-20}
+
+\begin{document}
+\maketitle
+
+\noindent
+The previous note tried to give the adversary a clean regret signal by
+referencing the model against a Bayes \emph{observation} floor. That floor is
+either intractable (the $m$-sample posterior predictive) or wrong (the
+population floor double-counts irreducible estimation error). This note adopts a
+structurally better idea, due to \emph{Decoupled PFNs}
+\cite{decoupledpfn}: because we \emph{control} the synthetic generator, we can
+supervise the aleatoric/epistemic split directly with privileged labels, instead
+of estimating a floor at evaluation time. D1's regret then lives on the
+\emph{noiseless latent signal}, where the aleatoric floor is removed by
+construction. We make the construction self-contained, show it holds for any
+strictly proper scoring rule (not just binned cross-entropy), and instantiate it
+exactly for TabICL v2's MLP-SCM and Tree-SCM priors.
+
+\section{PFN recap and the object we actually want}
+
+A task $\tau\sim p(\tau)$ induces a feature law $p^x_\tau$, a \emph{noiseless
+signal} $f_\tau:\mathcal X\to\R$, and an observation-noise function
+$\sigma^2_\tau:\mathcal X\to\R_{\ge0}$, with
+\begin{equation}
+y = f_\tau(x) + \varepsilon,\qquad \varepsilon\sim\N\!\big(0,\sigma^2_\tau(x)\big).
+\label{eq:obsmodel}
+\end{equation}
+A prior-fitted network is trained, over draws of $\tau$ and context
+$\D=\{(x_i,y_i)\}_{i\le m}$, to approximate the \emph{general} posterior
+predictive
+\begin{equation}
+p(\ys\mid\xs,\D)=\int p(\ys\mid\xs,\tau)\,p(\tau\mid\D)\,d\tau,
+\label{eq:genpred}
+\end{equation}
+with the per-task law $p(\ys\mid\xs,\tau)$ \emph{arbitrary}
+\cite{muller2022,nagler2023}; TabICL is such a model \cite{tabicl}. The Gaussian
+form \eqref{eq:obsmodel} is not general, it is the observation model the
+decoupled prior \emph{assumes} (additive heteroscedastic noise), which we adopt
+because it makes the signal/noise split identifiable and yields the convolution
+of Section~3. Defining $f_\tau(x):=\E[y\mid x,\tau]$ and
+$\sigma^2_\tau(x):=\Var[y\mid x,\tau]$ for \emph{any} per-task law, the law of
+total variance over the task posterior splits the predictive spread into the two
+pieces that matter for D1:
+\begin{equation}
+\Var(\ys\mid\xs,\D)
+=\underbrace{\Var_{\tau\mid\D}\!\big(f_\tau(\xs)\big)}_{\text{epistemic (signal)}}
++\underbrace{\E_{\tau\mid\D}\!\big[\sigma^2_\tau(\xs)\big]}_{\text{aleatoric (noise)}}.
+\label{eq:ltv}
+\end{equation}
+D1 wants to reward datasets where the model fails on the \emph{signal} term, 
+learnable structure it cannot resolve, not on the noise term, which no learner
+can reduce \cite{depeweg2018,kendall2017}.
+
+\section{Why the observation predictive cannot give us the split}
+
+\begin{proposition}[Non-identifiability, \cite{decoupledpfn}]
+\label{prop:nonid}
+The decomposition \eqref{eq:ltv} is not identifiable from the observation
+predictive $p(\ys\mid\xs,\D)$ alone, even when that predictive is known exactly:
+distinct $(f_\tau,\sigma^2_\tau)$ pairs induce the same marginal over $\ys$.
+\end{proposition}
+\noindent
+This is the formal reason every ``read the floor off the model's outputs'' scheme
+fails, including referencing the model against a larger-context version of
+itself, which is a function of predictives only. To identify the signal we need
+information the marginal does not contain. Since we own the generator, we can
+\emph{provide} it.
+
+\section{The decoupled predictive}
+
+Represent the model's belief as two heads plus a convolution
+\cite{decoupledpfn}:
+\begin{itemize}
+\item a \textbf{latent-signal head} $q^f_\theta(\cdot\mid\xs,\D)$, a predictive
+  distribution over the noiseless value $\fs=f_\tau(\xs)$, its spread is the
+  epistemic term of \eqref{eq:ltv};
+\item an \textbf{aleatoric head} $\hat\sigma^2_\theta(\xs,\D)$ estimating
+  $\E_{\tau\mid\D}[\sigma^2_\tau(\xs)]$;
+\item the \textbf{observation predictive} induced by convolution,
+  \begin{equation}
+  q^y_\theta(\cdot\mid\xs,\D) \;=\; q^f_\theta(\cdot\mid\xs,\D)\;\ast\;\N\!\big(0,\hat\sigma^2_\theta(\xs,\D)\big).
+  \label{eq:conv}
+  \end{equation}
+\end{itemize}
+In the binned PFN realization $q^f_\theta$ is a categorical over signal bins with
+centers $c_j$ and edges $a_k$; the convolution \eqref{eq:conv} is the linear map
+\begin{equation}
+p^y_k=\sum_{j}\pi^{f}_{\theta,j}(\xs,\D)\,T_{k\mid j},
+\qquad
+T_{k\mid j}=\Phi\!\Big(\tfrac{a_k-c_j}{\hat\sigma_\theta}\Big)-\Phi\!\Big(\tfrac{a_{k-1}-c_j}{\hat\sigma_\theta}\Big).
+\label{eq:binconv}
+\end{equation}
+
+\paragraph{Training with privileged labels.}
+The generator emits, per query, the privileged pair $\big(f_\tau(\xs),\sigma^2_\tau(\xs)\big)$.
+With these the three objectives are (per query; the caller reduces):
+\begin{equation}
+\mathcal L
+= \underbrace{S\!\big(q^y_\theta(\cdot\mid\xs,\D),\,\ys\big)}_{\text{observation fit}}
+\;+\;\lambda_f\,\underbrace{S\!\big(q^f_\theta(\cdot\mid\xs,\D),\,f_\tau(\xs)\big)}_{\text{signal supervision}}
+\;+\;\lambda_\sigma\,\underbrace{\big(\log\hat\sigma^2_\theta(\xs,\D)-\log\sigma^2_\tau(\xs)\big)^2}_{\text{noise supervision}},
+\label{eq:loss}
+\end{equation}
+where $S$ is a strictly proper scoring rule (Section~\ref{sec:scoring}). The
+middle term is what breaks Proposition~\ref{prop:nonid}: it pins $q^f_\theta$ to
+the true latent posterior, which the observation term alone cannot do.
+
+\section{Scoring rules: it is not tied to cross-entropy}
+\label{sec:scoring}
+
+The decoupling is architectural, two heads and a convolution, and is
+agnostic to the scoring rule. Binned cross-entropy (the log score of the
+discretized predictive) is one strictly proper choice
+\cite{gneiting2007}; it is convenient because the convolution
+\eqref{eq:binconv} is a matrix multiply. But \eqref{eq:loss} is stated for a
+generic strictly proper $S$, and propriety is exactly the property we need:
+\begin{equation}
+\arg\min_{q}\ \E_{\fs\sim p(\fs\mid\xs,\D)}\big[S(q,\fs)\big]=p(\fs\mid\xs,\D),
+\end{equation}
+so \emph{any} strictly proper $S$ trained against the privileged label $f_\tau$
+recovers the latent posterior; cross-entropy is the binned-log-score instance,
+not a requirement.
+
+\paragraph{CRPS / energy-score instantiation (the regression-native choice).}
+Represent $q^f_\theta$ by samples or quantiles $\{f^{(s)}\}$. Then:
+\begin{itemize}
+\item \textbf{signal term:} $S=\mathrm{CRPS}$ via the energy form
+  $\mathrm{CRPS}(q^f,f_\tau)=\tfrac1S\sum_s|f^{(s)}-f_\tau|-\tfrac{1}{2S^2}\sum_{s,t}|f^{(s)}-f^{(t)}|$
+  \cite{gneiting2007};
+\item \textbf{observation term:} the convolution \eqref{eq:conv} is free in sample
+  space, draw $y^{(s)}=f^{(s)}+\hat\sigma_\theta\,z^{(s)}$, $z^{(s)}\sim\N(0,1)$,
+  and score $\mathrm{CRPS}(\{y^{(s)}\},\ys)$ by the same estimator. (If $q^f$ is a
+  Gaussian mixture, the convolution is the closed-form mixture with inflated
+  components and CRPS has an analytic form.)
+\end{itemize}
+Crucially, the sample-space version needs no Gaussian noise assumption: replacing
+$\hat\sigma_\theta z^{(s)}$ with the generator's \emph{actual} injected-noise
+draws $\varepsilon^{(s)}$ convolves with the true (possibly non-Gaussian) SCM
+noise law and stays strictly proper. The Gaussian form \eqref{eq:obsmodel} is
+load-bearing only for the closed-form binned head \eqref{eq:binconv}; since the
+SCM per-task law is exactly additive-Gaussian only at terminal injection
+(Section~5), this is another reason to prefer the CRPS realization here.
+This matters for TabZZ specifically: the latent-signal term in \eqref{eq:loss} is
+\emph{the D2 loss applied to the noiseless target}. Because D1$\times$D2
+composition is valid only when the loss is a strictly proper scoring rule (CRPS
+qualifies), instantiating $S=\mathrm{CRPS}$ here is what makes the decoupled D1
+signal regret compose with the D2 \texttt{ScoringRule} seam.
+
+\section{Exact instantiation for TabICL's SCM priors}
+
+TabICL v2 pretrains on structural causal models (\texttt{prior/\_dataset.py}):
+\textbf{MLP-SCM} (weight $0.7$) and \textbf{Tree-SCM} (weight $0.3$). In both, the
+generator (i) samples a few root causes $c\in\R^{\texttt{num\_causes}}$,
+$\texttt{num\_causes}\!\in\![1,12]$, via \texttt{XSampler}; (ii) pushes them
+through a fixed random mechanism, stacked \texttt{Linear}+activation
+(MLP-SCM) or random regression trees (Tree-SCM), with \textbf{additive
+Gaussian node noise} injected after each layer
+($\texttt{GaussianNoise}(x)=x+\N(0,\texttt{std})$, \texttt{noise\_std}
+log-sampled in $[10^{-4},0.3]$); (iii) selects $X$ and $y$ from the resulting
+nodes. The sampled mechanism \emph{is} the task $\tau$.
+
+\subsection{Unified definition of the privileged labels}
+
+Let $G_\tau(c,\bm\varepsilon)$ be the generator's forward map from causes $c$ and
+the stack of injected noises $\bm\varepsilon=\{\varepsilon_l\}$ to the selected
+$y$-node. Per row $i$ the generator knows the causes $c_i$, so define
+\begin{equation}
+f_{\tau,i} \;:=\; \E_{\bm\varepsilon}\big[G_\tau(c_i,\bm\varepsilon)\big],
+\qquad
+\sigma^2_{\tau,i} \;:=\; \Var_{\bm\varepsilon}\big[G_\tau(c_i,\bm\varepsilon)\big].
+\label{eq:labels}
+\end{equation}
+These are the noiseless signal and the aleatoric variance \emph{at that row}, and
+$y_i=f_{\tau,i}+\varepsilon_i$ with $\E\varepsilon_i=0$, $\Var\varepsilon_i=\sigma^2_{\tau,i}$
+by construction. Both are computable at generation time, two ways:
+\begin{enumerate}
+\item \textbf{Noiseless pass} for $f_{\tau,i}$: run $G_\tau$ once with every
+  \texttt{GaussianNoise.std} set to $0$ (a deterministic forward at the realized
+  causes). The terminal noise enters additively at the $y$-node, so to first
+  order this equals \eqref{eq:labels}; exactly so when only the last layer
+  injects.
+\item \textbf{Noise Monte Carlo} for $\sigma^2_{\tau,i}$ (and an exact $f_{\tau,i}$):
+  fix the causes $c_i$ and the sampled mechanism, redraw $\bm\varepsilon$ $M$
+  times, regenerate the $y$-node; take the per-row sample mean/variance. $M\sim
+  64$ is ample. This is privileged \emph{generation}, not posterior inference, 
+  we condition on $c$, which we own.
+\end{enumerate}
+
+\subsection{MLP-SCM}
+Two regimes (\texttt{is\_causal}, a $\approx\!50/50$ \texttt{meta\_choice}):
+\begin{itemize}
+\item \textbf{non-causal:} $X=c$ and $y=G_\tau(c,\bm\varepsilon)$, i.e.\ exactly
+  \eqref{eq:obsmodel} with $f_\tau$ a function of $X$. The latent head can in
+  principle drive its epistemic spread to $0$ once $X$ identifies the map, 
+  this is the clean predictive case.
+\item \textbf{causal:} $X$ and $y$ are co-effects of shared causes $c$, so $y$ is
+  \emph{not} a function of $X$. The labels \eqref{eq:labels} are still
+  well-defined (they condition on $c$, which the generator has), but now
+  $f_\tau(\xs)$ is not determined by $\xs$: the latent posterior
+  $p(\fs\mid\xs,\D)$ retains genuine spread from cause-identification. That spread
+  is correctly \emph{epistemic} and is exactly the structure D1 should hunt. So
+  the same privileged labels work; only the interpretation of the latent head's
+  variance differs.
+\end{itemize}
+
+\subsection{Tree-SCM}
+\texttt{TreeSCM} forces \texttt{is\_causal=False} (and $1\!-\!2$ shallow layers),
+so it is \emph{always} the clean predictive form: $X=c$, $y=$ piecewise-constant
+tree map $+$ additive node noise. The noiseless pass gives $f_\tau$ exactly; the
+aleatoric is dominated by the terminal injection (earlier-layer noise is largely
+quantized away by subsequent splits), so the noise-MC estimate of
+$\sigma^2_\tau$ is well-behaved. The signal head must represent a discontinuous
+$f_\tau$, a reason to keep a flexible (binned or sample) latent head rather
+than a Gaussian one.
+
+\section{Using it for D1 adversarial regret}
+
+Define the dataset-level \textbf{signal regret} as the model's strictly-proper
+score against the privileged noiseless label, over the test rows:
+\begin{equation}
+g(\D)\;=\;\frac{1}{|\mathrm{test}|}\sum_{\star\in\mathrm{test}}
+S\!\big(q^f_\theta(\cdot\mid\xs,\D),\,f_\tau(\xs)\big).
+\label{eq:sigregret}
+\end{equation}
+Because the aleatoric term has been removed by construction (we score against
+$f_\tau$, not $y$), the irreducible floor of \eqref{eq:sigregret} is just the
+entropy of the latent posterior $p(\fs\mid\xs,\D)$, i.e.\ the epistemic
+uncertainty itself, which is precisely what D1 should reward. \textbf{No GBDT and
+no Bayes observation floor are needed}: stripping the noise is what the GBDT was
+crudely trying to do, and the decoupling does it exactly.
+
+\paragraph{This fixes the dead zones.} Recall the failsafe collapse: on
+``noisy'' datasets the observation loss saturated, $\ell_\theta\approx\ell^\star$,
+and $g\approx0$ regardless of whether signal existed. Signal regret separates the
+two causes cleanly:
+\begin{center}
+\begin{tabular}{lll}
+\hline
+regime & signal $f_\tau$ vs.\ $X$ & signal regret \eqref{eq:sigregret}\\
+\hline
+noisy but learnable & $f_\tau$ depends on $X$, large $\sigma^2$ & $g>0$ if model misses $f_\tau$ \;(\textbf{band opens})\\
+genuinely no signal & $f_\tau\!\perp\!X$ (saturated/independent) & $g\approx0$ \;(correctly excluded)\\
+\hline
+\end{tabular}
+\end{center}
+The first row is exactly the dataset class that read as ``noise'' under
+observation loss and gave the adversary nothing; under signal regret it now
+carries gradient. The second row is excluded by an explicit \textbf{informativeness
+gate}
+\begin{equation}
+\mathcal I(\D)=\frac{\Var_x\!\big(\E[f_\tau\mid x]\big)}{\Var_x(f_\tau)}>\eta,
+\end{equation}
+a per-dataset $R^2$ of the signal on the features (estimable from the privileged
+$f_\tau$ channel with a cheap strong learner, or from the prior-to-posterior
+entropy drop of the latent head). The effective adversary reward is
+$g_{\mathrm{eff}}(\D)=g(\D)\cdot\1[\mathcal I(\D)>\eta]$, optimized over the
+learnable prior $\varphi$ by the existing SNIS/REINFORCE hook
+\cite{williams1992}.
+
+\section{Implementation against the repo seams}
+
+\begin{itemize}
+\item \textbf{No \texttt{third\_party/} edits.} The privileged-label extraction
+  lives in \texttt{src/tabzz/adapters/}, the only place allowed to import
+  TabICL internals. At the adapter boundary it instantiates the prior's
+  \texttt{MLPSCM}/\texttt{TreeSCM} modules, sets each \texttt{GaussianNoise.std}
+  to $0$ at runtime for the noiseless pass, and re-runs $M$ noisy passes at fixed
+  causes for $\sigma^2_\tau$ \eqref{eq:labels}. Toggling \texttt{.std} and seeding
+  causes are runtime operations, not source edits.
+\item \textbf{Label-emitting decorator.} Wrap \texttt{PriorDataset} so each batch
+  carries two extra channels $(f_\tau,\sigma^2_\tau)$ aligned with $(X,y)$,
+  following the Decorator pattern already used by \texttt{TiltedPrior}.
+\item \textbf{\texttt{Loss} stays $(B,)$.} Each term of \eqref{eq:loss} and the
+  signal regret \eqref{eq:sigregret} return per-dataset vectors; reduction is the
+  caller's job, preserving D1$\times$D2 composition.
+\item \textbf{D1$\times$D2 propriety.} Set $S=\mathrm{CRPS}$ (or another strictly
+  proper rule) for the signal term so the shared \texttt{ScoringRule} protocol
+  governs both the D2 regression loss and the D1 signal regret; the heuristic
+  ordinal-CE fallback is \emph{not} strictly proper and must not be used here.
+\item \textbf{Two heads on the regression model.} Add a latent-signal head and an
+  aleatoric head to the D2 regression adapter; the observation predictive is the
+  convolution \eqref{eq:conv}, so the existing observation-NLL path is recovered
+  by marginalizing the two heads.
+\end{itemize}
+
+\begin{remark}[What changed vs.\ the Bayes-floor note]
+We no longer estimate an observation floor. We supervise $f_\tau$ and
+$\sigma^2_\tau$ from the generator and put D1's regret on the signal, where the
+floor is structurally zero up to epistemic uncertainty. Proposition~\ref{prop:nonid}
+says this is the only way to get an identified split; the SCM structure
+(\texttt{num\_causes} small, additive Gaussian noise, Tree-SCM non-causal) makes
+the labels exact and cheap.
+\end{remark}
+
+\begin{thebibliography}{99}
+\bibitem{decoupledpfn} Decoupled PFNs: Identifiable Epistemic--Aleatoric
+Decomposition via Structured Synthetic Priors. arXiv:2605.06413, 2026.
+\bibitem{muller2022} S.\ M\"uller, N.\ Hollmann, S.\ P.\ Arango, J.\ Grabocka,
+F.\ Hutter. Transformers can do Bayesian inference. \emph{ICLR}, 2022.
+\bibitem{nagler2023} T.\ Nagler. Statistical foundations of prior-data fitted
+networks. \emph{ICML}, 2023.
+\bibitem{tabicl} J.\ Qu, D.\ Holzm\"uller, G.\ Varoquaux, M.\ Le Morvan. TabICL: a
+tabular foundation model for in-context learning on large data. \emph{ICML}, 2025.
+\bibitem{depeweg2018} S.\ Depeweg, J.\ M.\ Hern\'andez-Lobato, F.\ Doshi-Velez,
+S.\ Udluft. Decomposition of uncertainty in Bayesian deep learning for efficient
+and risk-sensitive learning. \emph{ICML}, 2018.
+\bibitem{kendall2017} A.\ Kendall, Y.\ Gal. What uncertainties do we need in
+Bayesian deep learning for computer vision? \emph{NeurIPS}, 2017.
+\bibitem{gneiting2007} T.\ Gneiting, A.\ E.\ Raftery. Strictly proper scoring
+rules, prediction, and estimation. \emph{JASA}, 102(477):359--378, 2007.
+\bibitem{williams1992} R.\ J.\ Williams. Simple statistical gradient-following
+algorithms for connectionist reinforcement learning. \emph{Machine Learning},
+8:229--256, 1992.
+\end{thebibliography}
+
+\end{document}

@@ -1,240 +1,83 @@
-# TabZZ
+# Regret-Based Data Reweighting for Post-Training Tabular Foundation Models
 
-Research repository for regression upgrades over [TabICL v2](https://github.com/soda-inria/tabicl) (ICML 2026 SOTA tabular foundation model).
+Tabular foundation models such as TabPFN and TabICL are trained once on a fixed synthetic prior and then released. This project asks whether post-training a released model, here TabICL-v2 for regression, gets better if the training budget is focused on the datasets where the model has the highest regret against a reference predictor, instead of being spread uniformly. The answer, from a controlled and seed-paired evaluation, is no: post-training helps a little, and reweighting adds nothing on top.
 
-## Motivation — we own the prior
+**Writeup:** [`paper/adversarial-post-training.pdf`](paper/adversarial-post-training.pdf) (about 11 pages plus appendix). The full design and results history is indexed in [`docs/README.md`](docs/README.md).
 
-The defining advantage of Prior-Data Fitted Networks over traditional LLMs is that **we own the data-generating process.** The model is trained entirely on synthetic datasets drawn from a prior we control.
+[<img src="paper/figs/thumbnail.png" width="220" align="right" alt="First page of the writeup" />](paper/adversarial-post-training.pdf)
 
-Today that prior is hand-built by trial and error. As models scale, that won't hold: prior design I believe that prior design could be **automated, and the natural way to automate it is adversarial** — let the data distribution chase the model's weaknesses. This matters first and foremost at **pre-training**, where the prior *is* the training data; post-training a released checkpoint is the same game run on a frozen model. The catch, familiar from GANs, is that adversarial training is fragile and finely balanced. This repository is a first step toward making adversarial prior generation **robust at both stages** — shaping the prior *during* pre-training, and as a stable post-training reduction.
+## Approach
 
-The key to that robustness is the **aleatoric (noise) floor.** A naive adversary maximizes raw loss; with no noise floor the "hardest" datasets are simply the noisiest, so e.g. the MLP-SCM prior collapses into pure noise — APT-style adversarial pre-training hits exactly this and has to *reinitialize the prior* whenever it degenerates. We instead reward **regret against a strong reference**: a proper scoring rule scored against a GBDT, or — during pre-training — against the prior's own noiseless signal (the `decoupled-icl` branch). The irreducible noise cancels in the subtraction, so the adversary targets *learnable* difficulty and collapse is ruled out by construction.
+The training distribution is tilted towards high-regret datasets as the worst case of a KL-regularized (distributionally robust) objective, which has a closed-form exponential-tilt solution and an exact fixed-weight gradient. Regret is measured against one of two references: gradient-boosted trees fit on the same context, or a cause-conditional oracle that knows the data-generating process. The tilt is applied at the dataset level (per-batch self-normalized weights, or a running normalizer with truncation and a Pareto tail diagnostic) and at the settings level, as an RTFM-style reweighting of generator cells. Two post-training regimes are tested: continued pre-training on the model's own synthetic prior, and real-data post-training on a leakage-audited corpus of 105 OpenML datasets with synthetic replay. Every reweighted run has a matched uniform control, five seeds, and is scored on 16 held-out BeyondArena regression tasks with task-level paired statistics.
 
----
+## Key results
 
-Two contributions, designed to compose:
+<p align="center"><img src="paper/figs/crps_differences.png" width="720" alt="Paired CRPS differences with 95% confidence intervals: every configuration against the released model (top) and every reweighted configuration against its matched uniform control (bottom)" /></p>
 
-1. **Direction 1 — Adversarial prior refinement:** reshape the data the model trains on to concentrate on datasets where it underperforms its attainable optimum. Importance-tilted priors (DRO → IS → REINFORCE) at two levels: dataset-level SNIS reweighting and HP-level learnable prior parameters, with a gradient-boosted-tree **regret** reward.
-2. **Direction 2 — Better regression losses:** eliminate quantile crossing with CRPS over a **structurally monotone, non-crossing quantile head**.
+Difference in mean CRPS against the released model (negative is better), 16 tasks, five seeds unless noted:
 
-The two compose because the loss is a strictly proper scoring rule: see the shared `ScoringRule` seam (`interfaces/scoring.py`).
-
----
-
-## 📄 Paper
-
-### [Adversarial Post-Training of Tabular Foundation Models](paper/adversarial-post-training.pdf)
-*From a Prior-Shaping Game to Reweighted Supervised Rounds*
-
-[<img src="paper/figs/thumbnail.png" width="300" align="right" alt="Paper — first page" />](paper/adversarial-post-training.pdf)
-
-> Tabular foundation models are pretrained on synthetic datasets from a fixed, hand-designed prior, then frozen and released. That prior never adapts to the model: it keeps spending capacity on datasets the model has already mastered rather than the ones it fails. We make the data distribution respond to where the model is weak. In general this is a two-player game between the generator and the model, but as post-training of a released checkpoint it reduces to something far simpler. Within a KL ball of the prior, the worst-case data distribution is unique and has a closed form: the prior tilted exponentially by the model's regret against a reference predictor. Importance sampling recovers it from prior samples alone, and the KL trust region survives only as the temperature of a softmax over regrets. Freeze the generator, freeze the reward, and confine the update to low-rank adapters; the instabilities of the full game fall away, and what remains is ordinary reweighted fine-tuning with a guarantee that regret decreases every round. When the loss is a strictly proper scoring rule (CRPS over a structurally non-crossing quantile head), anti-collapse is exact, and the same DRO argument gives a robust loss variant. The loop runs entirely on synthetic data, and with a gradient-boosted-tree reference it trains the model directly against the metric it is evaluated on.
-
-**Read the full paper → [`paper/adversarial-post-training.pdf`](paper/adversarial-post-training.pdf)**
-
-Highlights:
-
-- A first-principles derivation of adversarial data selection: regret reward, unique worst-case tilt, and a two-player game that contains APT-style adversarial pretraining as a special case.
-- Importance sampling as the bridge to an unsampleable tilt, with the KL trust region absorbed into a softmax temperature and the ESS-targeted temperature rule.
-- The post-training collapse: three freezes, a round-based algorithm, and a regret-descent guarantee, mapped onto the RLHF template.
-- A proper-scoring composition theorem, a **median-anchored, monotone-by-construction CRPS head** that removes quantile crossing at the source, and a Cramér-DRO robust loss variant.
-
-<br clear="right" />
-
----
-
-## Setup
-
-```bash
-conda create -n tabzz python=3.11   # 3.11+ supported
-conda activate tabzz
-pip install -e ".[dev]"             # runtime + test/lint tooling
-```
-
-Optional extras:
-
-- `pip install -e ".[regret]"` — CatBoost, the strong GBDT reference for the regret baseline. Without it, `RegretBaseline` falls back to a sklearn HistGBR Gaussian reference (no install needed).
-
-PyTorch ≥ 2.2 is required. For local GPU work install a CUDA build matching your toolkit, e.g.:
-
-```bash
-conda install -n tabzz -c conda-forge "pytorch=*=cuda128*"
-python -c "import torch; print(torch.cuda.is_available(), torch.version.cuda)"
-```
-
----
-
-## Tests & lint
-
-```bash
-conda run -n tabzz python -m pytest tests/ -q   # 277 tests, CPU-only, ~4 min
-conda run -n tabzz ruff check .                 # lint
-conda run -n tabzz ruff format --check .        # format
-```
-
-Tests are CPU-only — the heavy TabICL forward pass is mocked where needed, so no GPU is required.
-
----
-
-## Repo layout
-
-```text
-TabZZ/
-├── third_party/tabicl/          # vendored TabICL v2 (git subtree) — PRISTINE, never edit
-├── src/tabzz/
-│   ├── interfaces/              # pure ABCs / protocols — the seams
-│   │   ├── dataset.py           #   SyntheticBatch
-│   │   ├── prior.py             #   Prior ABC: sample(), optional log_prob()
-│   │   ├── loss.py              #   Loss ABC: per-dataset (B,) unreduced loss
-│   │   ├── model.py             #   Model ABC: forward_train()
-│   │   └── scoring.py           #   ScoringRule protocol (D1×D2 propriety seam)
-│   ├── adapters/                # ONLY files allowed to import from third_party/
-│   │   ├── tabicl_prior.py      #   TabICLPrior   (wraps PriorDataset)
-│   │   ├── tabicl_model.py      #   TabICLModel   (wraps TabICL nn.Module)
-│   │   ├── tabicl_head.py       #   install monotone / decoupled output heads
-│   │   ├── tabicl_regressor.py  #   inference wrapper for real-data eval
-│   │   ├── scm_factory.py       #   SCM dataset generation (MLP-SCM)
-│   │   └── lora.py              #   LoRA adapters for post-training
-│   ├── config/base.py           # ModelConfig, PriorConfig, TiltConfig, RoundConfig, …
-│   ├── losses/
-│   │   ├── crps.py              #   CRPSLoss (strictly proper) + crps_scorer
-│   │   ├── monotone_head.py     #   structurally non-crossing quantile head (D2)
-│   │   ├── nll.py               #   NLLLoss (classification baseline)
-│   │   └── registry.py          #   make_loss factory
-│   ├── priors/                  # Direction 1
-│   │   ├── tilt.py              #   SNIS weights, ESS-targeted beta solver
-│   │   ├── tilted_prior.py      #   TiltedPrior decorator (+ propriety guard)
-│   │   ├── baselines/           #   ℓ★ floors: base / sklearn_baseline / regret / factory
-│   │   ├── learnable_hp_prior.py#   φ-learnable HP distributions
-│   │   ├── hp_guards.py         #   KL / entropy / clamp rail guards
-│   │   ├── shaping.py           #   REINFORCE estimator
-│   │   └── differentiable_scm.py#   DifferentiableMLPSCM (reparam, Phase B)
-│   ├── training/
-│   │   ├── loop.py              #   train_step — base loop (Facade)
-│   │   ├── reweight.py          #   reweight_loss — IS-weighted aggregation
-│   │   └── scheme/              #   alternating.py (saddle / D1) + round_based.py (post-train)
-│   ├── eval/                    # metrics, synthetic + real-data benchmarks, regret panel
-│   └── utils/                   # seed, device, checkpoint
-├── experiments/                 # runnable gates + the paper1 experiment harness
-├── tests/                       # unit tests, all CPU
-└── pyproject.toml
-```
-
----
-
-## Architecture
-
-The key invariant: `Loss.__call__` returns **unreduced per-dataset losses `(B,)`**, never a scalar. This single contract makes the two directions compose without conditional logic in the training loop:
-
-- Direction 1 multiplies SNIS importance weights onto the `(B,)` vector before summing (`training/reweight.py`).
-- Direction 2 swaps the `Loss` implementation; no loop changes.
-- Both together: `TiltedPrior` wraps the base prior (Decorator), `CRPSLoss` replaces `NLLLoss` (Strategy), and the shared `ScoringRule` protocol guards that regret stays a valid distance-from-optimal.
-
-```
-BasePrior ──► TiltedPrior (Decorator) ──► AlternatingScheme / RoundBasedScheme ──► train_step
-                                                                                       │
-NLLLoss / CRPSLoss (Strategy, ScoringRule) ◄────────────────────────────────── loss_fn │
-```
-
-Vendored TabICL is never imported outside `adapters/` — if upstream releases a new version, only `adapters/` breaks.
-
----
-
-## Direction 1 — Adversarial Prior Refinement
-
-At each step, weight datasets by how much the model underperforms its attainable loss floor:
-
-```
-g_θ(D) = ℓ_θ(D) − ℓ★(D)     # excess loss / regret (non-negative)
-ŵ_i = softmax(β · g_i)        # SNIS weights
-L̃(θ) = Σ_i ŵ_i · ℓ_θ(D_i)  # tilted objective
-```
-
-`β` is the inverse temperature dual to the KL budget; in practice it is solved each step to hit a target effective sample size (`tilt.solve_beta_for_ess`).
-
-**Baselines** (`ℓ★`) estimate the attainable floor per dataset. `make_baseline` constructs them by name; `regret`/`oracle` require a strictly proper loss (the D1×D2 seam):
-
-| Baseline | Name | Cost | Notes |
+| Configuration | Regime | vs released model | vs matched uniform control |
 |---|---|---|---|
-| EMA progress | `progress` | Free | No model; universal fallback |
-| GBDT regret | `regret` | Medium | CatBoost MultiQuantile (or HistGBR fallback), scored with CRPS — the paper's reward |
-| Oracle floor | `oracle` | Free | Zero floor for a normalized proper rule (regret = ℓ_θ) |
-| sklearn surrogate | `surrogate` | Low | kNN classifier baseline (classification era) |
+| Released TabICL-v2 | | 0.3521 (mean CRPS) | |
+| Uniform | real-data post-training | −0.43% (p = 0.024) | |
+| GBDT-regret reweighting | real-data post-training | −0.18% (p = 0.034) | +0.26% (p = 0.019), worse |
+| Uniform | continued pre-training | −0.47% (p = 0.040) | |
+| Dataset-level oracle, running normalizer | continued pre-training | −0.46% (p = 0.026) | +0.01% (p = 0.79) |
+| Dataset-level oracle, per batch (3 seeds) | continued pre-training | −0.45% (p = 0.024) | +0.00% (p = 0.94) |
+| Settings-level uniform | continued pre-training | −0.44% (p = 0.034) | |
+| Settings-level, oracle regret | continued pre-training | −0.45% (p = 0.024) | −0.01% (p = 0.82) |
+| Settings-level, GBDT regret | continued pre-training | −0.45% (p = 0.042) | −0.01% (p = 0.76) |
 
-```python
-import torch
-from tabzz.adapters.tabicl_model import TabICLModel
-from tabzz.adapters.tabicl_prior import TabICLPrior
-from tabzz.config.base import ModelConfig, PriorConfig, TiltConfig
-from tabzz.losses.registry import make_loss
-from tabzz.priors.baselines import make_baseline
-from tabzz.priors.tilted_prior import TiltedPrior
-from tabzz.training.scheme import AlternatingScheme
+Post-training gives the same small gain from real or synthetic data. In continued pre-training every reweighting lands within 10⁻⁴ CRPS of its control, and the confidence intervals rule out an effect larger than about a quarter of the uniform gain. On real data the regret-weighted model is slightly worse than uniform training.
 
-cfg = ModelConfig.tiny()          # tiny() for 4 GB local GPUs
-cfg.task = "regression"
-model = TabICLModel(cfg, device="cpu")
-prior = TabICLPrior(PriorConfig(task="regression"), device="cpu")
-loss_fn = make_loss("crps", num_quantiles=cfg.num_quantiles)
-baseline = make_baseline("regret", loss_fn)     # GBDT regret reward
-tilted = TiltedPrior(prior, model, baseline, loss_fn, beta=1.0)
+## What we learned
 
-opt = torch.optim.AdamW(model.trainable_parameters(), lr=1e-4)
-scheme = AlternatingScheme(model, tilted, loss_fn, opt, TiltConfig(beta_mode="ess"))
+Regret had no lever here because neither reference gives a useful signal. The released model beats the tree reference on most batches (about 80% of logged steps have zero clamped regret on real data), so the GBDT regret is mostly zero, and the small remainder pushes the temperature to values where the weights follow noise. The oracle reference is never beaten, but it is unattainable: its advantage sits in near-noiseless functions that no learner, TabICL included, can fit from the context, and these instances stay hard even with four times more rows. Difficulty is a property of individual generator instances (intra-class correlation 0.96), and the generator hyperparameters explain only about a fifth of it, so reweighting over settings cannot reach it either. A useful signal would need a reference the model can actually attain, applied at the level of instances. One engineering lesson also came out of it: a running importance-weight normalizer must truncate before it updates, or a single batch can silently cut the learning rate by two orders of magnitude.
 
-g = torch.Generator().manual_seed(42)
-for step in range(1000):
-    metrics = scheme.step(g)      # loss / mean_excess / beta / ess_frac
-```
+## Repository layout
 
-`LearnableHPPrior` adds a second level: the SNIS loop shifts which *datasets* the model sees; the φ loop shifts which *kinds* of datasets get generated (with KL/entropy rail guards). See `priors/learnable_hp_prior.py`.
+| Path | Contents |
+|---|---|
+| `src/tabzz/` | Library: adapters around the vendored TabICL (`adapters/`), CRPS loss and monotone quantile head (`losses/`), priors, regret references and tilt estimators (`priors/`), training loop and post-training schemes (`training/`), evaluation and paired statistics (`eval/`) |
+| `experiments/paper1/` | Experiment harness: named configs (`configs.py`), single runs (`run_experiment.py`), the train, evaluate and compare driver (`g2_sweep.py`), the oracle probes, and the experiment log (`RESULTS.md`) |
+| `docs/` | Design specs, plans, reviews and result reports, indexed in `docs/README.md` |
+| `paper/` | The writeup (`adversarial-post-training.tex` and `.pdf`) and its figure script (`figs/make_figs.py`) |
+| `tests/` | Unit tests, CPU only |
+| `third_party/tabicl/` | Vendored TabICL (git subtree), never edited; only `src/tabzz/adapters/` imports from it |
 
----
+## Reproducing
 
-## Direction 2 — Better Regression Losses
-
-`CRPSLoss` (strictly proper) over `MonotoneQuantileHead` — softplus cumulative increments around a median anchor make quantile crossing impossible by construction (crossing rate ≡ 0). Enable via `ModelConfig(task="regression", monotone_head=True)`; the head is installed onto the vendored TabICL decoder through `adapters/tabicl_head.py`.
-
-D1 × D2 compose because CRPS is a strictly proper scoring rule, so `g_θ` stays a valid regret — enforced at construction by the `ScoringRule` guard in `TiltedPrior`.
-
----
-
-## Experiments
+**Environment.**
 
 ```bash
-# Direct training loop (from scratch, D1):
-python train.py --mode learnable --steps 1000 --device cuda
-
-# Paper-1 harness (named configs in experiments/paper1/configs.py):
-python experiments/paper1/run_experiment.py headline         --device cuda   # post-train: tilt + CRPS + monotone head + LoRA
-python experiments/paper1/run_experiment.py uniform_control  --device cuda   # compute-matched β=0 ablation (the decisive comparison)
-python experiments/paper1/run_experiment.py headline_saddle  --device cuda --refresh-every 8  # saddle pretrain; amortize the CatBoost reference
+conda create -n tabzz python=3.13
+conda activate tabzz
+pip install -e ".[dev]"      # runtime plus test and lint tooling
+pip install -e ".[regret]"   # CatBoost, the GBDT regret reference (falls back to sklearn HistGBR)
+pip install -e ".[bench]"    # BeyondArena / OpenML loaders for real-data evaluation
 ```
 
-`round` configs (e.g. `headline`) recompute the GBDT regret reference once per round (frozen-regret post-training); `saddle` configs use `--refresh-every N` to recompute it every N steps instead of every step. Local sanity gates live in `experiments/local/` (`l1_checks`, `l2_gate`, `l3_saddle_gate`).
+PyTorch 2.2 or newer is required; for GPU runs install a CUDA build that matches your toolkit, for example `conda install -n tabzz -c conda-forge "pytorch=*=cuda128*"`.
 
----
-
-## TabArena evaluation
-
-Real-data evaluation on the [TabArena](https://github.com/autogluon/tabarena) regression benchmark lives in `src/tabzz/eval/tabarena/`. It reuses the existing scoring path: each TabArena split is packed into a `SyntheticBatch`, so the same code scores real and synthetic data.
+**Tests.** The suite is CPU only (the heavy TabICL forward pass is mocked where needed):
 
 ```bash
-pip install -e ".[bench]"   # tabarena (git) + openml fallback
-
-# In-context, dev pool, a few splits per task:
-python -m experiments.tabarena.run --pool dev --mode in_context --splits-per-task 3 --device cuda
-# Real-data finetuning (LoRA-CRPS, early-stop on the native val split):
-python -m experiments.tabarena.run --pool dev --mode finetune --splits-per-task 3 --device cuda
-# Final numbers on the held-out pool (guarded — must opt in):
-python -m experiments.tabarena.run --pool held_out --mode in_context --allow-held-out --device cuda
+conda run -n tabzz python -m pytest tests/ -q
+conda run -n tabzz ruff check .
 ```
 
-- **Fixed dev / held-out task partition** (`eval/tabarena/partition.json`) prevents method-level benchmark overfitting: tune on `dev`, report once on `held_out` (the held-out pool refuses to run without `--allow-held-out`).
-- **Two modes:** `in_context` (single forward pass via the sklearn wrapper) and `finetune` (per-dataset LoRA-CRPS finetuning on the real `train` split, early-stopped on the native `val` split).
-- **Seam:** only `eval/tabarena/loader.py` imports `tabarena`; if it (or the heavy extra) is unavailable, the loader transparently reproduces the 10×3 CV protocol from OpenML. The whole harness (and its tests) runs without either dependency installed.
+**Experiments.** Every configuration in the writeup is a named entry in `experiments/paper1/configs.py`, and each was run with `experiments/paper1/g2_sweep.py`, which trains every seed, evaluates the selected checkpoint on BeyondArena, scores the released model the same way, and writes paired task-level statistics. It skips finished artifacts and resumes from mid-run checkpoints, so it is safe to rerun after a preemption. The runs used a single 24 GB GPU.
 
-## Branches
+```bash
+# Real-data post-training: uniform control and GBDT-regret reweighting (LoRA r16, 50/50 replay)
+python -m experiments.paper1.g2_sweep --config g2_corpus_replay_lora --lrs 1e-4 --gammas 0 --seeds 0,1,2,3,4 --root runs/wrapup/corpus_replay
+python -m experiments.paper1.g2_sweep --config g3_corpus_tilt_lora   --lrs 1e-4 --gammas 0 --seeds 0,1,2,3,4 --root runs/wrapup/corpus_tilt
 
-- **`master`** — D1 (adversarial prior + GBDT regret) and D2 (CRPS + monotone head), plus the post-training experiment harness.
-- **`decoupled-icl`** — pretraining extension: a *decoupled* signal/noise head defines the aleatoric floor during pretraining and tilts on **signal regret** (the model's signal head vs the noiseless privileged label).
+# Continued pre-training on the synthetic prior (full fine-tune, L2-SP 0.003)
+python -m experiments.paper1.g2_sweep --config s_synth_uniform_full   --lrs 1e-6 --gammas 0.003 --seeds 0,1,2,3,4 --root runs/wrapup/synth_uniform
+python -m experiments.paper1.g2_sweep --config s_synth_oracle_tilt_rn --lrs 1e-6 --gammas 0.003 --seeds 0,1,2,3,4 --root runs/wrapup/synth_oracle_tilt_rn
+```
+
+The remaining configurations are `s_synth_oracle_tilt_full` (per-batch oracle weights, three seeds), `s_synth_cells_uniform` (settings-level uniform control), `s_synth_rtfm_gbdt` and `s_synth_rtfm_oracle` (settings-level reweighting). Any two finished runs can be compared with `experiments/paper1/compare_arms.py`, and `python paper/figs/make_figs.py` regenerates the figures from the run logs.
+
+Results reported in the writeup come from `docs/reports/2026-10-05-wrapup-results.md`; every number in the LaTeX source carries a comment naming its source.

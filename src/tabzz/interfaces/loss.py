@@ -26,6 +26,6 @@ class Loss(ABC):
             batch: The SyntheticBatch whose test labels are the targets.
 
         Returns:
-            Per-dataset scalar losses of shape (B,). No reduction is applied —
+            Per-dataset scalar losses of shape (B,). No reduction is applied;
             the caller is responsible for weighting and aggregation.
         """

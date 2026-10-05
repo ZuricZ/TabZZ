@@ -59,7 +59,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument(
         "--tiny",
         action="store_true",
-        help="Use ModelConfig.tiny() — required for local GPU with 4 GB VRAM",
+        help="Use ModelConfig.tiny(), required for local GPU with 4 GB VRAM",
     )
     p.add_argument(
         "--n-jobs",

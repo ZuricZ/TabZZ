@@ -64,18 +64,20 @@ def test_tiny_variants_have_small_training():
     assert cfg.training_cfg.batch_size <= 2
 
 
-def test_round_update_has_round_cfg():
-    """All configs with update='round' must have a non-None round_cfg."""
+def test_round_preset_scheme_cfg_values():
+    """Round presets: init tracks tiny/full; refresh_every follows the round cadence."""
     for name, cfg in CONFIGS.items():
         if cfg.update == "round":
-            assert cfg.round_cfg is not None, f"{name}: update='round' but round_cfg is None"
+            tiny = name.endswith("_tiny")
+            assert cfg.scheme_cfg.reward_refresh_every == (4 if tiny else 8), name
+            assert cfg.scheme_cfg.init == ("scratch" if tiny else "released"), name
 
 
-def test_saddle_update_has_tilt_cfg():
-    """All configs with update='saddle' must have a non-None tilt_cfg."""
+def test_saddle_preset_scheme_cfg_values():
+    """Saddle presets refresh (and adversary-step) every batch."""
     for name, cfg in CONFIGS.items():
         if cfg.update == "saddle":
-            assert cfg.tilt_cfg is not None, f"{name}: update='saddle' but tilt_cfg is None"
+            assert cfg.scheme_cfg.reward_refresh_every == 1, name
 
 
 def test_learnable_prior_has_learnable_hp_cfg():
@@ -99,15 +101,13 @@ def test_tabicl_prior_has_no_learnable_hp_cfg():
 def test_anchor_configs_have_correct_gamma():
     cfg = CONFIGS["headline_anchor"]
     assert cfg.anchor == 0.1
-    assert cfg.round_cfg is not None
-    assert cfg.round_cfg.gamma == 0.1
+    assert cfg.scheme_cfg.gamma == 0.1
 
 
 def test_tiny_anchor_cfg_has_correct_gamma():
     cfg = CONFIGS["headline_anchor_tiny"]
     assert cfg.anchor == 0.1
-    assert cfg.round_cfg is not None
-    assert cfg.round_cfg.gamma == 0.1
+    assert cfg.scheme_cfg.gamma == 0.1
 
 
 def test_config_names_match_keys():
@@ -123,7 +123,7 @@ def test_all_loss_values_valid():
 
 
 def test_all_prior_values_valid():
-    valid = {"tabicl", "learnable"}
+    valid = {"tabicl", "learnable", "real", "replay", "corpus", "corpus_replay", "cells"}
     for name, cfg in CONFIGS.items():
         assert cfg.prior in valid, f"{name}: invalid prior '{cfg.prior}'"
 
@@ -135,6 +135,44 @@ def test_all_update_values_valid():
 
 
 def test_all_reward_values_valid():
-    valid = {"progress", "regret", "regret_rmse", "oracle"}
+    valid = {
+        "progress", "regret", "regret_rmse", "regret_tabpfn", "oracle", "oracle_mc",
+        "regret_best",
+    }
     for name, cfg in CONFIGS.items():
         assert cfg.reward in valid, f"{name}: invalid reward '{cfg.reward}'"
+
+
+def test_wrapup_configs():
+    from experiments.paper1.configs import CONFIGS
+
+    rn = CONFIGS["s_synth_oracle_tilt_rn"]
+    assert rn.scheme_cfg.beta_mode == "running" and rn.scheme_cfg.adversary == "reweight"
+    assert rn.reward == "oracle_mc" and rn.seeds == [0, 1, 2, 3, 4]
+    assert CONFIGS["s_synth_uniform_full"].seeds == [0, 1, 2, 3, 4]
+    rtfm_specs = (("s_synth_rtfm_gbdt", "regret_best"), ("s_synth_rtfm_oracle", "oracle_mc"))
+    for name, reward in rtfm_specs:
+        c = CONFIGS[name]
+        assert c.prior == "cells" and c.reward == reward
+        assert c.scheme_cfg.adversary == "reshape_family"
+        assert c.prior_cfg.oracle_samples == 16
+    base = CONFIGS["s_synth_uniform_full"]
+    for name in ("s_synth_oracle_tilt_rn", "s_synth_rtfm_gbdt", "s_synth_rtfm_oracle"):
+        c = CONFIGS[name]
+        assert c.training_cfg.lr == base.training_cfg.lr
+        assert c.training_cfg.max_steps == base.training_cfg.max_steps
+        assert c.prior_cfg.max_seq_len == base.prior_cfg.max_seq_len
+
+
+def test_cells_uniform_control_config():
+    """E3's cells-uniform control (controller ruling 2026-10-04): same base distribution
+    (one cell per batch, uniform over 12 cells) as the RTFM arms, no adversary."""
+    from experiments.paper1.configs import CONFIGS
+
+    c = CONFIGS["s_synth_cells_uniform"]
+    assert c.prior == "cells"
+    assert c.scheme_cfg.adversary == "none"
+    assert c.seeds == [0, 1, 2, 3, 4]
+    base = CONFIGS["s_synth_uniform_full"]
+    assert c.training_cfg.lr == base.training_cfg.lr
+    assert c.training_cfg.max_steps == base.training_cfg.max_steps

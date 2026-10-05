@@ -8,12 +8,12 @@ from tabzz.interfaces.loss import Loss
 class NLLLoss(Loss):
     """Per-dataset mean cross-entropy over test rows (unreduced).
 
-    Returns mean NLL per dataset, shape (B,). No reduction to scalar —
+    Returns mean NLL per dataset, shape (B,). No reduction to scalar;
     the training loop aggregates (with or without IS weights).
 
     Shapes:
         logits:  (B, test_size, C)
-        returns: (B,)  — mean CE per dataset
+        returns: (B,) , mean CE per dataset
     """
 
     is_strictly_proper: bool = True
@@ -27,7 +27,7 @@ class NLLLoss(Loss):
 
         Returns:
             Per-dataset mean NLL losses of shape (B,). No reduction is
-            applied — the caller is responsible for weighting and aggregation.
+            applied, the caller is responsible for weighting and aggregation.
         """
         B, test_size, C = logits.shape
         train_size = int(batch.train_sizes.min().item())

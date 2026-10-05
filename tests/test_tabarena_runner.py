@@ -82,6 +82,38 @@ def test_evaluate_task_records():
         assert r.n_train > 0 and r.n_test > 0
 
 
+def test_evaluate_task_records_seed_defaults_to_zero():
+    """M8: records get a seed column so per-seed CSVs can be concatenated and
+    averaged by paired_task_level; default is 0 when no seed is passed."""
+    source = FakeSource([_make_task(1)])
+    recs = evaluate_task(
+        TaskSpec(1, "1", 0, 0), source, GaussianPredictor(), _reference(), num_quantiles=NUM_Q
+    )
+    assert all(r.seed == 0 for r in recs)
+
+
+def test_evaluate_task_records_seed_is_recorded():
+    source = FakeSource([_make_task(1)])
+    recs = evaluate_task(
+        TaskSpec(1, "1", 0, 0),
+        source,
+        GaussianPredictor(),
+        _reference(),
+        num_quantiles=NUM_Q,
+        seed=7,
+    )
+    assert all(r.seed == 7 for r in recs)
+
+
+def test_run_tabarena_propagates_seed_to_records():
+    source = FakeSource([_make_task(1, seed=1)])
+    specs = [TaskSpec(1, "1", 0, 0, "dev")]
+    result = run_tabarena(
+        source, specs, GaussianPredictor(), _reference(), pool="dev", num_quantiles=NUM_Q, seed=3
+    )
+    assert result.records and all(r.seed == 3 for r in result.records)
+
+
 def test_splits_per_task_cap():
     source = FakeSource([_make_task(1)])
     recs = evaluate_task(
@@ -166,6 +198,15 @@ def test_to_csv(tmp_path):
     with open(path) as f:
         rows = list(csv.DictReader(f))
     assert len(rows) == 3 and rows[0]["task_id"] == "1"
+
+
+def test_to_csv_includes_seed_column(tmp_path):
+    """M8: the CSV carries a seed column (0 when the run had no seed)."""
+    path = tmp_path / "out.csv"
+    to_csv(_result(), str(path))
+    with open(path) as f:
+        rows = list(csv.DictReader(f))
+    assert all(row["seed"] == "0" for row in rows)
 
 
 def test_format_summary_string():

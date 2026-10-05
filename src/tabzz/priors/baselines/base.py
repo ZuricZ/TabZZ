@@ -35,6 +35,17 @@ class Baseline(ABC):
     def __call__(self, batch: SyntheticBatch) -> Tensor:
         """Return (B,) floor estimates, no gradient."""
 
+    def state_dict(self) -> dict:
+        """Running state a mid-run checkpoint must keep. Default: stateless."""
+        return {}
+
+    def load_state_dict(self, state: dict) -> None:  # noqa: B027
+        """Restore :meth:`state_dict` output. Default: no-op.
+
+        Args:
+            state: Output of :meth:`state_dict`.
+        """
+
 
 class OracleBaseline(Baseline):
     """Scoring-rule-aware oracle floor: the best achievable score under the true distribution.
@@ -42,8 +53,8 @@ class OracleBaseline(Baseline):
     requires_proper_loss = True: regret = ℓ_θ − 0 is only interpretable as
     distance-from-optimal when ℓ is a proper scoring rule.
 
-    For any (strictly) proper scoring rule, the oracle — a forecaster who knows
-    the true predictive distribution — achieves the minimum possible expected
+    For any (strictly) proper scoring rule, the oracle, a forecaster who knows
+    the true predictive distribution, achieves the minimum possible expected
     score.  For normalised rules such as CRPS, this minimum is 0: scoring a
     point-mass prediction at the true y gives zero CRPS.
 
@@ -82,7 +93,7 @@ class OracleBaseline(Baseline):
 class ProgressBaseline(Baseline):
     """Reward-free baseline: R = -Delta_t ℓ_θ(D) (negative loss drop, EMA-smoothed).
 
-    Uses a batch-level EMA — no per-dataset tracking needed.
+    Uses a batch-level EMA, no per-dataset tracking needed.
     Collapse-proof: pure-noise datasets sit flat at their noise floor (Delta_t ≈ 0);
     under-identified datasets are likewise flat. Both get near-zero reward.
     Requires no SCM internals and no surrogate model.
@@ -102,6 +113,14 @@ class ProgressBaseline(Baseline):
             self._ema = current_mean_loss
         else:
             self._ema = (1 - self.ema_alpha) * self._ema + self.ema_alpha * current_mean_loss
+
+    def state_dict(self) -> dict:
+        """The loss EMA."""
+        return {"ema": self._ema}
+
+    def load_state_dict(self, state: dict) -> None:
+        """Restore the loss EMA."""
+        self._ema = state["ema"]
 
     def __call__(self, batch: SyntheticBatch) -> Tensor:
         """Return constant baseline equal to the EMA (same value for all datasets).

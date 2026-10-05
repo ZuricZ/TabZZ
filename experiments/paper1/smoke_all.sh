@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# smoke_all.sh — Run all tiny experiment configs in sequence.
+# smoke_all.sh: Run all tiny experiment configs in sequence.
 # Exits immediately on the first failure (set -e).
 #
 # Usage:
@@ -40,5 +40,5 @@ do
 done
 
 echo ""
-echo "=== All smoke checks passed — ready for L2 gate ==="
+echo "=== All smoke checks passed, ready for L2 gate ==="
 echo "    Run: conda run -n $CONDA_ENV python experiments/local/l2_gate.py"

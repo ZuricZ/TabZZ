@@ -32,8 +32,7 @@ def test_sample_prior_type_mix_probas_extremes():
 
 
 def test_build_scm_returns_requested_class():
-    from tabicl.prior._mlp_scm import MLPSCM
-    from tabicl.prior._tree_scm import TreeSCM
+    from tabzz.adapters.scm_factory import MLPSCM, TreeSCM
 
     mlp = _build_scm("mlp_scm", {}, seq_len=32, num_features=4, device="cpu")
     tree = _build_scm("tree_scm", {}, seq_len=32, num_features=4, device="cpu")
@@ -99,3 +98,47 @@ def test_reparam_regression_runs_mlp_only():
     )
     assert y.dtype == torch.float32
     assert torch.isfinite(y).all()
+
+
+def test_regression_targets_standardized_on_train_rows():
+    """F15: train rows have mean 0 / sd 1; test rows don't enter the statistics."""
+    torch.manual_seed(0)
+    X, y, d = generate_scm_dataset(hp_dict={}, seq_len=64, num_features=4, train_size=40,
+                                   max_features=5, max_classes=2, device="cpu", task="regression")
+    ytr = y[:40]
+    assert abs(float(ytr.mean())) < 1e-4 and abs(float(ytr.std(unbiased=False)) - 1.0) < 1e-3
+
+
+def test_restandardize_is_differentiable_and_safe_on_constant():
+    from tabzz.adapters.scm_factory import restandardize_by_train
+
+    y = torch.randn(20, requires_grad=True)
+    restandardize_by_train(y, 10).sum().backward()
+    assert y.grad is not None
+    c = restandardize_by_train(torch.full((20,), 3.0), 10)
+    assert torch.isfinite(c).all() and float(c.abs().max()) == 0.0
+
+
+def test_reparam_targets_standardized_on_train_rows():
+    """F15: reparam targets also have mean 0 / sd 1 on train rows only."""
+    from tabzz.config.base import LearnableHPConfig, PriorConfig
+    from tabzz.priors.differentiable_scm import generate_reparam_dataset
+    from tabzz.priors.learnable_hp_prior import LearnableHPPrior
+
+    torch.manual_seed(0)
+    prior_cfg = PriorConfig(task="regression")
+    hp_cfg = LearnableHPConfig(reparam=True)
+    hp_prior = LearnableHPPrior(hp_cfg, prior_cfg, device="cpu", reparam=True)
+
+    hp_dict, _, reparam_tensors = hp_prior._sample_hp_values()
+    X, y, d = generate_reparam_dataset(
+        hp_dict=hp_dict,
+        reparam_tensors=reparam_tensors,
+        seq_len=64,
+        num_features=4,
+        train_size=40,
+        max_features=5,
+        device="cpu",
+    )
+    ytr = y[:40].detach()
+    assert abs(float(ytr.mean())) < 1e-4 and abs(float(ytr.std(unbiased=False)) - 1.0) < 1e-3

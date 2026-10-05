@@ -6,8 +6,8 @@ class MonotoneQuantileHead(nn.Module):
     """Median-anchored, structurally non-crossing quantile head (paper §8).
 
     Predicts the median quantile (τ = ½, exact since num_quantiles is odd) plus
-    non-negative softplus increments accumulated *outward* from the median —
-    subtracted below, added above — so the output is non-decreasing along the
+    non-negative softplus increments accumulated *outward* from the median;
+    subtracted below, added above, so the output is non-decreasing along the
     quantile axis by construction (crossing rate ≡ 0). Accumulation depth is
     halved vs. cumulating from the bottom. Drop-in replacement for TabICL's
     independent-quantile `ICLearning.decoder`.
@@ -42,7 +42,7 @@ class MonotoneQuantileHead(nn.Module):
         self.proj = nn.Linear(d_model * hidden_mult, 1 + 2 * self.half)
         # Initialize the increment logits with a negative bias so each softplus
         # increment is tiny at init. Otherwise softplus(0)≈0.69 accumulated over
-        # `half` (≈499) steps gives an initial predictive spread of ~700 — wildly
+        # `half` (≈499) steps gives an initial predictive spread of ~700, wildly
         # overdispersed vs standardized (~N(0,1)) targets, making initial CRPS ~57
         # and identical across datasets (no differential regret for the tilt to
         # exploit). softplus(-5)≈0.0067 → one-sided spread ≈ half·0.0067 ≈ 3.3,

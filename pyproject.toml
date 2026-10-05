@@ -24,6 +24,8 @@ bench = [
     "pandas>=2.0",
     "datasets>=2.0",
     "huggingface_hub>=0.20",
+    # BeyondArena parquet reader when pyarrow is absent (it crashes after torch on Windows).
+    "fastparquet>=2024.2",
 ]
 # Everything needed to run the full test suite and the linter.
 dev = [
@@ -42,7 +44,10 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-v"
+addopts = "-v -m 'not slow'"
+markers = [
+    "slow: heavyweight integration tests (real TabICL forward pass / GBDT fits, ~10-33s each). Deselected by default; run the full suite with `-m ''` or only these with `-m slow`.",
+]
 
 [tool.ruff]
 target-version = "py311"

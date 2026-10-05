@@ -1,0 +1,531 @@
+\documentclass[11pt]{article}
+\usepackage{lmodern}
+\usepackage{amssymb,amsmath,amsthm}
+\usepackage[T1]{fontenc}
+\usepackage[margin=1in]{geometry}
+\usepackage{hyperref}
+\hypersetup{hidelinks}
+\setlength{\emergencystretch}{3em}
+
+\newtheorem{proposition}{Proposition}
+\newtheorem{lemma}{Lemma}
+\newtheorem{corollary}{Corollary}
+\newtheorem{remark}{Remark}
+
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\KL}{\mathrm{KL}}
+\newcommand{\CRPS}{\mathrm{CRPS}}
+\newcommand{\dC}{d_C^2}
+\newcommand{\ltheta}{\ell_\theta}
+\newcommand{\lref}{\ell^{\mathrm{ref}}}
+\newcommand{\lorc}{\ell^{\mathrm{orc}}}
+\newcommand{\Var}{\mathrm{Var}}
+\newcommand{\N}{\mathcal{N}}
+\newcommand{\Y}{\mathcal{Y}}
+\newcommand{\Dd}{\mathcal{D}}
+\newcommand{\Fs}{F^{\mathrm{s}}}
+\newcommand{\Gs}{G^{\mathrm{s}}}
+\newcommand{\gs}{g^{\mathrm{s}}}
+
+\title{Decoupled regret: the signal/noise split of the adversarial game\\[4pt]
+\large A self-contained theory note, the Decoupled-PFN construction
+and how it ties into $g_\theta$, the tilt, and anti-collapse}
+\author{TabZZ}
+\date{2026-06-20}
+
+\begin{document}
+\maketitle
+
+\noindent
+This note is self-contained. Part~I restates the relevant theory of
+\emph{Decoupled PFNs} \cite{decoupledpfn}, the Bayesian object a PFN learns,
+why that object cannot expose the epistemic/aleatoric split
+(Proposition~\ref{prop:nonid}), and the construction that fixes it by supervising
+the split in a generator one controls. Part~II maps these onto the adversarial
+post-training paper (\emph{Adversarial Post-Training of Tabular Foundation
+Models}) and proves how the decoupling enters the regret $g_\theta$: the paper's
+regret against the oracle is the decoupled \emph{signal} regret passed through a
+noise low-pass filter (Proposition~\ref{prop:filter}), scoring on the signal
+channel makes anti-collapse \emph{exact} (Proposition~\ref{prop:anticollapse}),
+and the tilt becomes a selector of epistemic difficulty. We work in the
+pretraining / general-game regime, where the task $\psi$ is owned by the
+generator and oracle quantities are computable at generation time.
+
+\bigskip
+\centerline{\textbf{\large Part I. The Decoupled-PFN construction
+\cite{decoupledpfn}}}
+
+\section{What a PFN learns}\label{sec:pfn}
+
+A prior-fitted network is trained over synthetic tasks $\tau\sim p(\tau)$. Given
+a context $\Dd=\{(x_i,y_i)\}_{i=1}^n$ and the per-task likelihood
+$p_\tau(y\mid x)$, conditioning on the observed inputs induces a posterior over
+tasks and a posterior predictive,
+\begin{equation}\label{eq:postpred}
+p(\tau\mid\Dd)\propto p(\tau)\prod_{i=1}^n p_\tau(y_i\mid x_i),
+\qquad
+p(y_*\mid x_*,\Dd)=\int p_\tau(y_*\mid x_*)\,p(\tau\mid\Dd)\,d\tau .
+\end{equation}
+The PFN amortizes this by fitting $q_\theta(\cdot\mid x_*,\Dd)$ to minimize the
+expected score of a strictly proper rule (the original objective uses the log
+score $S(F,y)=-\log f(y)$),
+\begin{equation}\label{eq:pfntrain}
+\min_\theta\ \E_{\tau\sim p(\tau)}\,\E_{\Dd\sim p_\tau}\,\E_{(x_*,y_*)\sim p_\tau}
+\big[-\log q_\theta(y_*\mid x_*,\Dd)\big].
+\end{equation}
+Because the rule is strictly proper, the population optimum of
+\eqref{eq:pfntrain} is the Bayes posterior predictive \eqref{eq:postpred}: a PFN
+is an amortized approximation to it. TabICL is such a model.
+
+\section{The split, and why the predictive cannot give it}\label{sec:split}
+
+For decision-making the posterior predictive is the wrong uncertainty object: it
+mixes uncertainty about the latent task with irreducible observation noise.
+Writing $m_\tau(x):=\E[Y\mid x,\tau]$ and $s^2_\tau(x):=\Var(Y\mid x,\tau)$, the
+law of total variance over the task posterior gives
+\begin{equation}\label{eq:ltv}
+\Var(Y_*\mid x_*,\Dd)
+=\underbrace{\Var_{\tau\mid\Dd}\!\big(m_\tau(x_*)\big)}_{\text{epistemic}}
++\underbrace{\E_{\tau\mid\Dd}\!\big[s^2_\tau(x_*)\big]}_{\text{aleatoric}} .
+\end{equation}
+The first term is reducible with more data; the second is not. Standard PFN
+training constrains only the marginal predictive over $y_*$, not these two
+components, and that under-determines the split:
+
+\begin{proposition}[Non-identifiability of an additive signal--noise split
+\cite{decoupledpfn}]
+\label{prop:nonid}
+Fix $(x_*,\Dd)$ and suppose the marginal predictive is $\N(m,s^2)$ with $s^2>0$.
+For every $a\in(0,s^2)$ there are independent
+$F_*\sim\N(m,a)$ and $\varepsilon_*\sim\N(0,s^2-a)$ with $Y_*=F_*+\varepsilon_*$
+such that $Y_*\mid x_*,\Dd\sim\N(m,s^2)$. Hence the same marginal predictive is
+compatible with a continuum of signal/noise variance splits $(a,\,s^2-a)$: the
+marginal alone does not identify the decomposition.
+\end{proposition}
+
+\begin{proof}
+Sums of independent Gaussians are Gaussian, so
+$F_*+\varepsilon_*\sim\N(m,\,a+(s^2-a))=\N(m,s^2)$ for every $a$, while
+$\Var(F_*)=a$ and $\Var(\varepsilon_*)=s^2-a$ differ across $a$. The map from
+additive decompositions to marginal laws is many-to-one.
+\end{proof}
+
+\begin{remark}[Why the Gaussian marginal is the right witness]\label{rem:witness}
+The Gaussian here is not a data assumption but a \emph{worst-case witness} for an
+impossibility claim: to show the marginal does not determine the split it suffices
+to exhibit one marginal compatible with many splits, and the Gaussian is the
+canonical such case. By Cram\'er's decomposition theorem
+(Proposition~\ref{prop:cramer}) the Gaussian is precisely the law whose additive
+decomposition is \emph{maximally} non-unique, every variance split into two
+Gaussians reproduces it, so failure there is the strongest form of the result.
+The conclusion is not special to Gaussian marginals: for any law the additive
+split is non-unique up to a shared Gaussian factor, so the ambiguity persists in
+general (with less freedom), the Gaussian simply giving the cleanest continuum.
+\end{remark}
+
+\noindent
+The result is pointwise and deliberately minimal: it does not forbid recovering
+the split from extra structure or \emph{direct supervision}, it only says the
+training objective \eqref{eq:pfntrain} has no term that pins it down. The fix is
+to supply the missing structure in the generator.
+
+\section{The construction: a continuous decoupled head}\label{sec:method}
+
+Augment each task to carry a noiseless signal $f_\tau$ and an additive noise law
+$\nu_\tau$, generating
+\begin{equation}\label{eq:obsmodel}
+y=f_\tau(x)+\varepsilon,\qquad \varepsilon\sim\nu_\tau(\cdot\mid x),\quad
+\varepsilon\perp f_\tau\mid x .
+\end{equation}
+(\cite{decoupledpfn} take $\nu_\tau=\N(0,\sigma^2_\tau)$; we keep it general, cf.\
+Section~\ref{sec:general}.) Because the generator is ours, each query carries the
+\emph{privileged labels} $f_\tau(x_*)$ and the realized noise
+$\varepsilon_*:=y_*-f_\tau(x_*)$ alongside $y_*$.
+
+\paragraph{The head.} We do not discretize $y$ (the binned route of
+\cite{decoupledpfn}). The network emits two \emph{continuous} predictives as
+monotone, non-crossing quantile functions on $(0,1)$,
+\begin{equation}\label{eq:heads}
+Q^f_\theta(u\mid x_*,\Dd)\ \ (\text{signal}),\qquad
+Q^\nu_\theta(u\mid x_*,\Dd)\ \ (\text{noise}),
+\end{equation}
+each cumulated from a median anchor with non-negative increments, hence valid
+quantile functions by construction (no post-hoc sorting). Their laws are
+$q^f_\theta,\nu_\theta$; the signal head's spread is the epistemic term of
+\eqref{eq:ltv} and $\nu_\theta$ is the aleatoric law.
+
+\paragraph{Choices for the noise head.} The noise law admits three
+parametrizations, in decreasing expressivity:
+\begin{itemize}
+\item \textbf{Per-query general} $Q^\nu_\theta(u\mid x_*,\Dd)$: a full conditional
+  quantile head, capturing input-dependent (heteroscedastic), non-Gaussian noise;
+  most expressive, most capacity to learn.
+\item \textbf{Per-dataset} $Q^\nu_\theta(u\mid \Dd)$: one noise law per task,
+  matching priors that draw a single noise scale per dataset (the SCM default);
+  cheaper, and the natural fit here.
+\item \textbf{Scalar Gaussian} $\nu_\theta=\N(0,\hat\sigma^2_\theta)$: the
+  Decoupled-PFN special case, a single scale; cheapest baseline/ablation, in which
+  the noise CRPS reduces to one-moment matching.
+\end{itemize}
+
+\paragraph{Observation predictive: convolution in sample space, not a matrix.}
+Signal and noise are independent and additive, so the observation law is the
+convolution $q^y_\theta=q^f_\theta\ast\nu_\theta$, realized by the reparameterized
+sampler
+\begin{equation}\label{eq:sampler}
+y^{(m)}=Q^f_\theta(U^{(m)})+Q^\nu_\theta(V^{(m)}),
+\qquad U^{(m)},V^{(m)}\stackrel{\mathrm{iid}}{\sim}\mathrm{Unif}(0,1),\ m=1,\dots,M.
+\end{equation}
+The binned realization replaced this by a Gaussian-CDF transition matrix
+$T_{k\mid j}=\Phi(\cdot)$; with continuous heads there is no grid and no $\Phi$, 
+the convolution is the sum \eqref{eq:sampler}.
+
+\paragraph{The loss: one proper rule, three channels.} Let $S$ be a strictly
+proper scoring rule with induced divergence $d_S$; we use CRPS, whose point form
+admits the sample (energy) estimator
+\[
+\CRPS(\{z^{(m)}\}_{m=1}^M,t)=\tfrac1M\textstyle\sum_m|z^{(m)}-t|
+-\tfrac1{2M^2}\sum_{m,m'}|z^{(m)}-z^{(m')}| .
+\]
+Every term scores a predictive against a \emph{privileged point label} with the
+same $S$:
+\begin{equation}\label{eq:dec-loss}
+\mathcal L=\underbrace{S\big(q^y_\theta,\,y_*\big)}_{\text{observation}}
++\lambda_f\,\underbrace{S\big(q^f_\theta,\,f_\tau(x_*)\big)}_{\text{signal}}
++\lambda_\nu\,\underbrace{S\big(\nu_\theta,\,\varepsilon_*\big)}_{\text{noise}},
+\end{equation}
+with samples $f^{(m)}=Q^f_\theta(U^{(m)})$, $\varepsilon^{(m)}=Q^\nu_\theta(V^{(m)})$,
+and $y^{(m)}=f^{(m)}+\varepsilon^{(m)}$. The quantile maps are differentiable in
+$\theta$, so each term has a pathwise, low-variance gradient, no bin grid, no
+$\Phi$, and \emph{no log-variance regression}: the noise channel is the same
+proper score against the realized noise $\varepsilon_*$.
+
+\paragraph{Why these three identify the split.} Each CRPS term is strictly proper,
+so in population its minimizer is the true conditional law of its target,
+\[
+q^f_\theta\to\mathrm{law}(f_\tau\mid x_*,\Dd),\quad
+\nu_\theta\to\mathrm{law}(\varepsilon\mid x_*,\Dd),\quad
+q^y_\theta\to\mathrm{law}(y\mid x_*,\Dd),
+\]
+and the additive model \eqref{eq:obsmodel} makes them mutually consistent through
+$q^y=q^f\ast\nu$. The signal and noise terms supply exactly what the observation
+term lacks (Proposition~\ref{prop:nonid}): they fix the additive split that the
+observation marginal leaves ambiguous up to a Gaussian factor
+(Proposition~\ref{prop:cramer}). The scalar-Gaussian head of \cite{decoupledpfn}
+with a $(\log\hat\sigma^2_\theta-\log\sigma^2_\tau)^2$ regression is the special
+case $\nu_\theta=\N(0,\hat\sigma^2_\theta)$, in which the noise CRPS collapses to
+matching one moment.
+
+\paragraph{What the paper claims.} With the split supervised, the latent head's
+spread is a usable epistemic signal and the aleatoric head tracks
+$\sigma^2_\tau$. Empirically \cite{decoupledpfn}: acquisition that uses
+\emph{epistemic-only} uncertainty avoids the failure mode of total-variance
+exploration (which is drawn to intrinsically high-noise regions), assigning
+uncertainty to unsupported regions rather than noisy ones; and across matched
+comparisons the decoupled model improves over tuned observation-level baselines,
+with the clearest gains in hyperparameter optimization and the best average rank
+in HPO and synthetic Bayesian optimization. The relevant takeaway for us is
+structural, not the benchmark: \emph{the split is identifiable once supervised,
+and not before}.
+
+\bigskip
+\centerline{\textbf{\large Part II. Tying it into the adversarial game}}
+
+\section{The paper's objects we build on}\label{sec:paper}
+
+We use the adversarial paper's notation. A generator hyperparameter $\phi$
+indexes a prior $p_\phi(\psi)$ over latent processes $\psi$ (the role of $\tau$
+above); a dataset is $D\sim p(D\mid\psi)$; the per-dataset loss is a scoring rule
+$\ltheta(D)=S(F_\theta(\cdot\mid D),y_{\mathrm{test}})$. A reference predictor
+gives $\lref$ on the same test pair and the regret is
+$g_\theta(D)=\ltheta(D)-\lref(D)$. The reference hierarchy runs oracle $\succ$
+Bayes $\succ$ competitor; the \textbf{oracle} $\lorc$ is the true conditional law
+of the known process, computed by pushing exogenous noise through the graph
+(closed form when the observed features contain all parents, Rao--Blackwellized
+otherwise). The adversary plays the KL-tilt
+$\tilde p^{\,\beta}\propto p_{\phi_0}e^{\beta g}$ (the unique worst case in a KL
+ball), realized by self-normalized importance weights $\hat w_i\propto e^{\beta g_i}$;
+the trust region survives as the temperature $\beta$ set by an effective-sample-size
+rule. Finally, the paper's composition lemma: for a strictly proper $S$ with
+induced divergence $d_S$ and true conditional $G_0$ (the expectation conditions on the context $D_{\mathrm{train}}$ and query $x_{\mathrm{test}}$, averaging the score over the test label $y_{\mathrm{test}}\sim G_0$),
+\begin{equation}\label{eq:compose}
+\E\big[g_\theta\mid D_{\mathrm{train}},x_{\mathrm{test}}\big]=d_S(F_\theta,G_0)-d_S(F_r,G_0),
+\end{equation}
+\noindent
+The step from a difference of \emph{losses} to a difference of \emph{divergences
+of laws} is exactly this. Write the expected score $s(F,G):=\E_{Y\sim G}[S(F,Y)]$;
+strict propriety means $s(F,G)\ge s(G,G)$ and \emph{defines} the divergence
+$d_S(F,G):=s(F,G)-s(G,G)\ge0$. Conditioning the realized regret
+$g_\theta=S(F_\theta,y_{\mathrm{test}})-S(F_r,y_{\mathrm{test}})$ on
+$(D_{\mathrm{train}},x_{\mathrm{test}})$ and averaging $y_{\mathrm{test}}\sim G_0$
+replaces each realized score by its expected score and subtracts the two propriety
+identities,
+\[
+\E[g_\theta\mid\cdot]
+=\big[s(G_0,G_0)+d_S(F_\theta,G_0)\big]-\big[s(G_0,G_0)+d_S(F_r,G_0)\big]
+=d_S(F_\theta,G_0)-d_S(F_r,G_0),
+\]
+the shared floor $s(G_0,G_0)$, the rule's irreducible entropy at the truth, 
+cancelling. The realized $g_\theta$ stays the difference of losses the algorithm
+computes per dataset; \eqref{eq:compose} is its conditional mean, and only this
+mean is a nonnegative-divergence gap (pointwise $g_\theta$ can be negative on a
+lucky draw). For CRPS, $d_S=\dC$ is the squared Cram\'er distance
+$\dC(F,G)=\int_\Y(F-G)^2$, with the Gneiting--Raftery identity
+$\E_{Y\sim G}[\CRPS(F,Y)]=\dC(F,G)+\int_\Y G(1-G)$ exhibiting the second term as
+the irreducible noise floor.
+
+\section{The oracle reference is a signal\,$\circledast$\,noise factorization}
+\label{sec:oracle}
+
+The true conditional of the target factors, for the additive model
+\eqref{eq:obsmodel}, as
+\begin{equation}\label{eq:factor}
+G_0=\Gs_0\circledast\nu_\psi,\qquad
+\Gs_0=\text{law of the noiseless signal }f_\psi(x_{\mathrm{test}}),\quad
+\nu_\psi=\text{exogenous noise law},
+\end{equation}
+with $\circledast$ convolution of laws. When the features contain all parents,
+$\Gs_0=\delta_{f_\psi}$ (the oracle's closed form); otherwise $\Gs_0$ carries the
+residual cause-identification spread (its Rao--Blackwellized form). Either way the
+oracle predictive is $F_r=G_0$, so $d_S(F_r,G_0)=0$: the oracle is the unique
+reference whose own divergence from truth vanishes. The Decoupled-PFN labels
+$(f_\psi,\sigma^2_\psi)$ of Section~\ref{sec:method} are exactly the first two
+moments of \eqref{eq:factor}, i.e.\ the oracle reference, \emph{made
+identifiable} by the generator. Proposition~\ref{prop:nonid} is why no post-hoc
+reading of model outputs can substitute: the split must be supplied, not
+inferred. This also sharpens the paper's chain
+$\E[\lorc]\le\E[\ell^{\mathrm{Bayes}}]\le\E[\ltheta]$ at the left end:
+$\E[\lorc]=\int_\Y G_0(1-G_0)$ exactly, the irreducible floor.
+
+\section{Cram\'er regret is signal regret through a low-pass filter}
+\label{sec:filter}
+
+Define the \textbf{signal regret} as CRPS on the signal channel against the
+oracle signal,
+\begin{equation}\label{eq:sigregret}
+\gs_\theta:=\dC\big(\Fs_\theta,\Gs_0\big)
+=\E\big[\CRPS(\Fs_\theta,f_\psi)\big]-\textstyle\int_\Y \Gs_0(1-\Gs_0),
+\end{equation}
+where $\Fs_\theta=q^f_\theta$ is the model's signal predictive; it is computable
+at generation because $f_\psi$ is a privileged label. Write
+$\hat g(\omega)=\int_\R g(z)e^{-i\omega z}dz$, use Plancherel
+$\int g^2=\tfrac1{2\pi}\int|\hat g|^2$, and let $\hat\varphi_\nu$ be the noise
+characteristic function.
+
+\begin{proposition}[Observation regret is filtered signal regret]
+\label{prop:filter}
+With the oracle reference and calibrated noise $\hat\nu_\theta=\nu_\psi=:\nu$,
+\[
+\E\big[g_\theta\mid D_{\mathrm{train}},x_{\mathrm{test}}\big]=\dC(F_\theta,G_0)
+=\frac{1}{2\pi}\int_\R\big|\widehat{\Delta^{\mathrm{s}}}(\omega)\big|^2
+\big|\hat\varphi_\nu(\omega)\big|^2\,d\omega
+\;\le\;\dC(\Fs_\theta,\Gs_0)=\gs_\theta,
+\qquad \Delta^{\mathrm{s}}:=\Fs_\theta-\Gs_0 .
+\]
+For $\nu=\N(0,\sigma^2)$, $|\hat\varphi_\nu(\omega)|^2=e^{-\sigma^2\omega^2}$, an
+explicit low-pass weight whose contraction $\to0$ as $\sigma^2\to\infty$.
+\end{proposition}
+
+\begin{proof}
+By \eqref{eq:compose} with the oracle ($d_S(F_r,G_0)=0$),
+$\E[g_\theta\mid D_{\mathrm{train}},x_{\mathrm{test}}]=\dC(F_\theta,G_0)$. The CDF of a sum convolves with
+the noise density, $F_\theta=\Fs_\theta*\varphi_\nu$ and $G_0=\Gs_0*\varphi_\nu$,
+so $F_\theta-G_0=\Delta^{\mathrm{s}}*\varphi_\nu$. Plancherel and the convolution
+theorem give $\dC(F_\theta,G_0)=\tfrac1{2\pi}\int|\widehat{\Delta^{\mathrm{s}}}|^2|\hat\varphi_\nu|^2$;
+since $|\hat\varphi_\nu|\le\hat\varphi_\nu(0)=1$ this is
+$\le\tfrac1{2\pi}\int|\widehat{\Delta^{\mathrm{s}}}|^2=\dC(\Fs_\theta,\Gs_0)$.
+The Gaussian characteristic function gives the stated weight.
+\end{proof}
+
+\noindent
+This is the collapse mechanism made precise. On a noisy-but-learnable dataset the
+model can miss the signal badly ($\dC(\Fs_\theta,\Gs_0)$ large) while the
+\emph{observation} regret the adversary sees is that same quantity with its
+informative high-frequency content multiplied by $e^{-\sigma^2\omega^2}$, 
+attenuated to near zero exactly where noise is large. Signal regret
+\eqref{eq:sigregret} is the unfiltered object, carrying gradient where the
+observation regret has lost it.
+
+\begin{remark}[Miscalibrated noise]\label{rem:calib}
+Without $\hat\nu_\theta=\nu_\psi$ the observation difference has transform
+$\hat\Fs_\theta\hat\varphi_{\hat\nu_\theta}-\hat\Gs_0\hat\varphi_{\nu_\psi}$; a
+triangle bound splits $\dC(F_\theta,G_0)$ into the filtered-signal term above plus
+a noise-mismatch term $\lesssim\int|\hat\Gs_0|^2|\hat\varphi_{\hat\nu_\theta}-\hat\varphi_{\nu_\psi}|^2$.
+The noise term of \eqref{eq:dec-loss} drives $\nu_\theta\to\nu_\psi$,
+so the mismatch is regularized away independently, the theoretical role of that
+head.
+\end{remark}
+
+\begin{remark}[General additive noise]\label{rem:gennoise}
+Nothing in Proposition~\ref{prop:filter} used Gaussianity, the proof only
+convolves CDFs and applies Plancherel. For \emph{any} additive noise law with
+characteristic function $\varphi_\nu$ and head $q^y_\theta=q^f_\theta\ast\nu_\theta$,
+\[
+\E\big[g_\theta\mid D_{\mathrm{train}},x_{\mathrm{test}}\big]
+=\frac{1}{2\pi}\int_\R|\widehat{\Delta^{\mathrm{s}}}(\omega)|^2\,|\varphi_\nu(\omega)|^2\,d\omega
+\;\le\;\gs_\theta ,
+\]
+still a contraction since $|\varphi_\nu|\le1$; only the \emph{shape} of attenuation
+changes. Gaussian noise is an exponential low-pass; heavy-tailed noise (Laplace,
+$|\varphi_\nu|^2=(1+\sigma^2\omega^2/2)^{-2}$) attenuates only polynomially, hiding
+less signal regret; bounded noise (uniform, $\varphi_\nu=\operatorname{sinc}$) has
+spectral zeros that annihilate whole signal frequencies in the observation,
+recoverable only on the signal channel. In every case $\gs_\theta$ is the
+un-attenuated object.
+\end{remark}
+
+\section{Exact anti-collapse}\label{sec:anticollapse}
+
+The paper's anti-collapse argument is approximate: with a \emph{competitor}
+reference, regret is \eqref{eq:compose} and the two divergences must be
+\emph{comparable} on the noise floor for the gap to cancel, which short contexts
+or a weak reference break (hence its context-flooring and reference-ensembling).
+The oracle/signal pair removes the offending term.
+
+\begin{proposition}[Exact anti-collapse on the signal channel]
+\label{prop:anticollapse}
+$\gs_\theta=\dC(\Fs_\theta,\Gs_0)\ge0$, with equality iff $\Fs_\theta=\Gs_0$
+(strict propriety of CRPS). If the task signal is constant in $x$ on the test
+region, $\Gs_0(\cdot\mid x)$ independent of $x_{\mathrm{test}}$, the formal
+meaning of ``no learnable signal'', then the Bayes-optimal signal predictor is
+the fixed signal marginal, a converged model attains it, and $\gs_\theta=0$. Hence
+the tilt $\tilde p^{\,\beta}\propto p_{\phi_0}e^{\beta\gs}$ assigns no excess mass
+to no-signal tasks, \emph{exactly} and at any context length.
+\end{proposition}
+
+\begin{proof}
+Non-negativity and the equality case are strict propriety with $d_S=\dC$. If
+$\Gs_0(\cdot\mid x)$ is $x$-independent, the loss-minimizing signal predictive is
+that marginal, so at convergence $\Fs_\theta=\Gs_0$ and $\gs_\theta=0$; then
+$e^{\beta\gs_\theta}=1$ is a uniform weight.
+\end{proof}
+
+\noindent
+Two differences from the competitor case: the reference divergence
+$d_S(F_r,G_0)$ is identically zero, so a weak reference cannot manufacture
+spurious regret on short contexts, the oracle is exact at every $m$ because it
+is computed from $\psi$, not fit on the context; and the zero set is clean,
+$\gs_\theta=0$ iff the model matches the true signal law, so ``unlearnable'' and
+``already learned'' are told apart by one scalar.
+
+\section{The tilt as epistemic selection}\label{sec:tilt}
+
+By \eqref{eq:ltv} the predictive variance splits into epistemic
+$\Var_{\psi\mid\Dd}(f_\psi)$ and aleatoric $\E[\sigma^2_\psi]$. By
+Proposition~\ref{prop:filter}, signal regret is the unattenuated image of the
+first and blind to the second, so substituting $\gs$ for $g$ reweights tasks by
+epistemic difficulty alone:
+\begin{itemize}
+\item \textbf{Measure side.} $\gs_\theta$ is bounded on the compact window $\Y$,
+so the unique-worst-case tilt applies verbatim with reward $\gs$; the entropic
+risk is $V_\beta(\theta)=\tfrac1\beta\log\E_{p_{\phi_0}}[e^{\beta\gs_\theta}]$,
+SNIS weights are $\hat w_i\propto e^{\beta\gs_\theta(D_i)}$, and the
+effective-sample-size temperature rule is unchanged, only \emph{which}
+datasets get mass changes: high epistemic-signal error, regardless of noise.
+\item \textbf{Parameter side.} For the generator player, the reachable optimum is
+the KL-projection of $\tilde p^{\,\beta}$ onto $\{p_\phi\}$; with reward $\gs$,
+the score-function / reparameterization gradients ascend
+$\E_{p_\phi}[\gs_\theta]$, whose maximizers are learnable-hard, not noisy, a
+formal anti-collapse for the $\phi$-player that the measure-side argument alone
+did not give.
+\end{itemize}
+
+\section{General additive noise: identifiability and forecasting}
+\label{sec:general}
+
+Everything above used a Gaussian noise head, but only the explicit weight
+$e^{-\sigma^2\omega^2}$ relied on it (Remark~\ref{rem:gennoise}); the construction
+runs with a general additive law $\nu_\theta$, $q^y_\theta=q^f_\theta\ast\nu_\theta$,
+supervised against the generator's injected noise. Two things improve.
+
+\paragraph{Identifiability sharpens.}
+\begin{proposition}[Gaussian noise is the worst case for identifiability]
+\label{prop:cramer}
+Under $y=f+\varepsilon$ with $\varepsilon\perp f$, the marginal factors as
+$\varphi_{G_0}=\varphi_{\Gs_0}\,\varphi_\nu$. By Cram\'er's decomposition theorem
+\cite{cramer1936}, the only change to the split that leaves $G_0$ unchanged is
+moving a \emph{Gaussian} factor between $\Gs_0$ and $\nu$. Hence the non-Gaussian
+part of $\nu$ is identifiable from the marginal alone (deconvolution where
+$\varphi_\nu\neq0$); only a shared Gaussian component is confounded.
+\end{proposition}
+\noindent
+This refines Proposition~\ref{prop:nonid}: fully Gaussian noise is the
+\emph{maximally} confounded case, the entire noise is the unidentifiable
+kernel, which is why supervision is indispensable there. The more non-Gaussian
+$\nu$ is, the more the marginal pins the split on its own, so a general noise head
+makes the learned decomposition better anchored (better transfer to label-free
+real data), while privileged supervision still resolves the residual Gaussian
+ambiguity exactly.
+
+\paragraph{Effect on forecasting.}
+The deployed, benchmarked object is the observation predictive $q^y_\theta$, trained
+by the observation term of \eqref{eq:dec-loss}; the decomposition adds structure and
+supervision \emph{around} that objective, not in place of it. Three points answer
+the concern that $q^y=q^f\ast\nu$ merely re-blurs a signal. \emph{(i) No
+expressivity wall:} $q^f_\theta$ is a full predictive law (possibly multimodal or
+skewed), so $q^y$ is an arbitrary signal law blurred by noise, not a point estimate
+plus noise; $\nu_\theta\to\delta$ recovers a free continuous head, so the
+convolution imposes only a minimum smoothness equal to the learned noise, and a
+general $\nu_\theta$ (Remark~\ref{rem:gennoise}) makes the family fully expressive
+over additive-noise laws. \emph{(ii) On the synthetic prior it is the correct
+likelihood,} not an assumption: the SCM generates $y=f+\varepsilon$, so matching
+that form and supervising $\nu_\theta$ against the injected noise pins the aleatoric
+width directly, improving calibration over a single free head that must infer total
+spread and may mis-split it, sharpest at short context and in the tails; for deep
+SCM injections the effective terminal noise is non-Gaussian, which a general
+$\nu_\theta$ fits better than a single Gaussian. \emph{(iii) The residual
+assumption is additivity} ($\varepsilon\perp f$ given $x$), not Gaussianity:
+signal-dependent or multiplicative noise needs a joint model rather than a
+convolution, and since both heads are supervised neither may absorb genuinely
+non-additive aleatoric structure, so such misspecification surfaces as
+observation-CRPS loss; a richer $\nu_\theta$ removes the Gaussian part of this,
+non-additivity being what it cannot. Net: observation CRPS is expected
+flat-to-better, with the clearest gains in calibration and on the
+epistemically-hard minority the adversary targets, guarded on the easy bulk by a
+no-regression panel (a uniform-prior holdout and the datasets where the checkpoint
+already wins). Deployment yields two products: $q^y_\theta$ (reported against the
+benchmark) and the denoised signal $q^f_\theta$ (for acquisition and
+decision-making).
+
+\section{Inherited unchanged, and the one caveat}\label{sec:inherit}
+
+\paragraph{Composition.} Signal regret uses CRPS on the signal channel, so its
+induced divergence is the squared Cram\'er distance and the composition
+\eqref{eq:compose} holds with $d_S=\dC$. The signal term is the regression loss
+applied to the noiseless target, so strict propriety, the requirement that
+licenses the tilt, is met, and the non-proper ordinal-CE fallback is excluded.
+
+\paragraph{Relation to $g_\theta$.} Nothing replaces the paper's regret;
+$\gs_\theta$ is $g_\theta$ with the oracle reference and the loss read on the
+signal channel, and Proposition~\ref{prop:filter} is the bridge
+$0\le\E[g_\theta\mid D_{\mathrm{train}},x_{\mathrm{test}}]\le\gs_\theta$, the gap being the noise filter.
+
+\paragraph{Caveat: parents unobserved.} When features omit parents, $\Gs_0$ in
+\eqref{eq:factor} is not a point mass: it carries cause-identification spread,
+which is genuine reducible (epistemic) uncertainty and so correctly stays in the
+signal channel; only the exogenous $\nu_\psi$ is the floor. The oracle signal
+target becomes the signal posterior mean (its Rao--Blackwellized estimate), and
+Proposition~\ref{prop:anticollapse} reads with ``constant in $x$'' replaced by
+``the signal posterior is $x$-independent.''
+
+\begin{thebibliography}{9}
+\bibitem{decoupledpfn} Decoupled PFNs: Identifiable Epistemic--Aleatoric
+Decomposition via Structured Synthetic Priors. arXiv:2605.06413, 2026.
+\bibitem{muller2022} S.\ M\"uller, N.\ Hollmann, S.\ P.\ Arango, J.\ Grabocka,
+F.\ Hutter. Transformers can do Bayesian inference. ICLR, 2022.
+\bibitem{nagler2023} T.\ Nagler. Statistical foundations of prior-data fitted
+networks. ICML, 2023.
+\bibitem{tabicl} J.\ Qu, D.\ Holzm\"uller, G.\ Varoquaux, M.\ Le Morvan. TabICL:
+a tabular foundation model for in-context learning on large data. ICML, 2025.
+\bibitem{gneiting2007} T.\ Gneiting, A.\ E.\ Raftery. Strictly proper scoring
+rules, prediction, and estimation. JASA, 102(477):359--378, 2007.
+\bibitem{depeweg2018} S.\ Depeweg, J.\ M.\ Hern\'andez-Lobato, F.\ Doshi-Velez,
+S.\ Udluft. Decomposition of uncertainty in Bayesian deep learning. ICML, 2018.
+\bibitem{kendall2017} A.\ Kendall, Y.\ Gal. What uncertainties do we need in
+Bayesian deep learning for computer vision? NeurIPS, 2017.
+\bibitem{cramer1936} H.\ Cram\'er. \"Uber eine Eigenschaft der normalen
+Verteilungsfunktion. \emph{Math.\ Z.} 41:405--414, 1936.
+\end{thebibliography}
+
+\end{document}

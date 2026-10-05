@@ -6,7 +6,7 @@ from tabzz.config.base import ModelConfig
 from tabzz.interfaces.dataset import SyntheticBatch
 from tabzz.losses.monotone_head import MonotoneQuantileHead
 
-DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
+DEVICE = "cpu"  # suite is CPU-only; real-scale GPU checks are one-off probes
 
 
 def _reg_batch(B=2, T=24, H=8, train_n=16):

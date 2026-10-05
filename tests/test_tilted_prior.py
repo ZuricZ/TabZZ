@@ -48,6 +48,7 @@ def test_tilted_prior_weights_nonnegative(components):
     assert (wb.weights >= 0).all()
 
 
+@pytest.mark.slow
 def test_tilted_prior_excess_nonnegative(components):
     prior, model, baseline, loss_fn = components
     tilted = TiltedPrior(prior, model, baseline, loss_fn, beta=1.0)
@@ -65,3 +66,12 @@ def test_tilted_prior_model_restored_to_train(components):
     g.manual_seed(4)
     tilted.sample(4, generator=g)
     assert model.module.training  # must be restored to train after stop-grad forward
+
+
+def test_scheme_config_accepts_running_mode():
+    from tabzz.config.base import SchemeConfig
+
+    cfg = SchemeConfig(beta_mode="running", running_window=16, weight_cap=5.0)
+    assert cfg.beta_mode == "running"
+    with pytest.raises(ValueError):
+        SchemeConfig(beta_mode="running", running_window=0)

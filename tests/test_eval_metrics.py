@@ -57,7 +57,7 @@ def test_pit_histogram_uniform_for_perfect_forecast():
     tau = torch.linspace(0, 1, m + 2)[1:-1]
     n = 2000
     y = torch.randn(n)
-    # Fixed N(0,1) quantile forecast — correct model for y ~ N(0,1)
+    # Fixed N(0,1) quantile forecast, correct model for y ~ N(0,1)
     from scipy.stats import norm
 
     q = torch.tensor(norm.ppf(tau.numpy()), dtype=torch.float32).unsqueeze(0).expand(n, -1)
