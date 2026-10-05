@@ -4,7 +4,7 @@ Reads the local, gitignored training logs under ``runs/wrapup/<run>/logs/`` for 
 normalizer trace (dataset-level oracle reweighting) and the cell-mass trace (settings-level
 reweighting), and hard-codes the paired CRPS differences of the forest plot from
 ``docs/reports/2026-10-05-wrapup-results.md`` (16 tasks, task 31 excluded). Writes PDFs next
-to this script.
+to this script, plus a PNG of the forest plot for the README.
 
 Usage:
     conda run -n tabzz python paper/figs/make_figs.py
@@ -135,9 +135,9 @@ def fig_cell_mass() -> None:
 # Source: docs/reports/2026-10-05-wrapup-results.md, tables "E1", "E2", "E3" (diff, 95% CI;
 # 16 tasks, task 31 excluded). Values are CRPS differences, run minus reference.
 VS_RELEASED = (
-    ("real data, uniform", -0.00153, -0.00283, -0.00023),
-    ("real data, GBDT-regret weights", -0.00062, -0.00119, -0.00005),
-    ("synthetic, uniform", -0.00164, -0.00321, -0.00008),
+    ("real-data post-training, uniform", -0.00153, -0.00283, -0.00023),
+    ("real-data post-training, GBDT regret", -0.00062, -0.00119, -0.00005),
+    ("continued pre-training, uniform", -0.00164, -0.00321, -0.00008),
     ("dataset-level oracle, running $\\hat Z$", -0.00160, -0.00299, -0.00022),
     ("dataset-level oracle, per-batch (3 seeds)", -0.00159, -0.00294, -0.00025),
     ("settings-level, uniform", -0.00156, -0.00300, -0.00013),
@@ -145,7 +145,7 @@ VS_RELEASED = (
     ("settings-level, GBDT regret", -0.00159, -0.00310, -0.00007),
 )
 VS_CONTROL = (
-    ("real data, GBDT-regret weights", 0.00091, 0.00017, 0.00165),
+    ("real-data post-training, GBDT regret", 0.00091, 0.00017, 0.00165),
     ("dataset-level oracle, running $\\hat Z$", 0.00004, -0.00029, 0.00037),
     ("dataset-level oracle, per-batch (3 seeds)", 0.00001, -0.00030, 0.00032),
     ("settings-level, oracle regret", -0.00002, -0.00021, 0.00017),
@@ -173,6 +173,7 @@ def fig_forest() -> None:
         ax.set_xlabel(r"$\Delta$ CRPS ($\times10^{-3}$), 95% CI")
         ax.grid(axis="y", visible=False)
     fig.savefig(OUT / "crps_differences.pdf")
+    fig.savefig(OUT / "crps_differences.png", dpi=200, facecolor="white")
     plt.close(fig)
 
 
@@ -181,7 +182,7 @@ def main() -> None:
     fig_normalizer_trace()
     fig_cell_mass()
     fig_forest()
-    print("wrote", sorted(p.name for p in OUT.glob("*.pdf")))
+    print("wrote", sorted(p.name for p in OUT.glob("*.p[dn][fg]")))
 
 
 if __name__ == "__main__":
