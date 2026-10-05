@@ -459,3 +459,87 @@ seed, and φ barely moved. A real small effect and noise are both consistent.
 Single seed; 7 tasks / 21 splits; φ movement tiny (kl_phi ~0.005). The eval `forward_train`
 path differs from the released wrapper's ensembling, but is identical across both arms, so
 the paired comparison holds.
+
+---
+
+## Wrap-up — E1 5-seed corpus, E2 running-normalizer tilt, E3 RTFM-style cells (2026-10-05)
+
+Full report: `docs/reports/2026-10-05-wrapup-results.md`. Design:
+`docs/design/2026-10-04-wrapup-analysis-paper-design.md`. Raw data in `runs/wrapup/<arm>/`
+(gitignored). Stats via `paired_task_level`, 17 BeyondArena IID tasks minus task 31
+(`qsar_tid_11`, excluded for all arms and G1 — its eval OOMs on a shared A30 and the
+checkpoints were pruned), so **n_tasks = 16** everywhere below. G1 = 0.3521 on this 16-task
+pool (0.3470 on all 17).
+
+**E1 (real corpus, LoRA r16 + 50/50 replay, 5 seeds, seeds 3–4 new):**
+
+| arm | diff vs G1 | % | 95% CI | p | tasks better |
+|---|---|---|---|---|---|
+| uniform (`g2_corpus_replay_lora`) | −0.00153 | −0.43% | [−0.00283, −0.00023] | 0.024 | 75% |
+| tilt, ESS 0.5 (`g3_corpus_tilt_lora`) | −0.00062 | −0.18% | [−0.00119, −0.00005] | 0.034 | 75% |
+| **tilt − uniform** | **+0.00091** | **+0.26%** | **[+0.00017, +0.00165]** | **0.019** | 38% |
+
+5 seeds confirm the 3-seed headline: uniform wins, the tilt wins less, and the tilt is worse
+than uniform (now p = 0.019, was 0.035). About 80% of logged steps (seeds 3–4, the only ones
+with full per-step logs) have zero clamped regret; on the ~20% that are tilted, regret is tiny
+(~0.006) and the ESS=0.5 rule drives β into the hundreds/thousands (median 42–101, max
+1,015–5,762). 3 of 5 tilt seeds return the released weights at early stopping; every uniform
+seed improves on val.
+
+**E2 (synthetic oracle tilt, running normalizer Ẑ, β fixed at 4.142, weights truncated at 20×
+before the Ẑ update, 5 seeds, seeds 3–4 new for the uniform control):**
+
+| arm | diff vs G1 | % | 95% CI | p | tasks better |
+|---|---|---|---|---|---|
+| synth uniform (`s_synth_uniform_full`) | −0.00164 | −0.47% | [−0.00321, −0.00008] | 0.040 | 75% |
+| E2 tilt, running-Z (`s_synth_oracle_tilt_rn`) | −0.00160 | −0.46% | [−0.00299, −0.00022] | 0.026 | 75% |
+| **E2 tilt − synth uniform** | **+0.00004** | **+0.01%** | **[−0.00029, +0.00037]** | **0.793** | 62% |
+| old per-batch-SNIS tilt (3 seeds, pre-fix) − G1 | −0.00159 | −0.45% | [−0.00294, −0.00025] | 0.024 | 75% |
+| old SNIS tilt − synth uniform (3 seeds) | +0.00001 | +0.00% | — | 0.942 | 62% |
+
+The running-normalizer fix does not change the verdict: the pre-fix (per-batch SNIS) and
+post-fix tilts both land on the same null against uniform. The instability the fix targets is
+real — `logs/s0_train_untruncated_z.log` (the first, buggy run) shows log_z jumping 0.964 →
+5.713 between steps 9 and 17 after one high-reward batch, with w_max hitting the 20× cap and
+every later weight collapsing to ~1/50–1/100 of uniform. Post-fix, w_max sits near the cap in
+every seed (median 3.0–3.5, max 19.3–19.7), cap_frac > 0 on 1.3–3.9% of steps, khat (PSIS)
+exceeds 0.7 on 19–61% of steps (seed-dependent), and log_z stays in [0.89, 1.09] throughout.
+Best val step is never 0. Mean coverage (cov50/80/95) is unchanged by the tilt (0.518/0.821/0.956
+vs. 0.515/0.818/0.956 uniform).
+
+**E3 (RTFM-style unanchored tilt over 12 generator-setting cells — 9 `mlp_n{0,1,2}_i{0,1,2}`,
+3 `tree_n{0,1,2}`; π_k ∝ exp(β ḡ_k), one cell drawn per batch — 5 seeds each, vs. the
+cells-uniform control, same base cell distribution):**
+
+| arm | diff vs G1 | % | 95% CI | p | tasks better |
+|---|---|---|---|---|---|
+| cells-uniform control | −0.00156 | −0.44% | [−0.00300, −0.00013] | 0.034 | 75% |
+| E3b, oracle reward (`s_synth_rtfm_oracle`) | −0.00158 | −0.45% | [−0.00293, −0.00024] | 0.024 | 75% |
+| E3a, GBDT reward (`s_synth_rtfm_gbdt`) | −0.00159 | −0.45% | [−0.00310, −0.00007] | 0.042 | 62% |
+| **E3b − cells-uniform** | **−0.00002** | **−0.01%** | **[−0.00021, +0.00017]** | **0.819** | 56% |
+| **E3a − cells-uniform** | **−0.00002** | **−0.01%** | **[−0.00017, +0.00012]** | **0.758** | 50% |
+| E3b − E3a | +0.00000 | — | [−0.00025, +0.00025] | 0.993 | 62% |
+| E2 (tilt_rn) − E3b (anchored vs. unanchored, same oracle reward) | −0.00002 | — | [−0.00024, +0.00020] | 0.859 | 50% |
+
+Both RTFM-style arms are indistinguishable from the cells-uniform control, from each other, and
+from E2. π never collapses (final entropy 79–88% of the 12-cell max in every seed, both arms).
+**E3b (oracle) consistently concentrates on the lowest-noise MLP cells** (`mlp_n0_*`, 25–36%,
+all 5 seeds) — oracle regret is never exactly zero, but the cells it rewards most are the most
+learnable, not the hardest, ones. **E3a (GBDT) consistently concentrates on the highest-noise
+tree cells** (`tree_n2`, 27–36%, all 5 seeds), but `gbar_tree_n2` (0.0008–0.0016) is the same
+order of magnitude as every other cell's `gbar` — the signal is ~0.001 CRPS, i.e. noise. GBDT
+regret is exactly zero on 46–64% of logged steps. Both arms' identical eval outcome, despite
+concentrating on opposite ends of the noise spectrum, is consistent with neither reward
+carrying real signal. Calibration is unchanged (cov50/80/95 ≈ 0.511–0.512/0.816–0.818/
+0.955–0.956 for both arms, vs. 0.514/0.817/0.955 for the control).
+
+### Verdict
+
+Continued training helps a little from either real or synthetic data (−0.43% to −0.47%, 5
+seeds, all p < 0.05). No weighting scheme — real-data regret, synthetic oracle regret with an
+anchored running-normalizer tilt, or either RTFM-style unanchored cell tilt (GBDT or oracle
+reward) — beats its matched uniform control; on real data the tilt is worse. The CIs on the
+synthetic-arm comparisons are tight enough (≤0.0005 wide) to rule out a meaningful effect in
+either direction. The real-data SFT tilt and the synthetic oracle/RTFM tilts are all closed as
+headlines; see the report for the full diagnosis (GBDT regret ≈ 0, oracle regret rewards
+learnable not hard data, tiny real-data regrets blow up β).
