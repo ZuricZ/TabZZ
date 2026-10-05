@@ -82,7 +82,7 @@ The 5-seed numbers confirm the 3-seed headline (`docs/reports/2026-09-27-post-tr
 uniform corpus training beats the released model, the tilt beats the released model by less, and
 the tilt is worse than uniform, now at p = 0.019 instead of 0.035.
 
-**Diagnostics (train logs).** Seeds 3–4 log every step and give the only full-run per-step record;
+**Diagnostics (train logs).** Seeds 3–4 log a record every 8th step (126–127 records) and give the only full-run record;
 seeds 0–2 log only every 500 steps (an earlier, coarser logging setting), so their per-step
 fractions below are not reliable — the tilt-summary line (computed over every step internally) is
 only printed for seeds 3–4:
@@ -300,7 +300,8 @@ scheme adds or subtracts anything within the resolution of these 5-seed CIs.
   fixed-step comparison; seeds 0–2 of E1's tilt arm return the released weights outright
   (best step 0), which is itself part of the result, not a missing data point.
 - E1 seeds 0–2 only have coarse (every-500-step) training diagnostics logged; the per-step
-  tilted-fraction and β statistics above rely on seeds 3–4, which log every step.
+  tilted-fraction and β statistics above rely on seeds 3–4, which log every 8th step plus a
+  full-run tilt summary.
 - The untruncated-normalizer log that documents the E2 instability is a single seed, and the
   run that shows the instability (steps 1–57) was stopped deliberately by SIGTERM once the
   instability was visible, not run to completion or evaluated; an earlier attempt in the same

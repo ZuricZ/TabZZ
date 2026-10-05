@@ -154,8 +154,11 @@ VS_CONTROL = (
 
 def fig_forest() -> None:
     """Dot-and-CI plot: every arm vs the released model, and every tilt vs its control."""
-    fig, axes = plt.subplots(1, 2, figsize=(6.8, 2.7), sharex=True, constrained_layout=True,
+    fig, axes = plt.subplots(1, 2, figsize=(6.8, 2.7), constrained_layout=True,
                              gridspec_kw={"width_ratios": [1, 1]})
+    # Equivalence margin on the right panel: a quarter of the synthetic uniform gain (0.00164).
+    margin = 0.25 * 0.00164 * 1e3
+    axes[1].axvspan(-margin, margin, color="#efeeea", zorder=0)
     for ax, rows, title in ((axes[0], VS_RELEASED, "arm − released model"),
                             (axes[1], VS_CONTROL, "tilt − matched uniform control")):
         ys = list(range(len(rows)))[::-1]

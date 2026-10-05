@@ -552,3 +552,77 @@ SNIS tilt (0.00062) and E2 (0.00066), ≤0.0004 wide for E3a (0.00029) and E3b (
 real-data SFT tilt and the synthetic oracle/RTFM tilts are all closed as headlines; see the
 report for the full diagnosis (GBDT regret ≈ 0, oracle regret rewards learnable not hard data,
 tiny real-data regrets blow up β).
+
+## Probes of the oracle regret gap (run 2026-09-29/30; recorded 2026-10-05)
+
+One-off probes of the released `tabicl-regressor-v2` against the cause-conditional oracle on the
+synthetic prior (local laptop GPU, `--device cuda`). Gap = ℓ_θ − ℓ_orc (unclamped unless noted).
+The output below is copied verbatim (numbers) from the probe logs, which were written to a
+session scratchpad and are otherwise not kept. These are the numbers the paper's Table 7 uses
+(`paper/adversarial-post-training.tex`, §7.2).
+
+### Difficulty (`python -m experiments.paper1.difficulty_probe --instances 300 --reps 3`, commit ae6af62)
+
+- 300 instances × 3 reps, 300/300 valid.
+- Gap mean 0.1403; between-instance sd 0.1627; within-instance sd 0.0222; clamped g mean 0.1440.
+- ICC(1): gap 0.959; clamped g 0.956; rank(gap) 0.926.
+- By group: MLP non-causal n=109, gap 0.2041, ICC 0.958; MLP causal n=110, gap 0.1036, ICC 0.969;
+  tree n=81, gap 0.1043, ICC 0.887.
+- CV R², HPs → instance-mean gap: boosting 0.082, ridge 0.193. HPs → single-draw gap: boosting
+  0.094, ridge 0.218.
+- Top HPs (boosting importance): init_std 0.27, noise_std 0.22, mlp_dropout_prob 0.11,
+  hidden_dim 0.10, num_features 0.07, tree 0.07.
+
+### Learnability (`python -m experiments.paper1.learnability_probe --instances 200`, commit 4035dc6)
+
+200 instances of 2,304 rows, 200/200 valid. Mean gap by context n (quartiles by gap at n=512, 50
+instances each):
+
+| group | n=128 | n=512 | n=2048 | shrink 128→2048 |
+|---|---|---|---|---|
+| all | 0.1887 | 0.1446 | 0.1207 | 36% |
+| Q1 easiest | 0.0221 | −0.0049 | −0.0106 | 148% |
+| Q2 | 0.0841 | 0.0402 | 0.0252 | 70% |
+| Q3 | 0.2152 | 0.1569 | 0.1246 | 42% |
+| Q4 hardest | 0.4335 | 0.3863 | 0.3438 | 21% |
+| MLP non-causal (72) | 0.2491 | 0.2031 | 0.1818 | 27% |
+| MLP causal (56) | 0.1659 | 0.1276 | 0.1062 | 36% |
+| tree (72) | 0.1461 | 0.0994 | 0.0710 | 51% |
+
+- Hardest quartile: 80% of instances keep >80% of their 512-row gap at n=2048.
+- Spearman(gap@512, absolute drop 512→2048) = 0.54.
+
+### Hardness (`python -m experiments.paper1.hardness_probe --instances 400`, commit 4035dc6)
+
+400 instances, T=512. Spearman with the gap, and medians in the easiest (Q1) / hardest (Q4)
+quartile:
+
+| property | Spearman | Q1 | Q4 |
+|---|---|---|---|
+| orc_r2 | 0.72 | −0.032 | 0.998 |
+| orc_crps | −0.67 | 0.547 | 0.017 |
+| hetero | 0.29 | 0.131 | 0.265 |
+| nonlin | 0.25 | −0.074 | −0.022 |
+| knn_r2 | 0.22 | −0.082 | −0.007 |
+| rf_r2 | 0.21 | −0.086 | 0.033 |
+| y_unique | −0.16 | 1.000 | 1.000 |
+| y_kurt | 0.16 | 3.074 | 3.751 |
+| y_skew | 0.13 | 0.124 | 0.349 |
+| icl_r2 | 0.12 | −0.016 | 0.024 |
+| lin_r2 | 0.12 | −0.004 | 0.004 |
+| rf_minus_icl | 0.11 | −0.061 | −0.047 |
+| n_feat | 0.07 | 10.000 | 11.000 |
+| orc_skew | 0.06 | 0.312 | 0.325 |
+| cat_share | −0.04 | 0.000 | 0.000 |
+
+- Group share in the hardest quartile vs overall: MLP causal 35% vs 36%; MLP non-causal 38% vs
+  35%; tree 27% vs 28%.
+- CV R² of the gap from all properties 0.908; without TabICL-derived properties 0.907. Top
+  (boosting importance, no TabICL-derived): orc_r2 0.52, rf_r2 0.30, y_kurt 0.07, orc_crps 0.04,
+  knn_r2 0.02, y_skew 0.02. Note: orc_r2 and orc_crps are oracle-derived (orc_crps is a term of
+  the gap), so this R² is close to circular.
+
+**Reading.** Difficulty is an instance property (ICC 0.96) that HPs explain poorly (R² ≤ 0.22).
+Hard instances stay hard with 4× more context, and are near-noiseless for the oracle (R² 0.998)
+while RF/kNN/linear/TabICL explain about none of the variance. The gap is not concentrated in
+causal MLP datasets, so it is not the causal information gap of the cause-conditional oracle.
