@@ -1,7 +1,8 @@
-"""Figures for paper/adversarial-post-training.tex (wrap-up analysis paper).
+"""Figures for paper/adversarial-post-training.tex.
 
-Reads the local, gitignored training logs under ``runs/wrapup/<arm>/logs/`` for the E2 and E3
-traces, and hard-codes the paired CRPS differences of the forest plot from
+Reads the local, gitignored training logs under ``runs/wrapup/<run>/logs/`` for the
+normalizer trace (dataset-level oracle reweighting) and the cell-mass trace (settings-level
+reweighting), and hard-codes the paired CRPS differences of the forest plot from
 ``docs/reports/2026-10-05-wrapup-results.md`` (16 tasks, task 31 excluded). Writes PDFs next
 to this script.
 
@@ -66,11 +67,11 @@ def parse_log(path: Path, start_line: int = 0) -> dict[int, dict[str, float]]:
     return rows
 
 
-def fig_e2_normalizer() -> None:
-    """log Ẑ and w_max over steps: fixed (truncated) E2 seed 0 vs the untruncated attempt."""
-    arm = RUNS / "synth_oracle_tilt_rn" / "logs"
-    fixed = parse_log(arm / "lr1e-06_g0.003_s0_train.log")
-    raw_path = arm / "s0_train_untruncated_z.log"
+def fig_normalizer_trace() -> None:
+    """log Ẑ and w_max over steps: truncated normalizer (seed 0) vs the untruncated attempt."""
+    logs = RUNS / "synth_oracle_tilt_rn" / "logs"
+    fixed = parse_log(logs / "lr1e-06_g0.003_s0_train.log")
+    raw_path = logs / "s0_train_untruncated_z.log"
     lines = raw_path.read_text(encoding="utf-8", errors="replace").splitlines()
     # The file holds two attempts; the second "Running experiment" header starts attempt 2.
     starts = [i for i, ln in enumerate(lines) if ln.startswith("Running experiment")]
@@ -79,8 +80,8 @@ def fig_e2_normalizer() -> None:
     fig, axes = plt.subplots(1, 2, figsize=(6.6, 2.3), constrained_layout=True)
     for ax, key, label in ((axes[0], "log_z", r"$\log\hat Z$"),
                            (axes[1], "w_max", r"$w_{\max}$ (× uniform)")):
-        for data, color, name, z in ((fixed, BLUE, "truncated before update (E2)", 3),
-                                     (raw, ORANGE, "untruncated (stopped at step 57)", 2)):
+        for data, color, name, z in ((fixed, BLUE, "truncated before the update", 3),
+                                     (raw, ORANGE, "untruncated, first attempt", 2)):
             steps = sorted(s for s in data if key in data[s] and s <= 200)
             ax.plot(steps, [data[s][key] for s in steps], color=color, lw=2, marker="o",
                     ms=3, label=name, zorder=z)
@@ -90,7 +91,7 @@ def fig_e2_normalizer() -> None:
     axes[1].text(200, 20.6, "cap 20", ha="right", va="bottom", color=INK2, fontsize=7)
     axes[1].set_yscale("log")
     axes[0].legend(loc="upper right", fontsize=7)
-    fig.savefig(OUT / "e2_normalizer.pdf")
+    fig.savefig(OUT / "normalizer_trace.pdf")
     plt.close(fig)
 
 
@@ -103,16 +104,16 @@ def _cell_groups(rec: dict[str, float]) -> dict[str, float] | None:
     return {"low": low, "tree": tree, "rest": 1.0 - low - tree}
 
 
-def fig_e3_pi() -> None:
-    """Mean over seeds of π mass on the low-noise MLP cells, tree_n2, and the other 8 cells."""
-    arms = (("synth_rtfm_oracle", "E3b: oracle reward"), ("synth_rtfm_gbdt", "E3a: GBDT reward"))
+def fig_cell_mass() -> None:
+    """Mean over seeds of π mass on the low-noise MLP cells, the high-noise tree cell, the rest."""
+    runs = (("synth_rtfm_oracle", "oracle regret"), ("synth_rtfm_gbdt", "GBDT regret"))
     fig, axes = plt.subplots(1, 2, figsize=(6.6, 2.4), sharey=True, constrained_layout=True)
-    series = (("low", BLUE, "mlp_n0_* (3 low-noise MLP cells)", 3 / 12),
-              ("tree", ORANGE, "tree_n2 (high-noise tree cell)", 1 / 12),
+    series = (("low", BLUE, "3 lowest-noise MLP cells", 3 / 12),
+              ("tree", ORANGE, "highest-noise tree cell", 1 / 12),
               ("rest", GRAY, "other 8 cells", 8 / 12))
-    for ax, (arm, title) in zip(axes, arms, strict=True):
+    for ax, (run, title) in zip(axes, runs, strict=True):
         per_step: dict[int, list[dict[str, float]]] = {}
-        for log in sorted((RUNS / arm / "logs").glob("*_s[0-9]_train.log")):
+        for log in sorted((RUNS / run / "logs").glob("*_s[0-9]_train.log")):
             for step, rec in parse_log(log).items():
                 g = _cell_groups(rec)
                 if g is not None:
@@ -127,40 +128,40 @@ def fig_e3_pi() -> None:
         ax.set_ylim(0, 1)
     axes[0].set_ylabel(r"cell mass $\pi$ (mean over seeds)")
     axes[1].legend(loc="upper right", fontsize=7)
-    fig.savefig(OUT / "e3_pi.pdf")
+    fig.savefig(OUT / "cell_mass.pdf")
     plt.close(fig)
 
 
 # Source: docs/reports/2026-10-05-wrapup-results.md, tables "E1", "E2", "E3" (diff, 95% CI;
-# 16 tasks, task 31 excluded). Values are CRPS differences, arm minus reference.
+# 16 tasks, task 31 excluded). Values are CRPS differences, run minus reference.
 VS_RELEASED = (
-    ("E1 real corpus, uniform", -0.00153, -0.00283, -0.00023),
-    ("E1 real corpus, regret tilt", -0.00062, -0.00119, -0.00005),
+    ("real data, uniform", -0.00153, -0.00283, -0.00023),
+    ("real data, GBDT-regret weights", -0.00062, -0.00119, -0.00005),
     ("synthetic, uniform", -0.00164, -0.00321, -0.00008),
-    ("E2 oracle tilt, running $\\hat Z$", -0.00160, -0.00299, -0.00022),
-    ("old per-batch SNIS tilt (3 seeds)", -0.00159, -0.00294, -0.00025),
-    ("cells, uniform", -0.00156, -0.00300, -0.00013),
-    ("E3b cells, oracle reward", -0.00158, -0.00293, -0.00024),
-    ("E3a cells, GBDT reward", -0.00159, -0.00310, -0.00007),
+    ("dataset-level oracle, running $\\hat Z$", -0.00160, -0.00299, -0.00022),
+    ("dataset-level oracle, per-batch (3 seeds)", -0.00159, -0.00294, -0.00025),
+    ("settings-level, uniform", -0.00156, -0.00300, -0.00013),
+    ("settings-level, oracle regret", -0.00158, -0.00293, -0.00024),
+    ("settings-level, GBDT regret", -0.00159, -0.00310, -0.00007),
 )
 VS_CONTROL = (
-    ("E1 tilt − E1 uniform", 0.00091, 0.00017, 0.00165),
-    ("E2 − synthetic uniform", 0.00004, -0.00029, 0.00037),
-    ("old SNIS − synthetic uniform", 0.00001, -0.00030, 0.00032),
-    ("E3b − cells uniform", -0.00002, -0.00021, 0.00017),
-    ("E3a − cells uniform", -0.00002, -0.00017, 0.00012),
+    ("real data, GBDT-regret weights", 0.00091, 0.00017, 0.00165),
+    ("dataset-level oracle, running $\\hat Z$", 0.00004, -0.00029, 0.00037),
+    ("dataset-level oracle, per-batch (3 seeds)", 0.00001, -0.00030, 0.00032),
+    ("settings-level, oracle regret", -0.00002, -0.00021, 0.00017),
+    ("settings-level, GBDT regret", -0.00002, -0.00017, 0.00012),
 )
 
 
 def fig_forest() -> None:
-    """Dot-and-CI plot: every arm vs the released model, and every tilt vs its control."""
-    fig, axes = plt.subplots(1, 2, figsize=(6.8, 2.7), constrained_layout=True,
-                             gridspec_kw={"width_ratios": [1, 1]})
+    """Dot-and-CI plot: every run vs the released model, and every reweighting vs its control."""
+    fig, axes = plt.subplots(2, 1, figsize=(6.0, 4.3), constrained_layout=True,
+                             gridspec_kw={"height_ratios": [8, 5]})
     # Equivalence margin on the right panel: a quarter of the synthetic uniform gain (0.00164).
     margin = 0.25 * 0.00164 * 1e3
     axes[1].axvspan(-margin, margin, color="#efeeea", zorder=0)
-    for ax, rows, title in ((axes[0], VS_RELEASED, "arm − released model"),
-                            (axes[1], VS_CONTROL, "tilt − matched uniform control")):
+    for ax, rows, title in ((axes[0], VS_RELEASED, "difference to the released model"),
+                            (axes[1], VS_CONTROL, "difference to the matched uniform control")):
         ys = list(range(len(rows)))[::-1]
         for y, (name, d, lo, hi) in zip(ys, rows, strict=True):
             color = BLUE if hi < 0 else (ORANGE if lo > 0 else GRAY)
@@ -171,14 +172,14 @@ def fig_forest() -> None:
         ax.set_title(title, fontsize=8, color=INK)
         ax.set_xlabel(r"$\Delta$ CRPS ($\times10^{-3}$), 95% CI")
         ax.grid(axis="y", visible=False)
-    fig.savefig(OUT / "forest.pdf")
+    fig.savefig(OUT / "crps_differences.pdf")
     plt.close(fig)
 
 
 def main() -> None:
     """Write all three figures."""
-    fig_e2_normalizer()
-    fig_e3_pi()
+    fig_normalizer_trace()
+    fig_cell_mass()
     fig_forest()
     print("wrote", sorted(p.name for p in OUT.glob("*.pdf")))
 

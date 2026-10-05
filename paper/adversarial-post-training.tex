@@ -1,20 +1,29 @@
-\documentclass[11pt]{article}
-\usepackage{lmodern}
-\usepackage{amssymb,amsmath,amsthm}
-\usepackage[T1]{fontenc}
+\documentclass[10pt]{article}
+\usepackage[preprint]{tmlr}
 \usepackage[utf8]{inputenc}
+\usepackage{amssymb,amsmath,amsthm}
 \usepackage{textcomp}
 \usepackage{xcolor}
 \usepackage{booktabs}
 \usepackage{graphicx}
-\usepackage[margin=1in]{geometry}
+\usepackage{url}
 \usepackage{hyperref}
-\hypersetup{hidelinks}
+\hypersetup{colorlinks,linkcolor=[rgb]{0.1,0.25,0.55},citecolor=[rgb]{0.1,0.25,0.55},urlcolor=[rgb]{0.1,0.25,0.55}}
 \setlength{\emergencystretch}{3em}
-% Analysis-paper rewrite (2026-10-05). Previous method draft archived at
-% paper/archive/2026-10-04-v1/. Every number carries a "src:" comment naming the
-% document or run directory it comes from. Run data: runs/wrapup/<arm>/ (gitignored).
+% Restructured version (2026-10-05): theory, method, results, analysis; TMLR preprint style
+% (tmlr.sty from github.com/JmlrOrg/tmlr-style-file). Earlier drafts: git history and
+% paper/archive/2026-10-04-v1/. Every number carries a "src:" comment naming the document or
+% run directory it comes from. Run data: runs/wrapup/<run>/ (gitignored).
 % Main source: docs/reports/2026-10-05-wrapup-results.md.
+% Internal names used only in these comments, for traceability:
+%   released model                         = G1
+%   real-data uniform / regret reweighting = E1: g2_corpus_replay_lora / g3_corpus_tilt_lora
+%   synthetic uniform control              = s_synth_uniform_full
+%   dataset-level oracle reweighting       = E2: s_synth_oracle_tilt_rn (running normalizer)
+%     ... with per-batch normalization     = s_synth_oracle_tilt (old SNIS, 3 seeds)
+%   settings-level uniform control         = s_synth_cells_uniform
+%   settings-level, GBDT regret            = E3a: s_synth_rtfm_gbdt
+%   settings-level, oracle regret          = E3b: s_synth_rtfm_oracle
 
 \newtheorem{proposition}{Proposition}
 \newtheorem{lemma}{Lemma}
@@ -28,301 +37,201 @@
 \newcommand{\lref}{\ell^{\mathrm{ref}}}
 \newcommand{\lorc}{\ell^{\mathrm{orc}}}
 
-\title{Regret-Tilted Post-Training Does Not Help\\
-TabICL-v2 Regression --- and Why}
-\author{}
-\date{}
+\title{Regret-Based Reweighting for Post-Training\\Tabular Foundation Models}
+\author{\name Zan Zuric \email zan.zuric@gmail.com}
 
 \begin{document}
 \maketitle
 
-\section*{Abstract}
-
-A tabular foundation model is trained on datasets drawn from a synthetic prior.
-An obvious way to post-train a released checkpoint is to tilt the training
-distribution towards the datasets on which the model has high regret against a
-reference predictor. The tilt is the worst case of a KL-constrained robust
-objective, and it can be estimated by importance weights. We test this lever on
-TabICL-v2 regression, with five seeds per arm and task-level paired statistics
-on 16 held-out tasks.
-
-Continued training itself gives a small, real gain over the released model:
-$-0.43\%$ CRPS from a leakage-audited real corpus ($p=0.024$) and $-0.47\%$
-from the model's own synthetic prior ($p=0.040$). No re-weighting adds to it.
-We tried tilts per dataset and per generator-setting cell, with a gradient-boosted-tree (GBDT) reward and with an
-oracle reward, and with per-batch self-normalized weights and with a running
-normalizer. Every tilt on synthetic data is within $10^{-4}$ CRPS of its matched
-uniform control ($p>0.75$). On real data the regret tilt is slightly worse than
-uniform ($+0.26\%$, $p=0.019$).
-
-The evidence points at the reference as the most likely explanation. The GBDT
-reference is beaten almost everywhere: clamped regret is zero on about 80\% of
-logged steps of the real-corpus run, about half of which are synthetic-replay
-batches. On the remaining steps the temperature rule drives the inverse
-temperature to the tens to thousands. The oracle reference is unattainable. Its
-regret is largest on near-noiseless functions that no learner we tried fits
-from the context, and this difficulty belongs to the generator instance
-(intra-class correlation 0.96), not to its hyperparameters (cross-validated
-$R^2$ of 0.08--0.22). We also discuss alternatives: the weights' effect may fade
-in a short, low-learning-rate run, and we have no positive control showing that
-the tilts change anything measurable. A useful tilt likely needs an attainable
-reference and instance-level control. We keep the parts of the theory that
-survive: the KL-DRO tilt, where the KL goes depending on who owns the variable,
-the exactness of the fixed-weight gradient, and the correspondence to RLHF. We add a
-truncated running-normalizer estimator with a Pareto-$\hat k$ diagnostic.
-
+\begin{abstract}
+Tabular foundation models such as TabPFN and TabICL are trained on datasets drawn from a fixed
+synthetic prior, and a released checkpoint can be improved further by continued training on
+that prior or on real data. A natural refinement is to spend the post-training budget where the
+model is weakest, by up-weighting datasets on which it has high regret against a reference
+predictor. We formalize this idea as the worst case of a KL-regularized distributionally robust
+objective. Its solution is an exponential tilt of the training distribution, and its gradient is
+exactly a fixed-weight, importance-weighted loss. We estimate the tilt in three ways (per-batch
+self-normalized weights, a truncated running normalizer with a Pareto tail diagnostic, and a
+settings-level reweighting of the generator in the style of RTFM), with two references: gradient-boosted
+trees fit on the same context, and an oracle that knows the data-generating process. On
+TabICL-v2 regression, with matched uniform controls, five seeds and task-level paired statistics
+on 16 held-out tasks, continued training improves CRPS over the released model by about 0.45\%,
+from real and from synthetic data alike. The reweighted variants match their uniform controls:
+on synthetic data every difference is below $10^{-4}$ CRPS and the confidence intervals exclude
+effects larger than about a quarter of the continued-training gain, while on real data the
+regret-weighted model is 0.26\% worse. Training logs and three probes of the synthetic prior
+explain why. The model beats the tree reference on most batches, so that regret is mostly zero,
+and the oracle regret is dominated by near-noiseless functions that no learner fits from the
+context, a property of individual generator instances rather than of the hyperparameters a
+settings-level reweighting can control. A useful regret signal therefore needs a reference the
+model can attain and control at the level of instances.
+\end{abstract}
 % src (abstract numbers): docs/reports/2026-10-05-wrapup-results.md (E1, E2, E3 tables;
-% Summary items 1-5); ICC/R2: difficulty_probe output (see Section 7.2 comments).
+% Summary items 1-5); equivalence bound: Section 4.2 comments; probes: Section 5 comments.
 
 \section{Introduction}\label{sec:intro}
 
-Prior-data fitted networks amortize Bayesian inference \cite{muller2022pfn}. A
-transformer is trained on a stream of synthetic datasets from a prior over
-data-generating processes, so that one forward pass over a new dataset's context
-approximates the posterior predictive. TabPFN
-\cite{hollmann2023tabpfn,hollmann2025tabpfn2} and TabICL
-\cite{qu2025tabicl,tabiclv2} apply this recipe to tabular data and match or beat
-tuned gradient-boosted trees on standard benchmarks.
+Prior-data fitted networks amortize Bayesian inference \citep{muller2022pfn}. A transformer is
+trained on a stream of synthetic datasets drawn from a prior over data-generating processes, so
+that a single forward pass over a new dataset's context approximates the posterior predictive.
+TabPFN \citep{hollmann2023tabpfn,hollmann2025tabpfn2} and TabICL
+\citep{qu2025tabicl,tabiclv2} apply this recipe to tabular data and match or beat tuned
+gradient-boosted trees on standard benchmarks. Once such a model is released, a second phase of
+training becomes possible. Real-TabPFN \citep{realtabpfn2025} continues training on curated real
+datasets, RTFM \citep{rtfm2025} fine-tunes on a reshaped synthetic prior, and several groups
+fine-tune per dataset \citep{ftTFM2025}. We refer to this phase as post-training.
 
-The prior is static: it samples datasets regardless of how well the model already
-does on them. Spending a post-training budget on the datasets where the model is
-weakest is therefore the obvious lever. It has been pulled before. APT
-\cite{apt2025} pretrains against adversarial data agents. RTFM \cite{rtfm2025}
-reshapes the generator's settings towards high regret against a set of strong
-baselines and post-trains TabPFN~v2 on the result, with gains on classification
-benchmarks. In reinforcement learning, PAIRED \cite{dennis2020paired} uses
-regret as the adversary's reward. The tilt itself is the worst case of a
-KL-constrained distributionally robust objective \cite{hu2013kl,kuhn2024dro}.
+The prior used in pretraining is static. It draws datasets without regard to how well the model
+already handles them, so most of a post-training budget is spent on datasets the model has
+effectively solved. The obvious alternative is to concentrate training on the datasets where the
+model is weakest. Raw loss is a poor measure of weakness, because it is largest on datasets that
+are mostly noise; boosting is known to drift onto such points
+\citep{dietterich2000boostingnoise}, and environment adversaries trained on raw loss produce
+unsolvable tasks \citep{dennis2020paired}. Regret, the model's loss minus that of a reference
+predictor on the same dataset, is the standard correction. It is the reward in PAIRED
+\citep{dennis2020paired} and the optimality gap that RTFM maximizes over generator settings.
 
-We ask whether the lever works for regression on a strong, recent model, the
-released TabICL-v2 \cite{tabiclv2}. It does not. We find the following.
+Our hypothesis is that tilting the post-training distribution towards high-regret datasets
+improves a strong tabular foundation model beyond what uniform continued training achieves. We
+test it on regression with the released TabICL-v2 \citep{tabiclv2}, a recent model that is hard
+to improve, and we design the test so that its outcome is informative either way. Each reweighted
+variant is paired with a uniform control that sees the same data source, the same budget and,
+where possible, the same batches, so any difference is due to the weights.
 
+The paper makes four contributions.
 \begin{itemize}
-\item \textbf{Continued training helps a little.} Uniform continued training
-improves CRPS by 0.43\% (real corpus) and 0.47\% (synthetic prior) over the
-released model, with five seeds and task-level paired statistics.
-\item \textbf{No tilt adds anything.} This holds for five tilted arms that vary the
-granularity (dataset or generator cell), the reward (GBDT or oracle regret), the
-estimator (per-batch self-normalized weights or a running normalizer) and the
-anchor (KL to the prior, or an ESS constraint over cells that is not anchored
-to the prior). On synthetic data
-every tilt sits within $10^{-4}$ CRPS of its matched control. On real data the
-tilt is worse than uniform.
-\item \textbf{The reference is the best-supported explanation.} The GBDT
-reference is beaten almost everywhere, so its regret is mostly zero and otherwise
-small. The oracle regret is largest on datasets that none of the learners we
-tried can fit. Difficulty is a property of the generator instance, not of the
-hyperparameters a tilt over settings can control. These findings are consistent
-with the null; Section~\ref{sec:alt} discusses explanations we cannot rule out.
+\item A principled formulation. The regret tilt is the closed-form worst case of a KL-regularized
+distributionally robust objective, and its fixed-weight gradient is exact rather than a
+stop-gradient approximation (Section~\ref{sec:theory}). We make explicit where the KL budget
+goes depending on who owns the distribution, and how the construction maps onto RLHF.
+\item An estimator. A running normalizer with truncation applied before the normalizer update,
+which bounds how far a single batch can move it, together with a Pareto-$\hat k$ diagnostic that
+flags the instability the truncation removes (Section~\ref{sec:estimators}).
+\item A controlled evaluation. Five reweighted post-training configurations, spanning real and
+synthetic data, dataset-level and settings-level reweighting, two regret references and two
+estimators, each compared with a matched uniform control over five seeds (three for one
+variant) with task-level paired statistics
+(Section~\ref{sec:results}).
+\item An analysis of when regret is an informative training signal. From the training logs and
+three probes of the synthetic prior we show why neither reference gives the reweighting anything
+to act on in this setting, and what a useful signal would require
+(Sections~\ref{sec:analysis} and~\ref{sec:discussion}).
 \end{itemize}
 
-\paragraph{Contributions.}
-(1) A controlled negative result: tilted post-training of TabICL-v2 regression
-across granularity, reward, estimator and anchor, each arm against a matched
-uniform control, five seeds per arm (three for the old per-batch SNIS arm)
-(Sections~\ref{sec:helps}--\ref{sec:tilts}).
-(2) A diagnosis, from the training logs and three probes of the synthetic prior,
-of why both references fail (Section~\ref{sec:why}).
-(3) A contrast with RTFM. We run an RTFM-style settings-level tilt that is not
-anchored to the prior, and set it beside a dataset-level tilt anchored to the
-prior. This contrast changes anchoring, granularity and sampling at once, so it is
-confounded; RTFM does not report it (Section~\ref{sec:e3}).
-(4) A compressed account of the theory that survives, plus a truncated
-running-normalizer estimator. Its truncation bounds how far one batch can move
-the normalizer, and a Pareto-$\hat k$ diagnostic flags the instability it fixes
-(Section~\ref{sec:method}).
+In brief, continued training improves the released model by about 0.45\% CRPS from either data
+source, and none of the reweighting schemes adds to that gain. The analysis attributes this to
+the references rather than to the estimators: the tree reference is beaten almost everywhere,
+and the oracle's advantage lies in instances no learner can fit from the context.
 
-The paper is an analysis. It does not propose a method that wins. Section~\ref{sec:lessons}
-states what a working tilt would need.
+\section{Regret-Tilted Training Distributions}\label{sec:theory}
 
-\section{Related Work}\label{sec:related}
-
-\paragraph{Post-training tabular foundation models.} Real-TabPFN
-\cite{realtabpfn2025} continues pretraining TabPFN~v2 on a small curated set of
-real datasets, with full fine-tuning at a low learning rate and an L2-SP anchor.
-TabPFN-2.5 \cite{tabpfn25} ships a Real-TabPFN-2.5 variant that includes
-regression. TabDPT \cite{tabdpt2025} pretrains on real data from the start.
-Rubachev et al.\ \cite{ftTFM2025} study per-dataset fine-tuning. All of
-these weight their datasets uniformly. Our uniform arms reproduce a small Real-TabPFN-style
-gain for TabICL-v2 regression; our tilted arms test whether targeting adds to
-it.
-
-\paragraph{Shaping the prior.} Mitra \cite{mitra2025} chooses a fixed mixture of
-synthetic priors offline. O'Prior \cite{bouadi2026shaping} adds stress generators
-under a fixed curriculum, and Structural Coverage \cite{zhao2026coverage}
-measures which structures a prior covers. APT \cite{apt2025} trains adversarial
-data agents that ascend the model's loss and resets them periodically. RTFM
-\cite{rtfm2025} is the closest prior work. It defines the optimality gap of a
-generator setting as the model's loss minus that of the best of several
-baselines, and solves an entropy-constrained maximization over settings. The
-solution is a softmax over settings. RTFM alternates this with fine-tuning
-TabPFN~v2 on synthetic data. It reports gains for classification with MLP
-structural causal models (SCMs) only. Our E3 is an RTFM-style adaptation to
-regression, with tree SCMs included and an oracle reward as an alternative. It
-deviates from RTFM in ways listed in Section~\ref{sec:estimators}.
-
-\paragraph{Regret curricula.} PAIRED \cite{dennis2020paired} rewards an
-environment adversary with regret, because raw-loss adversaries produce
-unsolvable environments. Prioritized Level Replay \cite{jiang2021plr} re-samples
-procedurally generated levels by an estimate of learning potential. Graves et
-al.\ \cite{graves2017acl} choose among task families with a bandit driven by
-learning progress. Both are the attainable-reference rewards we point to in
-Section~\ref{sec:lessons}.
-
-\paragraph{DRO and reweighting.} The exponential tilt is the KL-DRO worst case
-\cite{hu2013kl,kuhn2024dro}. Group-DRO \cite{sagawa2020groupdro} reweights
-predefined groups and needs strong regularization to generalize. CVaR- and
-$\chi^2$-ball DRO use other divergences, and their minibatch gradients carry an
-$O(1/B)$ bias \cite{levy2020largescaledro}. In meta-learning, TR-MAML
-\cite{collins2020trmaml} and DR-MAML \cite{wang2023drmaml} reweight tasks
-towards the worst case or the CVaR tail. An adversarial task-distribution generator
-\cite{wang2025arml} trades some average performance for worst-case
-performance. Two results caution against hardness
-reweighting. Byrd and Lipton \cite{byrd2019iw} find that the effect of importance
-weights on over-parameterized networks fades over training. Arnold et
-al.\ \cite{arnold2021uniform} find that uniform sampling over episode difficulty
-beats hard mining. Difficulty-driven reweighting of examples is a broad family.
-It includes online hard-example mining \cite{shrivastava2016ohem}, focal loss
-\cite{lin2017focal}, prioritized experience replay \cite{schaul2016prioritized},
-and meta-learned example weights \cite{ren2018reweight,shu2019metaweightnet}. We
-reweight whole synthetic datasets rather than examples. Boosting has the same failure we would
-expect from a raw-loss tilt: AdaBoost \cite{freund1997adaboost} drifts onto noisy
-points \cite{dietterich2000boostingnoise}. Our results point to a different
-failure: with a regret reward, the reference itself may carry no useful signal.
-
-\section{Method: the Tilt, its Estimators, and what Survives of the Theory}
-\label{sec:method}
-
-\paragraph{Setting.} Let $p_0$ be the released synthetic prior over datasets
-$D=(D_{\mathrm{train}},x_{\mathrm{test}},y_{\mathrm{test}})$. Sampling is
-hierarchical: a generator instance $\psi$ (an SCM with its graph, weights and
-noise) is drawn given hyperparameters $\phi_0$, then rows are drawn given $\psi$.
-The model $\theta$ outputs a predictive CDF $F_\theta(\cdot\mid D)$, and its loss
-$\ltheta(D)$ is the CRPS on the test rows. A reference predictor gives $\lref(D)$
-on the same rows. The regret is
+\paragraph{Setting.} Let $p_0$ be the synthetic prior over datasets
+$D=(D_{\mathrm{train}},x_{\mathrm{test}},y_{\mathrm{test}})$. Sampling is hierarchical: a
+generator instance $\psi$ (a structural causal model, SCM, with its graph, weights and noise) is
+drawn given hyperparameters $\phi_0$, and rows are then drawn given $\psi$. The model $\theta$
+outputs a predictive CDF $F_\theta(\cdot\mid D)$, and its loss $\ltheta(D)$ is the CRPS on the
+test rows. A reference predictor attains $\lref(D)$ on the same rows. The regret is
 \begin{equation}\label{eq:regret}
 g_\theta(D)=\ltheta(D)-\lref(D),\qquad g^+=\max(g,0).
 \end{equation}
-We use two references. The \emph{GBDT reference} is fit on $D_{\mathrm{train}}$
-and sees exactly what the model sees. The \emph{cause-conditional oracle}
-scores the law of each test target given that row's root causes and the
-generator state $\psi$ (graph, weights, trees, fitted scalers, column choice). It
-does not condition on the observed features $x$. We estimate it by re-drawing all
-of the generator's noise 16 times with causes and $\psi$ held fixed, and scoring
-the draws with the fair ensemble CRPS. The observed features can carry
-information about the noise on $y$'s path that the causes do not, and the
-reverse also holds. So neither this oracle nor an $x$-conditional one bounds the
-other per dataset, and $g$ can be negative.
-% src: experiments/paper1/configs.py (oracle_samples=16 for all s_synth_* arms);
-%      docs/design/2026-09-27-synthetic-oracle-tilt-design.md Section 3
-Writing $\ell^{\mathrm{Bayes}}$ for the score of the posterior predictive under
-the prior (the best any in-context learner can do), we use the heuristic
-ordering
-\begin{equation}\label{eq:chain}
-\E[\lorc]\ \lesssim\ \E[\ell^{\mathrm{Bayes}}]\ \le\ \E[\ltheta].
-\end{equation}
-The right inequality holds in expectation over the prior. The left one is not
-guaranteed for the cause-conditional oracle, and it fails on the easiest
-instances: there the released model beats the oracle on average, by 0.005 CRPS at
-512 rows and 0.011 at 2,048 rows (Table~\ref{tab:probes}).
-% src: experiments/paper1/RESULTS.md, "Probes of the oracle regret gap (run 2026-09-29/30)",
-%      learnability: Q1 easiest mean gap -0.0049 (n=512), -0.0106 (n=2048)
-CRPS is strictly proper. For a reference that conditions on the same context, the
-Gneiting--Raftery identity \cite{gneiting2007} makes the conditional expected
-regret a difference of Cram\'er distances to the true law $G_0$,
-$\E[g\mid D_{\mathrm{train}},x_{\mathrm{test}}]=d_C^2(F_\theta,G_0)-d_C^2(F_{\mathrm{ref}},G_0)$:
-the noise floor cancels.
+Section~\ref{sec:references} defines the two references we use.
 
-\subsection{The tilt is the KL-DRO worst case}
+\subsection{The tilt is the worst case of a KL-regularized objective}
 
-\begin{proposition}[Exponential tilt \cite{hu2013kl}]\label{prop:tilt}
+We ask for a training distribution $q$ that puts more mass on high-regret datasets but stays close
+to the prior. Penalizing the distance by $\KL(q\,\|\,p_0)$ gives a problem with a closed-form
+solution.
+
+\begin{proposition}[Exponential tilt; \citealp{hu2013kl}]\label{prop:tilt}
 For a bounded reward $g$ and $\beta>0$,
 \[
 V_\beta(\theta)=\max_{q\ll p_0}\Big\{\E_q[g_\theta]-\tfrac1\beta\KL(q\,\|\,p_0)\Big\}
 =\tfrac1\beta\log\E_{p_0}\big[e^{\beta g_\theta}\big],
 \]
-attained uniquely at $q^\star_\theta(D)=p_0(D)\,e^{\beta g_\theta(D)}/Z(\beta)$,
-$Z(\beta)=\E_{p_0}[e^{\beta g_\theta}]$. The KL-constrained problem
-$\max\E_q[g]$ s.t.\ $\KL(q\|p_0)\le\epsilon$ has the same solution, with $\beta$
-dual to $\epsilon$. The KL of the tilt is strictly increasing in $\beta$ unless
-$g$ is a.s.\ constant.
+attained uniquely at $q^\star_\theta(D)=p_0(D)\,e^{\beta g_\theta(D)}/Z(\beta)$ with
+$Z(\beta)=\E_{p_0}[e^{\beta g_\theta}]$. The constrained problem of maximizing $\E_q[g]$ subject
+to $\KL(q\|p_0)\le\epsilon$ has the same solution, with $\beta$ dual to $\epsilon$. The KL of the
+tilt is strictly increasing in $\beta$ unless $g$ is almost surely constant.
 \end{proposition}
 
 \begin{proof}
 For any $q$,
-$\E_q[g]-\tfrac1\beta\KL(q\|p_0)=\tfrac1\beta\log Z(\beta)-\tfrac1\beta\KL(q\|q^\star)$,
-which is maximal, uniquely, at $q=q^\star$ (Donsker--Varadhan
-\cite{donsker1975}). For the constrained form,
+$\E_q[g]-\tfrac1\beta\KL(q\|p_0)=\tfrac1\beta\log Z(\beta)-\tfrac1\beta\KL(q\|q^\star)$, which
+is maximal, uniquely, at $q=q^\star$ \citep{donsker1975}. For the constrained form,
 $\tfrac{d}{d\beta}\KL(q^\star\|p_0)=\beta\,\mathrm{Var}_{q^\star}(g)\ge0$.
 \end{proof}
 
-The learner's objective $V_\beta$ is an entropic risk of the regret. The tilt
-cannot be sampled, but its density ratio to the prior is $e^{\beta g}/Z$: the
-unknown prior density cancels, and the tilt is estimated by importance weights
-on prior draws.
+The value $V_\beta$ is an entropic risk of the regret, so minimizing it over $\theta$ is a
+KL-constrained distributionally robust problem \citep{hu2013kl,kuhn2024dro}. The tilt itself
+cannot be sampled, but its density ratio to the prior is $e^{\beta g}/Z$. The unknown prior
+density cancels, and the tilt can be estimated with importance weights on ordinary prior draws.
 
-\begin{proposition}[The fixed-weight gradient is exact]\label{prop:danskin}
-$\nabla_\theta V_\beta(\theta)=\E_{q^\star_\theta}\big[\nabla_\theta\ltheta(D)\big]$.
-Weighting per-dataset gradients by $e^{\beta g}/Z$ with the weights held constant
-therefore estimates the exact gradient of the robust objective. It is not a
-stop-gradient approximation.
+\subsection{The fixed-weight gradient is exact}
+
+\begin{proposition}\label{prop:danskin}
+$\nabla_\theta V_\beta(\theta)=\E_{q^\star_\theta}\big[\nabla_\theta\ltheta(D)\big]$. Weighting
+per-dataset gradients by $e^{\beta g}/Z$, with the weights treated as constants, therefore
+estimates the exact gradient of the robust objective. It is not a stop-gradient approximation.
 \end{proposition}
 
 \begin{proof}
 Differentiate $\tfrac1\beta\log\E_{p_0}[e^{\beta g_\theta}]$ and use
-$\nabla_\theta g_\theta=\nabla_\theta\ltheta$, since $\lref$ does not depend on
-$\theta$. This is Danskin's theorem \cite{danskin1967}: at the inner player's
-unique best response the envelope derivative equals the partial derivative.
+$\nabla_\theta g_\theta=\nabla_\theta\ltheta$, since $\lref$ does not depend on $\theta$. This is
+an instance of Danskin's theorem \citep{danskin1967}: at the inner player's unique best response,
+the envelope derivative equals the partial derivative.
 \end{proof}
 
-Every tilted arm uses the clamped reward $g^+$. With the clamp, the same
-derivation gives
+In practice we use the clamped reward $g^+$, so that datasets on which the model already beats
+the reference are not pushed below the prior. With the clamp, the same derivation gives
 $\nabla_\theta V_\beta=\E_{q^\star_\theta}[\mathbf 1\{g_\theta>0\}\,\nabla_\theta\ltheta]$
-almost everywhere. Our runs instead weight the full gradient $\nabla_\theta\ltheta$
-of every dataset, which is the exact gradient of the tilted loss
-$\E_{q^\star}[\ltheta]$ at a frozen tilt. The two differ only on datasets with
-$g\le0$, whose weight is the smallest in the batch.
+almost everywhere. Our training steps instead weight the full gradient $\nabla_\theta\ltheta$ of
+every dataset, which is the exact gradient of the tilted loss $\E_{q^\star}[\ltheta]$ at a
+frozen tilt. The two differ only on datasets with $g\le0$, whose weight is the smallest in the
+batch.
 
 \begin{remark}\label{rem:cov}
-Letting gradients flow through the weights differentiates
-$\E_{q^\star_\theta}[\ltheta]$ instead, and adds
-$\beta\,\mathrm{Cov}_{q^\star}(\ltheta,\nabla_\theta\ltheta)$. Its stationary points
-do not minimize $V_\beta$: the loss can fall by moving weight off hard datasets.
-In our runs the reward is computed under no-grad from a frozen snapshot, so the
-weights are constants by construction.
+Letting gradients flow through the weights differentiates $\E_{q^\star_\theta}[\ltheta]$
+instead, which adds $\beta\,\mathrm{Cov}_{q^\star}(\ltheta,\nabla_\theta\ltheta)$. Stationary
+points of that objective do not minimize $V_\beta$, since the loss can fall by moving weight off
+hard datasets. In our implementation the reward is computed without gradients from a frozen
+snapshot of the model, so the weights are constants by construction.
 \end{remark}
 
-\paragraph{Who owns the KL.} The same KL appears in three forms, depending on
-who owns the distribution. When the adversary's measure $q$ is free and
-optimized out in closed form, the KL is spent as the temperature $\beta$ of the
-weights. When a trainable generator $p_\phi$ plays the adversary, the KL cannot
-be optimized away. It stays as an explicit penalty, and
+\subsection{Where the KL budget lives}\label{sec:kl-owner}
+
+The same KL term takes three forms, depending on who owns the distribution being regularized.
+When the adversary's measure $q$ is free and optimized out in closed form, as in
+Proposition~\ref{prop:tilt}, the KL is spent as the temperature $\beta$ of the weights. When a
+trainable generator $p_\phi$ plays the adversary, the KL cannot be optimized away and remains an
+explicit penalty. In that case
 \[
 \max_\phi\Big\{\E_{p_\phi}[g]-\tfrac1\beta\KL(p_\phi\|p_0)\Big\}
 =V_\beta-\tfrac1\beta\min_\phi\KL(p_\phi\,\|\,q^\star),
 \]
-so reshaping the generator is an information projection of the tilt onto the
-reachable family. When the generator is frozen, as in post-training, the KL term
-is constant in $\theta$ and drops out. In short: temperature when optimized out,
-penalty when descended, constant when frozen. The cell-level variant below
-restricts $q$ to mixtures of 12 cell priors. Its weights are again a softmax in
-closed form, so the trust region is again a temperature, now on the cell
-weights. What changes is the anchor, the distribution the weights are measured
-against: uniform over cells instead of $p_0$.
+so reshaping the generator amounts to an information projection of the tilt onto the family of
+reachable generators. When the generator is frozen, as it is during post-training, the KL term
+is constant in $\theta$ and drops out of the learner's problem. The settings-level estimator of
+Section~\ref{sec:estimators} restricts $q$ to mixtures of a finite set of cell priors. Its
+weights are again a softmax in closed form, so the trust region is again a temperature, now on
+the cell weights. What changes is the anchor, the distribution against which the weights are
+measured: uniform over cells rather than $p_0$.
 
-\paragraph{Correspondence to RLHF.} The post-training design has the shape of
-RLHF \cite{christiano2017,ouyang2022}. Table~\ref{tab:rlhf} gives the map. The
-disanalogy is in the last two rows. RLHF's KL penalizes the trainable policy, so
-it appears in the loss. Our data-side KL constrains the adversary's variable and
-is spent in the weights. The parameter-side anchor (L2-SP or LoRA rank) plays the
-role of RLHF's policy KL.
+\subsection{Relation to RLHF}
+
+The design has the shape of reinforcement learning from human feedback
+\citep{christiano2017,ouyang2022}, and Table~\ref{tab:rlhf} gives the correspondence. The
+analogy breaks in the last two rows. In RLHF the KL penalizes the trainable policy and therefore
+appears in the loss. Here the data-side KL constrains the adversary's variable and is spent in
+the weights. The role of RLHF's policy KL is played by a parameter-side anchor, an L2-SP
+penalty towards the released weights or the rank of a LoRA adapter.
 
 \begin{table}[t]
 \centering\small
-\caption{The post-training correspondence to RLHF.}\label{tab:rlhf}
+\caption{Correspondence between RLHF and regret-tilted post-training of a tabular foundation
+model.}\label{tab:rlhf}
 \begin{tabular}{ll}
 \toprule
-Post-training for LLMs & Tilted post-training of a TFM \\
+RLHF for language models & Regret-tilted post-training \\
 \midrule
 frozen reference policy $\pi_{\mathrm{ref}}$ & released checkpoint $\theta_0$ \\
 reward model $r(x,y)$ & regret $g=\ltheta-\lref$ (frozen snapshot) \\
@@ -330,39 +239,73 @@ prompt distribution & synthetic prior $p_0$ (or real corpus) \\
 policy-gradient update & importance-weighted supervised step \\
 $\KL(\pi\|\pi_{\mathrm{ref}})$ on the \emph{policy}, in the loss
 & L2-SP anchor or LoRA rank on the \emph{parameters} \\
---- & $\KL(q\|p_0)$ on the \emph{data}, spent as temperature \\
+n/a & $\KL(q\|p_0)$ on the \emph{data}, spent as temperature \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\paragraph{What we do not claim.} The previous version of this paper argued that a
-regret reward avoids collapse onto unlearnable, noise-dominated data, because
-model and reference share the noise floor. \emph{We never measured this}, and we
-drop it as a claim. It also does not cover the failure we do find
-(Section~\ref{sec:why}). Regret against an oracle is large on noiseless functions
-that are unlearnable from the context. The gap there comes from the
-reference knowing $\psi$, not from noise. We also drop the earlier
-per-round descent argument and the robust midpoint-ridge loss. Neither was
-tested.
+A common argument for regret over raw loss is that model and reference share the noise floor, so
+a regret reward should not collapse onto noise-dominated data. We did not measure this and make
+no claim about it. As Section~\ref{sec:analysis} shows, it also does not address the failure we
+observe, which concerns data that are nearly noiseless.
 
-\subsection{Three estimators of the tilt}\label{sec:estimators}
+\section{Method}\label{sec:method}
 
-\paragraph{(a) Per-batch SNIS with an ESS rule.} On a batch of $B$ datasets the
-weights are $\hat w_i=e^{\beta g_i}/\sum_je^{\beta g_j}$. The inverse temperature $\beta$ is
-re-solved every step by bisection so that Kish's effective sample size
+\subsection{Regret references}\label{sec:references}
+
+The theory leaves the reference open. We use two, chosen to sit on either side of what an
+in-context learner can achieve.
+
+\paragraph{Gradient-boosted trees.} The tree reference is fit on $D_{\mathrm{train}}$ and
+therefore sees exactly what the model sees. On the real corpus it is CatBoost with a Gaussian
+predictive distribution. On the synthetic prior it is the better of CatBoost and histogram
+gradient boosting on each dataset. The regret is cross-fitted and clamped at zero.
+% src: experiments/paper1/configs.py; regret_best = min(CatBoost RMSEWithUncertainty, HistGBR)
+%      per src/tabzz/priors/baselines/factory.py
+
+\paragraph{Cause-conditional oracle.} On the synthetic prior we can also score the law of each
+test target given that row's root causes and the generator state $\psi$ (graph, weights, trees,
+fitted scalers, column choice). This oracle does not condition on the observed features $x$. We
+estimate it by redrawing all of the generator's noise 16 times with the causes and $\psi$ held
+fixed, and scoring the draws with the fair ensemble CRPS. The observed features can carry
+information about the noise on $y$'s path that the causes do not, and the reverse also holds, so
+neither this oracle nor an $x$-conditional one bounds the other on a given dataset, and $g$ can
+be negative.
+% src: experiments/paper1/configs.py (oracle_samples=16 for all s_synth_* runs);
+%      docs/design/2026-09-27-synthetic-oracle-tilt-design.md Section 3
+Writing $\ell^{\mathrm{Bayes}}$ for the score of the posterior predictive under the prior, the
+best any in-context learner can do, we use the heuristic ordering
+\begin{equation}\label{eq:chain}
+\E[\lorc]\ \lesssim\ \E[\ell^{\mathrm{Bayes}}]\ \le\ \E[\ltheta].
+\end{equation}
+The right inequality holds in expectation over the prior. The left one is not guaranteed for the
+cause-conditional oracle, and it fails on the easiest instances, where the released model beats
+the oracle on average by 0.005 CRPS at 512 rows and by 0.011 at 2,048 rows
+(Table~\ref{tab:probes}).
+% src: experiments/paper1/RESULTS.md, "Probes of the oracle regret gap (run 2026-09-29/30)",
+%      learnability: Q1 easiest mean gap -0.0049 (n=512), -0.0106 (n=2048)
+For a reference that conditions on the same context, strict propriety of the CRPS makes the
+conditional expected regret a difference of Cram\'er distances to the true law $G_0$,
+$\E[g\mid D_{\mathrm{train}},x_{\mathrm{test}}]=d_C^2(F_\theta,G_0)-d_C^2(F_{\mathrm{ref}},G_0)$
+\citep{gneiting2007}, so the noise floor cancels.
+
+\subsection{Estimators of the tilt}\label{sec:estimators}
+
+\paragraph{Per-batch self-normalized weights.} On a batch of $B$ datasets the weights are
+$\hat w_i=e^{\beta g_i}/\sum_je^{\beta g_j}$. The inverse temperature is re-solved at every step
+by bisection so that Kish's effective sample size
 $\ESS=1/\sum_i\hat w_i^2=B\,e^{-D_2(\hat q\|\hat p)}$ equals $\alpha B$, with
-$\alpha=\tfrac12$ \cite{kish1965,kong1992,martino2017}. $\ESS$ is
-non-increasing in $\beta$, so the root is unique. This estimator has three defects
-for our purpose \cite{levy2020largescaledro}. First, no dataset can be
-up-weighted by more than $B$, and the realized maximum is far lower. Second,
-re-solving $\beta$ per batch means there is no fixed target distribution. Third,
-the self-normalized gradient is biased by $O(1/B)$. When almost every regret in a
-batch is zero, the ESS rule sends $\beta$ to very large values on the remaining
-tiny differences (Section~\ref{sec:why}).
+$\alpha=\tfrac12$ \citep{kish1965,kong1992,martino2017}. Because $\ESS$ is non-increasing in
+$\beta$, the root is unique. The estimator is simple but has three weaknesses for our purpose
+\citep{levy2020largescaledro}. No dataset can be up-weighted by more than a factor $B$, and the
+realized maximum is far lower. Re-solving $\beta$ per batch means there is no fixed target
+distribution. And the self-normalized gradient carries an $O(1/B)$ bias. When almost every
+regret in a batch is zero, the ESS rule also sends $\beta$ to very large values on the remaining
+small differences (Section~\ref{sec:gbdt}).
 
-\paragraph{(b) Running normalizer with truncation.} We fix $\beta$ once. It is
-calibrated so that $\ESS=\tfrac12$ of a pool of 64 batches (1,024 datasets). We then
-replace the batch sum by a moving average of $e^{\beta g}$:
+\paragraph{Running normalizer with truncation.} To obtain a fixed target, we calibrate $\beta$
+once so that $\ESS$ is half of a pool of 64 batches (1,024 datasets), and replace the batch sum by
+a moving average of $e^{\beta g}$:
 % src: experiments/paper1/configs.py (s_synth_oracle_tilt_rn: beta_mode="running",
 %      running_window=64, weight_cap=20.0, calib_batches=64; batch_size=16);
 %      src/tabzz/priors/running_tilt.py (RunningNormalizer)
@@ -371,396 +314,386 @@ w_i=\frac{e^{u_i-\log\hat Z_t}}{B},\quad
 u_i=\min\big(\beta g_i,\ \log\hat Z_{t-1}+\log c\big),\quad
 \hat Z_t=(1-a)\hat Z_{t-1}+\frac aB\sum_i e^{u_i},
 \end{equation}
-with $a=1/64$ and cap $c=20$. The returned weights are also capped at $c/B$,
-i.e.\ $c$ times uniform. The weights average about $1/B$, so the optimizer still
-steps every batch at the scale of a plain mean.
+with $a=1/64$ and cap $c=20$. The returned weights are also capped at $c/B$, that is, $c$ times
+uniform. The weights average about $1/B$, so the optimizer still takes steps at the scale of a
+plain mean.
 
 \begin{lemma}[Truncation bounds a batch's effect on $\hat Z$]\label{lem:trunc}
-Under \eqref{eq:running}, $\hat Z_t\le(1-a+ac)\,\hat Z_{t-1}$ for every batch.
-Without truncation ($u_i=\beta g_i$) the ratio $\hat Z_t/\hat Z_{t-1}$ is
-unbounded.
+Under \eqref{eq:running}, $\hat Z_t\le(1-a+ac)\,\hat Z_{t-1}$ for every batch. Without
+truncation ($u_i=\beta g_i$) the ratio $\hat Z_t/\hat Z_{t-1}$ is unbounded.
 \end{lemma}
 
 \begin{proof}
 Each $e^{u_i}\le c\,\hat Z_{t-1}$, so the batch mean is at most $c\,\hat Z_{t-1}$.
 \end{proof}
 
-The order of operations is what matters. Our first E2 run capped only the
-returned weights, so the batch mean that updated $\hat Z$ was unbounded. A single
-high-regret batch then raised $\log\hat Z$ from 0.96 to 5.71 within eight steps.
-After that step, the largest weight in each batch, $w_{\max}$, fell to
-0.036--0.07 of uniform (about 1/28 to 1/14), against about 3.5 in the truncated
-run. The weighted training loss fell about 100-fold (0.005 vs 0.49 at step 25 on
-the same batch). In effect, this cut the learning rate (Figure~\ref{fig:e2}).
-% src: docs/reports/2026-10-05-wrapup-results.md "The untruncated run";
-%      runs/wrapup/synth_oracle_tilt_rn/logs/s0_train_untruncated_z.log (attempt 2, steps 1-57:
-%      step 25 loss=0.0050 w_max=0.0356) vs lr1e-06_g0.003_s0_train.log (step 25 loss=0.4927
-%      w_max=3.5052)
-Truncation biases the estimate towards uniform. We log the cap rate.
+The order of operations matters more than the lemma suggests. Our first implementation capped
+only the returned weights, so the batch mean that updated $\hat Z$ was unbounded, and a single
+high-regret batch could inflate the normalizer for the rest of its window. Section~\ref{sec:dataset}
+documents this failure. Truncation biases the estimate towards uniform, and we log how often the
+cap fires.
 
-\paragraph{Pareto-$\hat k$ diagnostic.} We fit a generalized Pareto distribution to
-the largest of the last 1,024 raw (untruncated) log-weights and report its shape
-$\hat k$, as in Pareto-smoothed importance sampling \cite{vehtari2015psis}. Below
-0.7, the weights are light-tailed enough for reliable estimates. Above 0.7, the tilt asks for
-more than the prior covers. In the untruncated run, $\hat k$ was already 1.06 at
-the step where the normalizer jumped.
-% src: runs/wrapup/synth_oracle_tilt_rn/logs/s0_train_untruncated_z.log, step 17 (khat=1.0601)
+\paragraph{Pareto-$\hat k$ diagnostic.} We fit a generalized Pareto distribution to the largest of
+the last 1,024 raw (untruncated) log-weights and report its shape $\hat k$, as in Pareto-smoothed
+importance sampling \citep{vehtari2015psis}. Below 0.7 the weights are light-tailed enough for
+reliable estimates. Above 0.7 the tilt asks for more than the prior covers.
 
-\paragraph{(c) Settings-level tilt over cells (RTFM-style).} We split the
-synthetic prior into $K=12$ generator-setting cells: 9 MLP-SCM cells by tercile
-of the noise scale and the weight-initialization scale, and 3 tree-SCM cells by
-noise tercile only, since the tree SCM ignores the initialization scale. These
-are the two hyperparameters that carry the most difficulty signal in the
-difficulty probe (Section~\ref{sec:oracle}). For each cell we keep an exponential
-moving average $\bar g_k$ of its mean regret (weight 0.1) and set
-$\pi_k\propto\exp(\beta\bar g_k)$, with $\beta$ chosen so that the ESS over cells is
-$K/2$. Each batch draws one cell from $\pi$, and training is uniform within the
-cell.
+\paragraph{Settings-level reweighting.} Following RTFM \citep{rtfm2025}, the third estimator acts
+on generator settings rather than on individual datasets. We split the synthetic prior into
+$K=12$ cells: nine MLP-SCM cells formed by terciles of the noise scale and of the
+weight-initialization scale, and three tree-SCM cells formed by noise tercile only, since the
+tree SCM ignores the initialization scale. These two hyperparameters carry the most difficulty
+signal in the probe of Section~\ref{sec:oracle}. For each cell we keep an exponential moving
+average $\bar g_k$ of its mean regret (weight 0.1) and set $\pi_k\propto\exp(\beta\bar g_k)$,
+with $\beta$ chosen so that the effective number of cells is $K/2$. Each batch draws one cell
+from $\pi$ and is sampled uniformly within it.
 % src: docs/reports/2026-10-05-wrapup-results.md (Setup, E3);
 %      src/tabzz/training/scheme/adversaries.py (FamilyMixtureAdversary, ema=0.1,
 %      ess_target_frac=0.5 defaults from src/tabzz/config/base.py)
-The weights are measured against uniform over cells, not against the prior's
-own cell masses, so this is not a tilt of $p_0$. The dataset-level tilts (a) and
-(b) are anchored to $p_0$. The constraint is an ESS constraint, i.e.\ a bound on
-the R\'enyi-2 divergence from uniform. RTFM instead bounds the Shannon entropy,
-$H(\pi)=\log K-\KL(\pi\|\mathrm{unif})$. Both keep $\pi$ near uniform, but they are
-different constraints. Because $\beta$ is re-solved at every refresh to hold
-$\ESS=K/2$, $\pi$ cannot collapse onto one cell by construction.
+The weights are measured against uniform over cells, not against the prior's own cell masses,
+so this is not a tilt of $p_0$, whereas the two dataset-level estimators are anchored to $p_0$.
+The constraint bounds the R\'enyi-2 divergence from uniform. RTFM instead bounds the Shannon
+entropy $H(\pi)=\log K-\KL(\pi\|\mathrm{unif})$. Both keep $\pi$ near uniform, but they are
+different constraints, and because $\beta$ is re-solved at every refresh, $\pi$ cannot collapse
+onto one cell.
 
-\paragraph{How E3 deviates from RTFM.} E3 is RTFM-style, not a reproduction.
-(i) The cells are fixed terciles of two hyperparameters, noise scale and
-initialization scale. RTFM runs a TPE search over its own settings vector (hidden
-size, layers, inputs, activation, features, categorical ratios, input
-distribution).
-(ii) Our GBDT reward is the best of two GBDTs (CatBoost and histogram gradient
-boosting). RTFM uses the best of five baselines (XGBoost, CatBoost, random
-forest, linear model, MLP).
-(iii) Our budget is at most 600 steps of 16 datasets. RTFM runs 30 rounds of
-3,000 fine-tuning steps at batch 64.
-(iv) RTFM adds the original model to the baseline set after 5 rounds to limit
-forgetting. We do not; our L2-SP anchor plays that role.
-(v) Our constraint is an ESS constraint, not an entropy constraint (above).
+Our settings-level variant is modelled on RTFM but is not a reproduction, and we list the
+differences. The cells are fixed terciles of two hyperparameters, whereas RTFM runs a TPE search
+over its own settings vector (hidden size, layers, inputs, activation, features, categorical
+ratios, input distribution). Our tree reward is the better of two boosted-tree models, whereas
+RTFM takes the best of five baselines (XGBoost, CatBoost, random forest, a linear model and an
+MLP). Our budget is at most 600 steps of 16 datasets, against RTFM's 30 rounds of 3,000
+fine-tuning steps at batch size 64. RTFM adds the original model to its baseline set after five
+rounds to limit forgetting; we rely on the L2-SP anchor for that purpose. Finally, ours is an ESS
+constraint rather than an entropy constraint. RTFM reports gains for classification with MLP
+SCMs; we study regression, include tree SCMs, and add the oracle as an alternative reward.
 % src: docs/research/2026-09-24-literature-comparison.md Section 0 (RTFM description);
 %      src/tabzz/priors/baselines/factory.py (regret_best); experiments/paper1/configs.py
 
-\section{Experimental Setup}\label{sec:setup}
+\subsection{Data and training}\label{sec:data}
 
-\paragraph{Model and evaluation.} We post-train the released
-\texttt{tabicl-regressor-v2} checkpoint \cite{tabiclv2} with a CRPS loss over its
-999 quantiles. The test set is the BeyondArena collection of small IID regression
-tasks ($\le$10k rows), with 3 folds per task. It is scored once per selected
-checkpoint and never used for selection. Validation, for early stopping and model
-selection only, uses the 7 held-out tasks of OpenML suite 335. Training data and
-test tasks are disjoint by construction. An overlap guard checks target
-fingerprints, normalized names and column-name Jaccard similarity; it removed 18
-renamed copies of test sets from the corpus.
-% src: docs/reports/2026-09-27-post-training-report.md (Setup)
-Statistics are paired and task-level: seeds are averaged per split, the standard
-error is taken over tasks, and CIs are 95\% $t$-intervals. We also report the share of tasks on
-which the arm is better.
+We post-train the released \texttt{tabicl-regressor-v2} checkpoint \citep{tabiclv2} with a CRPS
+loss over its 999 output quantiles, on one of two data sources.
 
-\paragraph{Task 31 is excluded.} Task 31 (\texttt{qsar\_tid\_11}, 1,024 features)
-ran out of memory at evaluation when two jobs shared the GPU. Its checkpoints had
-already been pruned to save disk, so it could not be re-scored. We drop it from
-every arm and from the reference alike, which leaves \textbf{16 tasks}. On these
-16 tasks the released model (G1) scores 0.3521 mean CRPS; on all 17 it scores
-0.3470. The excluded task scores much better than the rest.
-% src: docs/reports/2026-10-05-wrapup-results.md (Setup)
+\paragraph{Real data with synthetic replay.} The real corpus contains 105 OpenML regression
+datasets with at least 1,024 rows and at least 20 distinct target values, de-duplicated and
+screened against the test tasks. An overlap guard compares target fingerprints, normalized names
+and the Jaccard similarity of column names; it removed 18 renamed copies of test sets. Each batch
+is drawn wholly from the synthetic prior with probability 0.5 and from the corpus otherwise, and
+the model is adapted with LoRA of rank 16. Replay and the low-rank adapter address a failure we
+saw in a pilot on a much smaller real set (Appendix~\ref{app:pilot}).
+% src: docs/reports/2026-09-27-post-training-report.md (Setup, Splits);
+%      src/tabzz/priors/replay_prior.py (ReplayPrior.sample, synthetic_frac=0.5)
 
-\paragraph{Pipeline check and audit.} At learning rate 0 the
-checkpoint-to-evaluation path reproduces the released model (0.2561 vs 0.2562
-on the original 7-task test set; 0.3470 on the 17 tasks).
-% src: docs/reports/2026-09-27-post-training-report.md, finding 1 (gate G1)
-An audit before these runs found that no earlier tilt result had tested the
-method. With $\beta$ fixed at 1 on regrets of about 0.03, the tilt had
-$\ESS\approx0.997$, so it was a no-op. Post-training re-used cached batches and
-memorized them. The evaluation could only resolve effects of about 0.054 CRPS.
-% src: docs/design/2026-09-24-d1-audit-and-reset-design.md, Section 1
-Every run reported here comes after the fixes. Each step draws a fresh batch,
-$\beta$ comes from the ESS rule or a fixed calibration, and the statistics are
-task-level.
+\paragraph{The model's own synthetic prior.} Synthetic runs draw fresh datasets of 512 rows from
+the TabICL-v2 prior at every step and fine-tune all parameters with an L2-SP anchor towards the
+released weights.
 
-\paragraph{Arms.} Table~\ref{tab:arms} lists the arms. All use cosine learning
-rate schedules with 100 warm-up steps, validation every 100 steps, early
-stopping, and keep the best validation checkpoint. That checkpoint can be step
-0, the released model. Within a seed, a tilted arm in E1 and E2 draws the same
-batches as its uniform control, so only the weights differ. The E3 arms are
-paired with their control by seed index only: each draws its own cell sequence.
+\paragraph{Configurations.} Table~\ref{tab:configs} lists the eight configurations. Within a
+seed, the real-data reweighting draws the same batches as its uniform control, and so does the
+dataset-level oracle reweighting, so only the weights differ. The settings-level variants are
+paired with their control by seed index only, because each draws its own sequence of cells. All
+runs use a cosine learning-rate schedule with 100 warm-up steps, validate every 100 steps, stop
+early, and keep the best validation checkpoint, which can be step 0, the released model.
+Appendix~\ref{app:recipe} gives the full recipes.
 % src: experiments/paper1/configs.py; docs/reports/2026-10-05-wrapup-results.md (Setup)
 
 \begin{table}[t]
 \centering\small
-\caption{Arms. Real-corpus arms: LoRA rank 16; each batch is drawn wholly from
-the synthetic prior with probability 0.5 (replay), else from the corpus; lr $10^{-4}$, batch 4, 1,024 rows, $\le$4,000 steps, patience 8.
-Synthetic arms: full fine-tuning with L2-SP 0.003, lr $10^{-6}$, batch 16, 512
-rows, 16 oracle draws per target, $\le$600 steps, patience 3. GBDT regret is
-cross-fitted and clamped at 0.}
-\label{tab:arms}
+\caption{Post-training configurations. Each reweighted configuration is compared with the
+uniform control of the same block.}
+\label{tab:configs}
 % src: experiments/paper1/configs.py (_FULL_SPECS: g2_corpus_replay_lora,
-%      g3_corpus_tilt_lora, s_synth_*); regret_best = min(CatBoost RMSEWithUncertainty,
-%      HistGBR) per src/tabzz/priors/baselines/factory.py; replay per batch:
-%      src/tabzz/priors/replay_prior.py (ReplayPrior.sample, synthetic_frac=0.5)
-
-\resizebox{\linewidth}{!}{%
+%      g3_corpus_tilt_lora, s_synth_uniform_full, s_synth_oracle_tilt_rn, s_synth_oracle_tilt,
+%      s_synth_cells_uniform, s_synth_rtfm_gbdt, s_synth_rtfm_oracle)
 \begin{tabular}{llllc}
 \toprule
-Exp. & Arm & Reward / reference & Weights & Seeds \\
+Data & Configuration & Regret reference & Weights & Seeds \\
 \midrule
-E1 & uniform (\texttt{g2\_corpus\_replay\_lora}) & --- & uniform & 5 \\
-E1 & tilt (\texttt{g3\_corpus\_tilt\_lora}) & CatBoost (Gaussian) & SNIS, ESS $B/2$ & 5 \\
-E2 & synth uniform & --- & uniform & 5 \\
-E2 & tilt, running $\hat Z$ & oracle (MC) & running, $\beta=4.142$, cap 20 & 5 \\
-E2 & old SNIS tilt & oracle (MC) & SNIS, ESS $B/2$ & 3 \\
-E3 & cells uniform & --- & uniform over 12 cells & 5 \\
-E3a & cells, GBDT reward & best of CatBoost, HistGBR & $\pi\propto e^{\beta\bar g}$ & 5 \\
-E3b & cells, oracle reward & oracle (MC) & $\pi\propto e^{\beta\bar g}$ & 5 \\
+real & uniform control & n/a & uniform & 5 \\
+real & regret reweighting & CatBoost (Gaussian) & per batch, $\ESS=B/2$ & 5 \\
+\midrule
+synthetic & uniform control & n/a & uniform & 5 \\
+synthetic & dataset-level, running $\hat Z$ & oracle & running, $\beta=4.142$, cap 20 & 5 \\
+synthetic & dataset-level, per batch & oracle & per batch, $\ESS=B/2$ & 3 \\
+\midrule
+synthetic & settings-level uniform control & n/a & uniform over 12 cells & 5 \\
+synthetic & settings-level, GBDT regret & best of two GBDTs & $\pi\propto e^{\beta\bar g}$ & 5 \\
+synthetic & settings-level, oracle regret & oracle & $\pi\propto e^{\beta\bar g}$ & 5 \\
 \bottomrule
-\end{tabular}}
+\end{tabular}
 \end{table}
 
-\paragraph{Real corpus.} The real corpus contains 105 OpenML regression datasets
-($\ge$1,024 rows, $\ge$20 distinct targets), de-duplicated and screened against the
-test set.
-% src: docs/reports/2026-09-27-post-training-report.md (Setup, Splits)
-An earlier pilot trained on only the 10 dev tasks of suite 335. It made test
-CRPS worse ($+0.0072$ at lr $3\cdot10^{-6}$, $p=0.03$), and validation loss rose from the first
-check. Synthetic replay with LoRA cut the validation damage from $+12.8\%$ to
-$+0.3\%$, but it still did not beat the released model.
-% src: docs/reports/2026-09-27-post-training-report.md, findings 2-3
-More real data was the lever that helped.
+\subsection{Evaluation protocol}\label{sec:eval}
 
-\section{Continued Training Helps a Little}\label{sec:helps}
+The test set is the BeyondArena collection of small IID regression tasks (at most 10k rows), with
+three folds per task. It is scored once per selected checkpoint and never used for selection.
+Validation, for early stopping and model selection only, uses the seven held-out tasks of OpenML
+suite 335. Training data and test tasks are disjoint by construction.
+% src: docs/reports/2026-09-27-post-training-report.md (Setup)
+All statistics are paired and computed at the task level: seeds are averaged per split, the
+standard error is taken over tasks, and confidence intervals are 95\% $t$-intervals. We also
+report the share of tasks on which a configuration is better than its comparator. Before the
+runs reported here we validated the pipeline end to end: at learning rate 0 the path from
+checkpoint to evaluation reproduces the released model (Appendix~\ref{app:pilot}).
 
-Table~\ref{tab:helps} and the left panel of Figure~\ref{fig:forest} show the
-uniform arms. Both data sources give the same small gain over the released
-model: 0.43\% from the real corpus and 0.47\% from the synthetic prior, each
-better on 75\% of tasks. On synthetic data, drawing one cell per batch instead
-of sampling datasets directly changes nothing (cells uniform $-$ synth uniform
-$=+0.00008$, CI $[-0.00010,+0.00026]$, $p=0.355$).
-% src: docs/reports/2026-10-05-wrapup-results.md, E3 table (base-distribution row)
-Every uniform seed improves on validation. The best steps of the real-corpus
-uniform arm are 200, 700, 100, 100 and 200.
+One of the 17 tasks, \texttt{qsar\_tid\_11} (1,024 features), is excluded from every comparison.
+Its evaluation ran out of memory when two jobs shared the GPU, and its checkpoints had already
+been pruned to save disk, so it could not be re-scored. We drop it from every configuration and
+from the released model alike, which leaves 16 tasks. On these 16 tasks the released model scores
+0.3521 mean CRPS; on all 17 it scores 0.3470, because the excluded task scores much better than
+the rest.
+% src: docs/reports/2026-10-05-wrapup-results.md (Setup)
+
+\section{Results}\label{sec:results}
+
+\subsection{Continued training improves the released model}\label{sec:helps}
+
+Table~\ref{tab:helps} and the upper panel of Figure~\ref{fig:forest} compare the uniform
+controls with the released model. Both data sources give the same small gain: 0.43\% from real
+data and 0.47\% from the synthetic prior, each better on 75\% of tasks. Every uniform seed
+improves on validation; the best steps of the five real-data seeds are 200, 700, 100, 100 and 200.
 % src: docs/reports/2026-10-05-wrapup-results.md, E1 diagnostics bullets
+On synthetic data, drawing one cell per batch instead of sampling datasets directly changes
+nothing: the settings-level uniform control differs from the synthetic uniform control by
+$+0.00008$ (CI $[-0.00010,+0.00026]$, $p=0.355$).
+% src: docs/reports/2026-10-05-wrapup-results.md, E3 table (base-distribution row)
 
 \begin{table}[t]
 \centering\small
-\caption{Uniform continued training vs the released model (G1). Diff = arm $-$ G1
-in mean CRPS (negative is better), 16 tasks, 5 seeds.}
+\caption{Uniform continued training against the released model. Difference in mean CRPS
+(negative is better), 16 tasks, five seeds.}
 \label{tab:helps}
 % src: docs/reports/2026-10-05-wrapup-results.md (E1 table, E2 table, E3 table);
 %      runs/wrapup/{corpus_replay,synth_uniform,synth_cells_uniform}/
 \begin{tabular}{lrrcrr}
 \toprule
-Arm & diff & \% & 95\% CI & $p$ & tasks better \\
+Uniform control & Diff. & \% & 95\% CI & $p$ & Tasks better \\
 \midrule
-real corpus, uniform & $-0.00153$ & $-0.43\%$ & $[-0.00283,-0.00023]$ & 0.024 & 75\% \\
-synthetic, uniform & $-0.00164$ & $-0.47\%$ & $[-0.00321,-0.00008]$ & 0.040 & 75\% \\
-synthetic cells, uniform & $-0.00156$ & $-0.44\%$ & $[-0.00300,-0.00013]$ & 0.034 & 75\% \\
+real data & $-0.00153$ & $-0.43\%$ & $[-0.00283,-0.00023]$ & 0.024 & 75\% \\
+synthetic & $-0.00164$ & $-0.47\%$ & $[-0.00321,-0.00008]$ & 0.040 & 75\% \\
+synthetic, settings-level & $-0.00156$ & $-0.44\%$ & $[-0.00300,-0.00013]$ & 0.034 & 75\% \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-The gain is small, and its CIs nearly touch zero. It does confirm, at five seeds,
-the three-seed result of the earlier report ($-0.49\%$, $p=0.022$ on 17 tasks).
+The gain is small and its confidence intervals nearly touch zero, but at five seeds it confirms
+an earlier three-seed estimate ($-0.49\%$, $p=0.022$ on 17 tasks).
 % src: docs/reports/2026-09-27-post-training-report.md, finding 4
-Two unrelated data sources give the same gain. This suggests that the released
-checkpoint was not trained to convergence on its own prior, or that any further
-low-learning-rate training with an anchor helps slightly. Our data cannot tell
-these apart.
+That two unrelated data sources give the same gain suggests either that the released checkpoint
+was not trained to convergence on its own prior, or that any further anchored, low-learning-rate
+training helps slightly. Our data cannot tell these apart.
 
 \begin{figure}[t]
 \centering
-\includegraphics[width=\linewidth]{figs/forest.pdf}
-\caption{Paired CRPS differences with 95\% CIs over 16 tasks. Left: every arm vs
-the released model. Right: every tilt vs its matched uniform control. Blue: CI
-below zero; orange: CI above zero; gray: CI contains zero. The right panel has
-its own, narrower axis. Its shaded band marks $\pm$ a quarter of the synthetic
-uniform gain over the released model ($\pm0.41\times10^{-3}$). Every synthetic
-tilt CI lies inside it; the E1 tilt CI does not.}
+\includegraphics[width=0.85\linewidth]{figs/crps_differences.pdf}
+\caption{Paired CRPS differences with 95\% confidence intervals over 16 tasks. Top: every
+configuration against the released model. Bottom: every reweighted configuration against its
+matched uniform control, on a narrower axis. Blue marks an interval below zero, orange an
+interval above zero, gray an interval containing zero. The shaded band in the lower panel spans
+$\pm$ a quarter of the synthetic uniform gain over the released model
+($\pm0.41\times10^{-3}$). Every synthetic interval lies inside it; the real-data interval does
+not.}
 \label{fig:forest}
 % src: paper/figs/make_figs.py (numbers hard-coded from docs/reports/2026-10-05-wrapup-results.md)
 \end{figure}
 
-\section{Tilts Do Not Help}\label{sec:tilts}
+\subsection{Reweighting against matched uniform controls}\label{sec:tilts}
 
-Table~\ref{tab:tilts} compares every tilt with its matched uniform control. No
-tilt beats its control. On real data the tilt is worse. On synthetic data every
-difference is below $10^{-4}$ CRPS, and every CI is at most $7\times10^{-4}$
-wide. Read as equivalence bounds, each synthetic CI has half-width at most
-$3.3\times10^{-4}$ and lies within $\pm3.7\times10^{-4}$. That is about 20--23\%
-of the $1.6\times10^{-3}$ gain that uniform synthetic training gives over the
-released model. A tilt effect larger than about a quarter of that gain is
-excluded at 95\% on this test set.
+Table~\ref{tab:tilts} compares every reweighted configuration with its uniform control. None is
+better. On real data the regret reweighting is worse. On synthetic data every difference is
+below $10^{-4}$ CRPS and every confidence interval is at most $7\times10^{-4}$ wide. Read as
+equivalence bounds, each synthetic interval has a half-width of at most $3.3\times10^{-4}$ and
+lies within $\pm3.7\times10^{-4}$, which is 20--23\% of the $1.6\times10^{-3}$ gain that uniform
+synthetic training achieves over the released model. A reweighting effect larger than about a
+quarter of that gain is therefore excluded at the 95\% level on this test set.
 % src: CI bounds in docs/reports/2026-10-05-wrapup-results.md (E2: [-0.00029,+0.00037]
 %      -> half-width 0.00033, max |bound| 0.00037; others smaller); uniform gain 0.00164
 %      (synth uniform - G1)
-Against the released model, all five synthetic arms, tilted or not, land
-between $-0.44\%$ and $-0.47\%$ (Figure~\ref{fig:forest}).
+Against the released model, all five synthetic configurations, reweighted or not, land between
+$-0.44\%$ and $-0.47\%$ (Figure~\ref{fig:forest}).
 
 \begin{table}[t]
 \centering\small
-\caption{Each tilt vs its matched uniform control, and the cross-arm comparisons.
-16 tasks; 5 seeds except the old SNIS tilt (3).}
+\caption{Reweighted configurations against their matched uniform controls (upper block) and
+against each other (lower block). Difference in mean CRPS, 16 tasks, five seeds except the
+per-batch dataset-level variant (three).}
 \label{tab:tilts}
-% src: docs/reports/2026-10-05-wrapup-results.md (E1, E2, E3 tables). The E2-vs-E3b row
-
-%      is the one-off paired_task_level comparison noted under the E3 table.
+% src: docs/reports/2026-10-05-wrapup-results.md (E1, E2, E3 tables). The dataset-level vs
+%      settings-level oracle row (E2 - E3b) is the one-off paired_task_level comparison noted
+%      under the E3 table.
 \resizebox{\linewidth}{!}{%
 \begin{tabular}{lrrcrr}
 \toprule
-Comparison & diff & \% & 95\% CI & $p$ & tasks better \\
+Comparison & Diff. & \% & 95\% CI & $p$ & Tasks better \\
 \midrule
-E1 tilt $-$ E1 uniform & $+0.00091$ & $+0.26\%$ & $[+0.00017,+0.00165]$ & 0.019 & 38\% \\
-E2 running-$\hat Z$ tilt $-$ synth uniform & $+0.00004$ & $+0.01\%$ & $[-0.00029,+0.00037]$ & 0.793 & 62\% \\
-old SNIS tilt $-$ synth uniform & $+0.00001$ & $+0.00\%$ & $[-0.00030,+0.00032]$ & 0.942 & 62\% \\
-E3b (oracle) $-$ cells uniform & $-0.00002$ & $-0.01\%$ & $[-0.00021,+0.00017]$ & 0.819 & 56\% \\
-E3a (GBDT) $-$ cells uniform & $-0.00002$ & $-0.01\%$ & $[-0.00017,+0.00012]$ & 0.758 & 50\% \\
+real data: regret reweighting vs uniform & $+0.00091$ & $+0.26\%$ & $[+0.00017,+0.00165]$ & 0.019 & 38\% \\
+dataset-level oracle, running $\hat Z$, vs uniform & $+0.00004$ & $+0.01\%$ & $[-0.00029,+0.00037]$ & 0.793 & 62\% \\
+dataset-level oracle, per batch, vs uniform & $+0.00001$ & $+0.00\%$ & $[-0.00030,+0.00032]$ & 0.942 & 62\% \\
+settings-level, oracle regret, vs settings-level uniform & $-0.00002$ & $-0.01\%$ & $[-0.00021,+0.00017]$ & 0.819 & 56\% \\
+settings-level, GBDT regret, vs settings-level uniform & $-0.00002$ & $-0.01\%$ & $[-0.00017,+0.00012]$ & 0.758 & 50\% \\
 \midrule
-E3b $-$ E3a (reward) & $+0.00000$ & $+0.00\%$ & $[-0.00025,+0.00025]$ & 0.993 & 62\% \\
-E2 $-$ E3b (confounded contrast) & $-0.00002$ & --- & $[-0.00024,+0.00020]$ & 0.859 & 50\% \\
+settings-level: oracle vs GBDT regret & $+0.00000$ & $+0.00\%$ & $[-0.00025,+0.00025]$ & 0.993 & 62\% \\
+oracle regret: dataset-level vs settings-level & $-0.00002$ & n/a & $[-0.00024,+0.00020]$ & 0.859 & 50\% \\
 \bottomrule
 \end{tabular}}
 \end{table}
 
-\subsection{E1: the regret tilt on the real corpus}
+\subsection{Real-data regret reweighting}\label{sec:real}
 
-The tilt improves on the released model by less than uniform does ($-0.18\%$,
-$p=0.034$), and is worse than uniform by $0.26\%$ ($p=0.019$, better on only
-38\% of tasks).
+On real data the reweighting still improves on the released model, but by less than uniform
+training ($-0.18\%$, $p=0.034$), and it is worse than its uniform control by 0.26\% ($p=0.019$,
+better on only 38\% of tasks).
 % src: docs/reports/2026-10-05-wrapup-results.md (E1 table)
-The weights are the only difference between the two arms, and they act rarely.
-Seeds 3 and 4 log a record every 8th step and print a tilt summary computed over
-every step; seeds 0--2 log only every 500 steps. In seeds 3 and 4, 20.3\% and
-18.4\% of steps are tilted, and the mean ESS over the run is 0.90 and 0.91 of the
-batch.
+The weights are the only difference between the two configurations, and they act rarely. The
+two seeds with dense logging (one record every eighth step, plus a summary computed over every
+step) are reweighted on 20.3\% and 18.4\% of steps, with a mean ESS of 0.90 and 0.91 of the
+batch; the other three seeds log only every 500 steps (Appendix~\ref{app:diag}).
 % src: docs/reports/2026-10-05-wrapup-results.md (E1 diagnostics table: 122/600, 184/1000,
 %      0.899, 0.909)
-Three of five tilt seeds return the released weights (best validation step 0),
-while every uniform seed improves on validation. Both arms see identical batches
-within a seed. Our reading is that small weight differences send the runs to
-different early-stopping points, which shows up as ``tilt worse than uniform''. We cannot
-separate this trajectory effect from a genuine cost of the weights, but neither
-reading gives a gain. Milder tilts in the earlier three-seed study (ESS 0.8 and
-0.9) gave the same result: about $-0.00044$ vs the released model, against
-$-0.00170$ for uniform (17 tasks).
+Three of the five reweighted seeds return the released weights (best validation step 0), while
+every uniform seed improves on validation. Since both configurations see identical batches
+within a seed, our reading is that small weight differences send the runs to different
+early-stopping points, which then shows up as a deficit against uniform training. We cannot
+separate this trajectory effect from a genuine cost of the weights, but neither reading yields a
+gain. Milder settings in an earlier three-seed study (ESS of 0.8 and 0.9 of the batch) behaved
+the same way: about $-0.00044$ against the released model, compared with $-0.00170$ for uniform
+training (17 tasks).
 % src: docs/reports/2026-09-27-post-training-report.md, finding 5 table
 
-\subsection{E2: the oracle tilt with a running normalizer}\label{sec:e2}
+\subsection{Dataset-level oracle reweighting}\label{sec:dataset}
 
-E2 replaces the per-batch SNIS of the earlier synthetic run with the truncated
-running normalizer. The earlier null might have been an artifact of tail
-compression and of $\beta$ being re-solved every step. The fix does not change
-the verdict. The old and new estimators both land within $10^{-4}$ of uniform and
-of each other (Table~\ref{tab:tilts}). Table~\ref{tab:e2diag} (Appendix~\ref{app:diag}) shows that the
-fixed estimator behaves as designed. $\log\hat Z$ stays in $[0.89,1.09]$ in every
-seed. Truncation acts rarely: the median $w_{\max}$ is about 3 times uniform,
-each seed's largest $w_{\max}$ reaches about 19.7, near the cap of 20, and the
-cap fires on 1.3--3.9\% of logged steps. The mean ESS is 0.61--0.62. The weights
-are still heavy-tailed: $\hat k>0.7$ on 19--61\% of logged steps, depending on the
-seed. Calibration does not move: cov50/80/95 is 0.518/0.821/0.956 for the tilt
-and 0.515/0.818/0.956 for uniform. Every seed improves on validation (best step
-200--600).
+The dataset-level oracle reweighting was run with both estimators. One might expect the
+per-batch estimator to understate the effect of the tilt, through its compressed tails and a
+$\beta$ that changes at every step. The running normalizer removes both issues and gives the
+same answer: the two estimators land within $10^{-4}$ of the uniform control and of each other
+(Table~\ref{tab:tilts}).
+
+The running normalizer behaves as designed (Table~\ref{tab:e2diag} in Appendix~\ref{app:diag}).
+$\log\hat Z$ stays in $[0.89,1.09]$ in every seed. Truncation acts rarely: the median $w_{\max}$
+is about three times uniform, each seed's largest $w_{\max}$ reaches about 19.7, close to the cap
+of 20, and the cap fires on 1.3--3.9\% of logged steps. The mean ESS is 0.61--0.62. The weights
+are still heavy-tailed, with $\hat k>0.7$ on 19--61\% of logged steps depending on the seed.
+Every seed improves on validation (best step 200--600).
 % src: docs/reports/2026-10-05-wrapup-results.md (E2 weight-diagnostics table and bullets)
+
+The truncation step was necessary. Figure~\ref{fig:e2} contrasts it with our first
+implementation, which capped only the returned weights. In that run a single high-regret batch
+raised $\log\hat Z$ from 0.96 to 5.71 within eight steps. Afterwards the largest weight in each
+batch fell to 0.036--0.07 of uniform (about 1/28 to 1/14), against about 3.5 in the truncated
+run, and the weighted training loss fell about 100-fold (0.005 against 0.49 at step 25 on the same
+batch). The effect was an unintended cut of the learning rate by two orders of magnitude. The
+tail diagnostic caught it: $\hat k$ was already 1.06 at the step where the normalizer jumped.
+% src: docs/reports/2026-10-05-wrapup-results.md "The untruncated run";
+%      runs/wrapup/synth_oracle_tilt_rn/logs/s0_train_untruncated_z.log (attempt 2, steps 1-57:
+%      step 25 loss=0.0050 w_max=0.0356, step 17 khat=1.0601) vs lr1e-06_g0.003_s0_train.log
+%      (step 25 loss=0.4927 w_max=3.5052)
 
 \begin{figure}[t]
 \centering
-\includegraphics[width=\linewidth]{figs/e2_normalizer.pdf}
-\caption{E2, seed 0, first 200 steps. Blue: the truncated running normalizer
-used for all E2 results. Orange: the first attempt, which capped only the returned weights. It
-saw the same batches and was stopped deliberately at step 57. At step 17 a
-single high-regret batch raises $\log\hat Z$ from 0.96 to 5.71, and every later
-$w_{\max}$ falls to 0.036--0.07 of uniform. Truncation before the update
+\includegraphics[width=\linewidth]{figs/normalizer_trace.pdf}
+\caption{Running normalizer of the dataset-level oracle reweighting, seed 0, first 200 steps.
+Blue: the truncated normalizer used for all reported results. Orange: the first implementation,
+which capped only the returned weights; it saw the same batches and was stopped deliberately at
+step 57. At step 17 a single high-regret batch raises $\log\hat Z$ from 0.96 to 5.71, and every
+later $w_{\max}$ falls to 0.036--0.07 of uniform. Truncating before the update
 (Lemma~\ref{lem:trunc}) keeps $\log\hat Z$ near 1.}
 \label{fig:e2}
 % src: paper/figs/make_figs.py reading runs/wrapup/synth_oracle_tilt_rn/logs/
 %      lr1e-06_g0.003_s0_train.log and s0_train_untruncated_z.log (attempt 2)
 \end{figure}
 
-\subsection{E3: the RTFM-style cell tilt}\label{sec:e3}
+\subsection{Settings-level reweighting}\label{sec:e3}
 
-Both cell-level tilts match the cells-uniform control, each other, and the
-dataset-level E2 tilt on the same oracle reward (Table~\ref{tab:tilts}). E2 and
-E3b differ in anchoring, in granularity and in how batches are sampled, so their
-difference is a confounded contrast, not a test of anchoring alone. It is null:
-E2 $-$ E3b $=-0.00002$ ($p=0.86$). The two rewards push $\pi$ to opposite ends
-of the noise range (Figure~\ref{fig:e3}; Table~\ref{tab:e3diag} in Appendix~\ref{app:diag}). In all five
-seeds, the oracle reward puts its largest single-cell share on a lowest-noise
-MLP cell (25--36\%). In all five seeds, the GBDT reward puts its largest share
-on the highest-noise tree cell (27--36\%). Yet the two arms do not differ on test
-($p=0.993$). The final entropy of $\pi$ is 79--88\% of $\log 12$. This is by
-construction, not a finding, because $\beta$ is re-solved at every refresh to
-hold the ESS over cells at $K/2$. Calibration is unchanged (cov50/80/95 of 0.511/0.816/0.955 for E3b,
-0.512/0.818/0.956 for E3a, 0.514/0.817/0.955 for cells uniform).
+Both settings-level variants match the settings-level uniform control, each other, and the
+dataset-level reweighting on the same oracle reward (Table~\ref{tab:tilts}). The last comparison
+changes anchoring, granularity and the sampling of batches at once, so it is a confounded
+contrast rather than a test of anchoring alone, and it is null ($-0.00002$, $p=0.86$).
+
+The two rewards nonetheless push $\pi$ to opposite ends of the noise range
+(Figure~\ref{fig:e3}; Table~\ref{tab:e3diag} in Appendix~\ref{app:diag}). In all five seeds the
+oracle reward puts its largest single-cell share on one of the lowest-noise MLP cells (25--36\%),
+and in all five seeds the GBDT reward puts its largest share on the highest-noise tree cell
+(27--36\%). The two variants still do not differ on the test tasks ($p=0.993$). The final
+entropy of $\pi$ is 79--88\% of $\log 12$; this follows from the construction, since $\beta$ is
+re-solved at every refresh to hold the effective number of cells at $K/2$.
 % src: docs/reports/2026-10-05-wrapup-results.md (E3 tables, diagnostics bullets)
 
 \begin{figure}[t]
 \centering
-\includegraphics[width=\linewidth]{figs/e3_pi.pdf}
-\caption{E3 cell mass over training, averaged over the five seeds (steps logged
-by at least three seeds). Blue: the three lowest-noise MLP cells combined.
-Orange: the highest-noise tree cell. Gray: the other eight cells. Dotted lines:
-the uniform mass of each group (3/12, 1/12, 8/12).}
+\includegraphics[width=\linewidth]{figs/cell_mass.pdf}
+\caption{Cell mass of the settings-level reweighting over training, averaged over five seeds
+(steps logged by at least three seeds). Left: oracle regret. Right: GBDT regret. Blue: the three
+lowest-noise MLP cells combined. Orange: the highest-noise tree cell. Gray: the other eight
+cells. Dotted lines mark the uniform mass of each group (3/12, 1/12, 8/12).}
 \label{fig:e3}
 % src: paper/figs/make_figs.py reading runs/wrapup/synth_rtfm_{oracle,gbdt}/logs/*_train.log
 \end{figure}
 
-\section{Why the Tilts Likely Fail}\label{sec:why}
+\subsection{Calibration}
 
-The tilt can only help if its reward separates ``the model is improvable here''
-from everything else. By \eqref{eq:chain}, the regret against a reference splits
-into two parts:
+Reweighting leaves calibration unchanged. The empirical coverage of the central 50/80/95\%
+predictive intervals is 0.518/0.821/0.956 for the dataset-level oracle reweighting and
+0.515/0.818/0.956 for its uniform control; 0.511/0.816/0.955 and 0.512/0.818/0.956 for the
+settings-level variants with oracle and GBDT regret, against 0.514/0.817/0.955 for their uniform
+control.
+% src: docs/reports/2026-10-05-wrapup-results.md (E2 bullets, E3 bullets: calibration)
+
+\section{Analysis: What the Regret Signal Measures}\label{sec:analysis}
+
+A reweighting can only help if its reward separates datasets on which the model can still improve
+from everything else. Using \eqref{eq:chain}, the regret against any reference splits into two
+parts,
 \begin{equation}\label{eq:split}
 \ltheta-\lref=\underbrace{(\ltheta-\ell^{\mathrm{Bayes}})}_{\text{improvable}}
 +\underbrace{(\ell^{\mathrm{Bayes}}-\lref)}_{\text{reference's advantage or deficit}}.
 \end{equation}
-For a reference no better than Bayes, such as a GBDT, the second term is
-non-positive in expectation. For a model that beats the GBDT, it outweighs the
-first term, and the clamp maps the sum to zero. For the oracle, the second term
-is roughly the value of knowing the causes and $\psi$. Subject to the caveat on
-\eqref{eq:chain}, it is non-negative and can be large. No learner can attain it
-from the context, and the probes below suggest it dominates the reward.
+For a reference that is no better than the Bayes predictor, such as a GBDT, the second term is
+non-positive in expectation. When the model beats the GBDT, that term outweighs the first, and the
+clamp maps the sum to zero. For the oracle, the second term is roughly the value of knowing the
+causes and $\psi$. Subject to the caveat on \eqref{eq:chain}, it is non-negative and can be
+large, and no learner can close it from the context. The evidence below suggests that, in our
+setting, the GBDT regret is mostly empty and the oracle regret is mostly the second term.
 
-\subsection{The GBDT reference is beaten almost everywhere}
+\subsection{The tree reference is beaten almost everywhere}\label{sec:gbdt}
 
-In the real-corpus tilt run, about 80\% of logged steps have zero clamped regret
-on every dataset in the batch (seed 3: 80.2\%; seed 4: 81.9\%). Those steps get
-uniform weights whatever $\beta$ is. About half of all steps are synthetic-replay
-batches, on which the earlier report found the GBDT regret to be zero
-throughout. The logs do not tag a step's source, so the zero-regret share among
-real-corpus batches alone is unknown.
+In the real-data reweighting run, about 80\% of logged steps have zero clamped regret on every
+dataset in the batch (80.2\% and 81.9\% in the two densely logged seeds). Those steps receive
+uniform weights whatever the value of $\beta$. About half of all steps are synthetic replay
+batches, on which an earlier study found the GBDT regret to be zero throughout. The logs do not
+record each step's source, so the zero-regret share among real batches alone is unknown.
 % src: docs/reports/2026-10-05-wrapup-results.md (E1 diagnostics bullets: 101/126, 104/127);
 %      docs/reports/2026-09-27-post-training-report.md ("Why the tilt has nothing to work with")
-On the remaining steps the regrets are tiny (about 0.006). The ESS rule then
-drives $\beta$ to a median of 42--101 and a maximum of 1,015--5,762, and at
-that scale the weights follow noise in the reference.
+On the remaining steps the regrets are small (about 0.006). The ESS rule then drives $\beta$ to a
+median of 42--101 and a maximum of 1,015--5,762, and at that scale the weights follow noise in
+the reference.
 % src: docs/reports/2026-10-05-wrapup-results.md (E1 diagnostics table, seeds 3-4)
-On the synthetic prior, in E3a, the best-of-GBDT regret is nonzero on 36--55\% of
-logged steps, but the per-cell mean regrets are all 0.0004--0.0016 CRPS. The cell that E3a concentrates on (\texttt{tree\_n2},
-0.0008--0.0016) is not separated from the rest. A tilt over cells that
-differ by about 0.001 CRPS is a tilt over noise.
+
+On the synthetic prior, in the settings-level variant with GBDT regret, the regret is nonzero on
+36--55\% of logged steps, but the per-cell mean regrets all lie between 0.0004 and 0.0016 CRPS.
+The cell that the reweighting favors (the highest-noise tree cell, 0.0008--0.0016) is not
+separated from the rest, and a tilt over cells that differ by about 0.001 CRPS is a tilt over
+noise.
 % src: docs/reports/2026-10-05-wrapup-results.md (E3a diagnostics bullets)
-This matches the earlier observation that the released model beats CatBoost on
-essentially every synthetic dataset. Its prior is, to this reference, already
-solved.
+This matches an earlier observation that the released model beats CatBoost on essentially every
+synthetic dataset. Measured against this reference, the prior is already solved.
 % src: docs/reports/2026-09-27-post-training-report.md ("Conceptual lessons")
 
-\subsection{The oracle reference is unattainable}\label{sec:oracle}
+\subsection{The oracle reference is not attainable}\label{sec:oracle}
 
-The oracle reward has plenty of signal in the raw sense. Its regret is never
-exactly zero (0 zero-regret steps in E3b). In a local probe, the oracle regret was
-about 0.18 at 256 and 512 rows, about 30 times the Monte Carlo noise of the oracle
-CRPS, and positive on 90--96\% of datasets.
+The oracle reward does not suffer from sparsity. Its regret was never exactly zero in the
+settings-level runs that use it, and in a local probe it was about 0.18 at 256 and 512 rows, roughly 30 times
+the Monte Carlo noise of the oracle CRPS, and positive on 90--96\% of datasets.
 % src: docs/reports/2026-10-05-wrapup-results.md (E3b diagnostics table: 0/77-0/87);
 %      git commit 6eb8a6c message (local oracle_probe, M=16)
-Three probes of the synthetic prior show what this signal measures. Each scores the
-released model against the oracle on fresh SCM instances
-(Table~\ref{tab:probes}).
+To see what this signal measures, we ran three probes of the synthetic prior, each scoring the
+released model against the oracle on fresh SCM instances (Table~\ref{tab:probes};
+Appendix~\ref{app:probes} gives the protocols).
 
 \begin{table}[t]
 \centering\small
-\caption{Probes of the oracle regret gap $\ltheta-\lorc$ of the released model on
-the synthetic prior. The probes were run once and are reported from their recorded
-output. They were not re-run for this paper.}
+\caption{Probes of the oracle regret gap $\ltheta-\lorc$ of the released model on the synthetic
+prior. Each probe was run once; values are from its recorded output.}
 \label{tab:probes}
 % src: experiments/paper1/RESULTS.md, entry "Probes of the oracle regret gap
 %      (2026-09-29/30; recorded 2026-10-05)": difficulty_probe --instances 300 --reps 3,
@@ -771,404 +704,504 @@ output. They were not re-run for this paper.}
 \toprule
 Probe & Quantity & Value \\
 \midrule
-Difficulty & ICC(1) of the gap across re-draws of one instance & 0.959 \\
+Difficulty & ICC(1) of the gap across redraws of one instance & 0.959 \\
  & ICC(1) of the clamped gap & 0.956 \\
- & CV $R^2$, HPs $\to$ instance-mean gap (boosting / ridge) & 0.082 / 0.193 \\
- & CV $R^2$, HPs $\to$ single-draw gap (boosting / ridge) & 0.094 / 0.218 \\
- & top HPs by importance & \texttt{init\_std} 0.27, \texttt{noise\_std} 0.22 \\
+ & CV $R^2$, hyperparameters $\to$ instance-mean gap (boosting / ridge) & 0.082 / 0.193 \\
+ & CV $R^2$, hyperparameters $\to$ single-draw gap (boosting / ridge) & 0.094 / 0.218 \\
+ & most important hyperparameters & init.\ scale 0.27, noise scale 0.22 \\
  & mean gap: MLP non-causal / MLP causal / tree & 0.204 / 0.104 / 0.104 \\
 \midrule
 Learnability & mean gap of hardest quartile at $n=128/512/2048$ & 0.434 / 0.386 / 0.344 \\
  & mean gap of easiest quartile at $n=128/512/2048$ & 0.022 / $-0.005$ / $-0.011$ \\
  & mean gap of all instances at $n=128/512/2048$ & 0.189 / 0.145 / 0.121 \\
  & hardest-quartile instances keeping $>$80\% of their gap at $n=2048$ & 80\% \\
- & Spearman(gap at 512, absolute drop 512$\to$2048) & 0.54 \\
+ & Spearman (gap at 512, absolute drop 512$\to$2048) & 0.54 \\
 \midrule
-Hardness & Spearman(gap, oracle $R^2$) & 0.72 \\
+Hardness & Spearman (gap, oracle $R^2$) & 0.72 \\
  & median oracle $R^2$, easiest / hardest quartile & $-0.032$ / 0.998 \\
- & median $R^2$ in hardest quartile: RF / kNN / linear / TabICL & 0.033 / $-0.007$ / 0.004 / 0.024 \\
+ & median $R^2$ in hardest quartile: RF / $k$-NN / linear / TabICL & 0.033 / $-0.007$ / 0.004 / 0.024 \\
  & share in hardest quartile vs overall: MLP causal / non-causal / tree & 35/38/27\% vs 36/35/28\% \\
  & CV $R^2$, all properties incl.\ oracle-derived $\to$ gap & 0.908 \\
 \bottomrule
 \end{tabular}}
 \end{table}
 
-\paragraph{Difficulty belongs to the instance.} Re-drawing the causes and noise of
-a fixed SCM instance hardly changes its gap. The intra-class correlation is 0.96,
-so almost all variance in difficulty lies between instances. The sampled
-hyperparameters explain little of it: cross-validated $R^2$ of 0.08--0.22. The
-two hyperparameters that explain the most are the weight-initialization scale
-and the noise scale, which is why E3's cells split on them. Even so, the models
-we fit on the hyperparameters explain only about a fifth of the difficulty
-variance. That is an estimate, not an upper bound, but it suggests a tilt over
-settings can target little of the difficulty.
+\paragraph{Difficulty belongs to the instance.} Redrawing the causes and noise of a fixed SCM
+instance hardly changes its gap. The intra-class correlation is 0.96, so almost all of the
+variance in difficulty lies between instances. The sampled hyperparameters explain little of it,
+with cross-validated $R^2$ between 0.08 and 0.22. The two that explain the most are the
+weight-initialization scale and the noise scale, which is why the settings-level cells split on
+them. Even so, models fit on the hyperparameters explain only about a fifth of the variance in
+difficulty. That is an estimate rather than an upper bound, but it suggests that a reweighting
+over settings can reach little of the difficulty.
 
-\paragraph{The gap is not the causal information gap.} The cause-conditional
-oracle sees the root causes, which a learner never does. If that drove the
-gap, causal MLP datasets would be hardest: on non-causal datasets the oracle is
-exact given the observed features, while on causal ones it also knows the
-unobserved causes. They are not: the mean gap is 0.204 on non-causal MLP
-datasets and 0.104 on causal ones and on trees. The generator mix of the hardest
-quartile also matches the overall mix (Table~\ref{tab:probes}).
+\paragraph{The gap is not the causal information gap.} The cause-conditional oracle sees the root
+causes, which a learner never does. If that drove the gap, causal MLP datasets would be the
+hardest: on non-causal datasets the oracle is exact given the observed features, while on causal
+ones it also knows the unobserved causes. They are not. The mean gap is 0.204 on non-causal MLP
+datasets and 0.104 on causal ones and on trees, and the generator mix of the hardest quartile
+matches the overall mix.
 % src: experiments/paper1/RESULTS.md probe entry (difficulty: per-group gap; hardness: group
 %      share); git commit 6eb8a6c; docs/design/2026-09-27-synthetic-oracle-tilt-design.md Sec. 3
 
-\paragraph{Hard instances stay hard.} Extending the context from 512 to 2,048 rows
-lowers the hardest quartile's mean gap only from 0.386 to 0.344. 80\% of these
-instances keep more than 80\% of their gap. More data from the same function
-does not make it learnable at these sizes. A tilt towards these instances
-spends its budget where the model cannot improve.
+\paragraph{Hard instances stay hard.} Extending the context from 512 to 2,048 rows lowers the
+hardest quartile's mean gap only from 0.386 to 0.344, and 80\% of these instances keep more than
+80\% of their gap. At these sizes, more data from the same function does not make it learnable.
+A reweighting towards these instances spends its budget where the model cannot improve.
 
-\paragraph{What makes an instance hard.} The gap tracks the oracle's $R^2$
-(Spearman 0.72). In the hardest quartile the oracle explains a median 99.8\% of the
-target's variance, while a random forest, $k$-NN, a linear model and TabICL
-itself all explain about none of it. These are near-noiseless functions that
-look like noise to every learner we tried, given 512 rows. Their oracle regret
-is mostly the right-hand term of \eqref{eq:split}, not the left. A model on all
-the probe's properties predicts the gap with CV $R^2=0.91$. This is close to
-circular: the two most useful inputs are derived from the oracle (oracle $R^2$
-has importance 0.52, and the oracle CRPS is a term of the gap itself). It shows
-that the gap is about the oracle, not that difficulty can be predicted from the
-data a learner sees.
+\paragraph{What makes an instance hard.} The gap tracks the oracle's $R^2$ (Spearman 0.72). In
+the hardest quartile the oracle explains a median 99.8\% of the target's variance, while a random
+forest, $k$-nearest neighbours, a linear model and TabICL itself explain about none of it. These
+are near-noiseless functions that look like noise to every learner we tried, given 512 rows, and
+their oracle regret is mostly the right-hand term of \eqref{eq:split}. A model on all of the
+probe's properties predicts the gap with a cross-validated $R^2$ of 0.91, but this is close to
+circular: the two most useful inputs are derived from the oracle (the oracle $R^2$ has importance
+0.52, and the oracle CRPS is a term of the gap itself). It shows that the gap is about the oracle,
+not that difficulty can be predicted from the data a learner sees.
 
-\paragraph{Consequence for the tilts.} The oracle reward points at the
-lowest-noise MLP cells (E3b). Our hypothesis is that these cells hold many of the
-near-noiseless but unlearnable instances. We did not measure the gap or the
-oracle $R^2$ per cell, so this is not shown. It is also possible that these cells
-are the most learnable, as the wrap-up report reads them. Either way, the
-reward did not transfer to the held-out tasks. The GBDT reward points at the
-highest-noise tree cells (E3a),
-on a signal of about 0.001 CRPS. Neither shift reaches a set of datasets on which
-training changes the held-out result. E3a and E3b differ by $0.00000$ on test.
-The anchored E2 tilt, which can re-weight individual datasets, does no better.
-We did not log which datasets E2 up-weights, but its reward is the same oracle
-regret, so we expect it to favor the same instances.
+\subsection{Consequences for the reweighting}
+
+The oracle reward favors the lowest-noise MLP cells. Our hypothesis is that these cells hold many
+of the near-noiseless but unlearnable instances. We did not measure the gap or the oracle $R^2$
+per cell, so this is not shown, and it is also possible that these cells are the most learnable
+ones. Either way, the shift did not transfer to the held-out tasks. The GBDT reward favors the
+highest-noise tree cell on a signal of about 0.001 CRPS. Neither shift reaches a set of datasets
+on which training changes the held-out result, and the two settings-level variants differ by
+$0.00000$ on test. The dataset-level reweighting, which can act on individual datasets, does no
+better. We did not log which datasets it up-weights, but since its reward is the same oracle
+regret, we expect it to favor the same instances.
 
 \subsection{Explanations we cannot rule out}\label{sec:alt}
 
-The reference account fits every log we have, but two alternatives remain open.
-(a) \emph{The weights' effect may fade.} Every arm moves CRPS by at most 0.47\%
-in at most 600 steps at lr $10^{-6}$ (synthetic), or with LoRA updates whose best
-checkpoints come at 0--700 steps (real). Byrd and Lipton \cite{byrd2019iw} find that importance weights stop
-mattering as over-parameterized networks train. A short, anchored run may simply
-be too small a perturbation for any weighting to show.
-(b) \emph{There is no positive control.} We never show that a tilt changes
-something measurable, for example a lower held-out loss on the up-weighted
-cells in E3. We did not report per-cell held-out loss. Without that, a null on
-the test tasks cannot separate ``the tilt targeted the wrong data'' from ``the
-tilt did nothing''.
+The account above is consistent with every log we have, but two alternatives remain open. First,
+the effect of the weights may fade. Every configuration moves CRPS by at most 0.47\%, in at most
+600 steps at learning rate $10^{-6}$ on synthetic data, or with LoRA updates whose best
+checkpoints come at 0--700 steps on real data. \citet{byrd2019iw} find that importance weights
+stop mattering as over-parameterized networks train, and a short, anchored run may simply be too
+small a perturbation for any weighting to show. Second, we have no positive control. We never
+show that a reweighting changes something measurable, such as a lower held-out loss on the
+up-weighted cells, and we did not record per-cell held-out loss. Without it, a null result on the
+test tasks cannot distinguish a reweighting that targeted the wrong data from one that did
+nothing.
 
-\section{Lessons}\label{sec:lessons}
+\section{Related Work}\label{sec:related}
 
-\paragraph{A tilt needs an attainable reference.} The reward should measure the
-left-hand term of \eqref{eq:split}, the part a learner could close. Two
-candidates are worth testing. The first is self-regret, the gap to the model's
-own prediction at a larger context. This target is attainable by construction
-and measures how much more data would help. The second is learning progress,
-the recent drop in a dataset's or instance's loss, as in Graves et
-al.\ \cite{graves2017acl} and Prioritized Level Replay \cite{jiang2021plr}.
-Neither is guaranteed to avoid the hard instances. In our learnability probe the
-absolute drop in gap from 512 to 2,048 rows correlates with the gap itself
-(Spearman 0.54), and the hardest quartile has the largest absolute drop (0.043).
-A self-regret reward would therefore also favor hard instances, and it would
-need normalizing (for example, the relative drop) before it targets learnable
-ones.
+\paragraph{Post-training tabular foundation models.} Real-TabPFN \citep{realtabpfn2025} continues
+pretraining TabPFN~v2 on a small curated set of real datasets, with full fine-tuning at a low
+learning rate and an L2-SP anchor, and TabPFN-2.5 \citep{tabpfn25} ships a Real-TabPFN-2.5
+variant that includes regression. TabDPT \citep{tabdpt2025} pretrains on real data from the
+start, and \citet{ftTFM2025} study per-dataset fine-tuning. All of these weight their datasets
+uniformly. Our uniform controls reproduce a small Real-TabPFN-style gain for TabICL-v2 regression,
+and our reweighted configurations test whether targeting adds to it.
+
+\paragraph{Shaping the prior.} Mitra \citep{mitra2025} chooses a fixed mixture of synthetic priors
+offline. O'Prior \citep{bouadi2026shaping} adds stress generators under a fixed curriculum, and
+Structural Coverage \citep{zhao2026coverage} measures which structures a prior covers. APT
+\citep{apt2025} pretrains against adversarial data agents that ascend the model's loss and are
+reset periodically. RTFM \citep{rtfm2025} is the closest prior work. It defines the optimality
+gap of a generator setting as the model's loss minus that of the best of several baselines,
+solves an entropy-constrained maximization over settings whose solution is a softmax, and
+alternates this with fine-tuning TabPFN~v2 on synthetic data. It reports gains for
+classification with MLP SCMs. Our settings-level configurations adapt this approach to
+regression, as described in Section~\ref{sec:estimators}.
+
+\paragraph{Regret-based curricula.} PAIRED \citep{dennis2020paired} rewards an environment
+adversary with regret, because adversaries rewarded with raw loss produce unsolvable
+environments. Prioritized Level Replay \citep{jiang2021plr} resamples procedurally generated
+levels by an estimate of learning potential, and \citet{graves2017acl} choose among task families
+with a bandit driven by learning progress. Both are examples of the attainable-reference rewards
+discussed in Section~\ref{sec:discussion}.
+
+\paragraph{Distributionally robust optimization and reweighting.} The exponential tilt is the
+worst case of KL-constrained DRO \citep{hu2013kl,kuhn2024dro}. Group DRO
+\citep{sagawa2020groupdro} reweights predefined groups and needs strong regularization to
+generalize. CVaR and $\chi^2$-ball DRO use other divergences, and their minibatch gradients carry
+an $O(1/B)$ bias \citep{levy2020largescaledro}. In meta-learning, TR-MAML \citep{collins2020trmaml}
+and DR-MAML \citep{wang2023drmaml} reweight tasks towards the worst case or the CVaR tail, and an
+adversarial task-distribution generator \citep{wang2025arml} trades some average performance for
+worst-case performance. Two results caution against reweighting by hardness: \citet{byrd2019iw}
+find that the effect of importance weights on over-parameterized networks fades over training,
+and \citet{arnold2021uniform} find that uniform sampling over episode difficulty beats hard
+mining.
+
+\paragraph{Hard-example mining.} Difficulty-driven reweighting of examples is a broad family that
+includes online hard-example mining \citep{shrivastava2016ohem}, focal loss \citep{lin2017focal},
+prioritized experience replay \citep{schaul2016prioritized}, and meta-learned example weights
+\citep{ren2018reweight,shu2019metaweightnet}. We reweight whole synthetic datasets rather than
+examples. Boosting shows the failure one would expect from a raw-loss tilt, since AdaBoost
+\citep{freund1997adaboost} drifts onto noisy points \citep{dietterich2000boostingnoise}. Our
+results point to a different failure mode: with a regret reward, the reference itself may carry
+no useful signal.
+
+\section{Discussion}\label{sec:discussion}
+
+The theory in Section~\ref{sec:theory} holds regardless of the reference, and the estimators did
+what they were designed to do. What decides whether the reweighting helps is the reward, and the
+decomposition \eqref{eq:split} says which part of it matters. A useful reward should measure the
+improvable term, the part a learner could close, and two properties follow from our analysis.
+
+\paragraph{An attainable reference.} The reference should represent something the model could
+actually reach. One candidate is self-regret, the gap between the model's prediction and its own
+prediction from a larger context. This target is attainable by construction and measures how
+much more data would help. Another is learning progress, the recent drop in a dataset's or an
+instance's loss, as in \citet{graves2017acl} and Prioritized Level Replay \citep{jiang2021plr}.
+Neither is guaranteed to avoid the hard instances. In our learnability probe the absolute drop
+in gap from 512 to 2,048 rows correlates with the gap itself (Spearman 0.54), and the hardest
+quartile has the largest absolute drop (0.043). A self-regret reward would therefore also favor
+hard instances, and it would need normalizing, for example as a relative drop, before it targets
+learnable ones.
 % src: experiments/paper1/RESULTS.md probe entry (learnability: spearman 0.54;
 %      Q4 0.3863 -> 0.3438 = 0.0425)
 
-\paragraph{Control the instance, not the hyperparameters.} With an ICC of 0.96
-and $R^2\le0.22$ from hyperparameters, a tilt over settings or cells controls
-little of the difficulty. Instance replay, which keeps and re-draws from SCM
-instances found to be hard but learnable, targets the level at which difficulty
-lives.
+\paragraph{Control at the level of instances.} With an intra-class correlation of 0.96 and
+$R^2\le0.22$ from hyperparameters, a reweighting over settings or cells controls little of the
+difficulty. Instance replay, which keeps SCM instances found to be hard but learnable and draws
+new datasets from them, acts at the level at which difficulty lives.
 
-\paragraph{The estimator matters for correctness, not for this conclusion.}
-Per-batch SNIS and the running normalizer reach the same null, and so do the
-dataset-level and cell-level variants. The truncation fix was needed. Without it, one
-batch silently cuts the learning rate by two orders of magnitude for the rest
-of the normalizer's window. Logging $\log\hat Z$, the cap rate and $\hat k$ caught
-this within the first 20 steps.
+\paragraph{The estimator matters for correctness, not for this conclusion.} The per-batch and
+running-normalizer estimators reach the same result, and so do the dataset-level and
+settings-level variants. The truncation was nevertheless necessary: without it, one batch
+silently cuts the learning rate by two orders of magnitude for the rest of the normalizer's
+window. Logging $\log\hat Z$, the cap rate and $\hat k$ caught this within the first 20 steps,
+and we would recommend these diagnostics for any running importance-weighted objective.
 
-\paragraph{Future work.} We plan to test self-regret at a larger context and learning-progress rewards with
-instance replay, on the regimes where the released model loses more often. These
-include non-IID (temporal, grouped) tasks and large tasks whose context must be
-truncated.
+\paragraph{Implications for post-training.} For a strong released model, uniform continued
+training on either real or synthetic data is a reliable, if modest, improvement, and it is the
+baseline any targeted scheme must beat. On small IID regression tasks, where the model already
+loses to trees on only about 10\% of datasets, there is little for a targeted scheme to find. The
+regimes where the released model loses more often, non-IID (temporal, grouped) tasks and large
+tasks whose context must be truncated, are where we plan to test self-regret at a larger context
+and learning-progress rewards with instance replay.
+% src: docs/reports/2026-09-27-post-training-report.md ("Conceptual lessons")
 
 \section{Limitations}\label{sec:limits}
 
-\begin{itemize}
-\item \textbf{One model.} All results are for \texttt{tabicl-regressor-v2}. We
-make no claim about other tabular foundation models or about classification,
-where RTFM reports gains.
-\item \textbf{One test regime.} The test tasks are IID and have at most 10k rows.
-On real data, the model loses to trees on about 10\% of small IID datasets,
-and more often on non-IID and large tasks. Small IID tasks are therefore where a
-tilt has least to gain. Non-IID and large tasks are untested.
-% src: docs/reports/2026-09-27-post-training-report.md ("Conceptual lessons")
-\item \textbf{16 of 17 tasks.} Task 31 is excluded from every comparison because
-its evaluation ran out of memory and the checkpoints were pruned. The reason is
-operational, not methodological. The exclusion is applied identically to every arm and to
-the reference.
-\item \textbf{Small effects.} The uniform gain is about 0.45\%, and its CIs nearly
-touch zero. The synthetic nulls exclude tilt effects larger than about a quarter
-of that gain (CI bounds within $\pm3.7\times10^{-4}$ CRPS), on this test set only.
-\item \textbf{Alternative explanations.} The weights' effect may fade in short,
-low-learning-rate runs, and there is no positive control showing that any tilt
-changed a measurable quantity, such as per-cell held-out loss
-(Section~\ref{sec:alt}). The reference account is the best-supported
-explanation, not a demonstrated cause.
-\item \textbf{Replay batches.} In E1, about half of all batches are synthetic
-replay. The 80\% zero-regret share covers all logged steps, and the logs do not
-say which steps were real.
-\item \textbf{Heavy-tailed E2 weights.} Even after the fix, $\hat k>0.7$ on
-19--61\% of logged steps. Some of E2's weight estimates are in the
-high-variance regime, and truncation biases them towards uniform.
-\item \textbf{E3 pairing.} The E3 arms are paired with their control by seed index
-only, not by identical batches. E1 and E2 share batches within a seed.
-\item \textbf{Early stopping and logging.} Every reported checkpoint is selected on
-validation, not taken at a fixed step. E1 seeds 0--2 log diagnostics only every 500
-steps; seeds 3 and 4 log every 8th step plus a full-run tilt summary, so E1's
-per-step statistics rest on seeds 3 and 4.
-\item \textbf{Probes.} The three probes use the released model at one training
-context. Their numbers come from a single run each and are not part of the
-seeded evaluation.
-\item \textbf{The untruncated run} that documents the instability is a single
-seed, stopped deliberately at step 57 and never evaluated. It illustrates the
-mechanism, not a result.
-\end{itemize}
+All results are for one model, \texttt{tabicl-regressor-v2}, and one test regime, IID tasks with
+at most 10k rows. We make no claim about other tabular foundation models or about classification,
+where RTFM reports gains. On real data the model loses to trees on about 10\% of small IID
+datasets and more often on non-IID and large tasks, so the regime we test is the one where a
+reweighting has least to gain; non-IID and large tasks are untested. One of the 17 test tasks is
+excluded from every comparison for the operational reason given in Section~\ref{sec:eval}, and
+the exclusion is applied identically to every configuration and to the released model.
 % src (limitations): docs/reports/2026-10-05-wrapup-results.md (Limitations)
 
-\begin{thebibliography}{99}
+The effects are small. The uniform gain is about 0.45\% and its confidence intervals nearly touch
+zero, and the synthetic results exclude reweighting effects larger than about a quarter of that
+gain (interval bounds within $\pm3.7\times10^{-4}$ CRPS) on this test set only. The account in
+Section~\ref{sec:analysis} is the best-supported explanation, not a demonstrated cause: the effect
+of the weights may fade in short, low-learning-rate runs, and no positive control shows that any
+reweighting changed a measurable quantity such as per-cell held-out loss.
+
+Several diagnostics are incomplete. In the real-data runs about half of all batches are synthetic
+replay, and the 80\% zero-regret share covers all logged steps without saying which were real.
+Three of the five real-data reweighting seeds log diagnostics only every 500 steps, so per-step
+statistics rest on the other two. Even after the truncation fix, $\hat k>0.7$ on 19--61\% of
+logged steps of the dataset-level oracle reweighting, so some of its weight estimates are in the
+high-variance regime, and truncation biases them towards uniform. The settings-level variants are
+paired with their control by seed index rather than by identical batches. Every reported
+checkpoint is selected on validation rather than taken at a fixed step. The three probes use the
+released model at one training context, come from a single run each, and are not part of the
+seeded evaluation. The untruncated normalizer run is a single seed, stopped deliberately at step
+57 and never evaluated; it illustrates the mechanism rather than providing a result.
+
+\begin{thebibliography}{42}
 \itemsep2pt
 
-\bibitem{muller2022pfn}
-S.~M\"uller, N.~Hollmann, S.~Pineda, J.~Grabocka, F.~Hutter.
-Transformers can do Bayesian inference. \emph{ICLR}, 2022.
+\bibitem[{Arnold et~al.(2021)}]{arnold2021uniform}
+S.~M.~R.~Arnold, G.~S.~Dhillon, A.~Ravichandran, S.~Soatto.
+Uniform sampling over episode difficulty. \emph{NeurIPS}, 2021.
+arXiv:2108.01662.
 
-\bibitem{hollmann2023tabpfn}
-N.~Hollmann, S.~M\"uller, K.~Eggensperger, F.~Hutter.
-TabPFN: A transformer that solves small tabular classification problems in
-a second. \emph{ICLR}, 2023.
-
-\bibitem{hollmann2025tabpfn2}
-N.~Hollmann et al.
-Accurate predictions on small data with a tabular foundation model.
-\emph{Nature}, 637:319--326, 2025.
-
-\bibitem{qu2025tabicl}
-J.~Qu, D.~Holzm\"uller, G.~Varoquaux, M.~Le~Morvan.
-TabICL: A tabular foundation model for in-context learning on large data.
-\emph{ICML}, 2025. arXiv:2502.05564.
-
-\bibitem{tabiclv2}
-J.~Qu, D.~Holzm\"uller, G.~Varoquaux, M.~Le~Morvan.
-TabICLv2: A better, faster, scalable, and open tabular foundation model.
-\emph{ICML}, 2026. arXiv:2602.11139.
-
-\bibitem{apt2025}
-Y.~Wu, D.~L.~Bergman.
-Zero-shot meta-learning for tabular prediction tasks with adversarially
-pre-trained transformer. \emph{ICML}, 2025. arXiv:2502.04573.
-
-\bibitem{rtfm2025}
-M.~Peroni, F.~Le, V.~Sheinin.
-Robust tabular foundation models. AAAI 2026 workshop \emph{Shaping Responsible
-Synthetic Data in the Era of Foundation Models}. arXiv:2512.03307, 2025.
-
-\bibitem{mitra2025}
-X.~Zhang, D.~C.~Maddix, J.~Yin, N.~Erickson, A.~F.~Ansari, B.~Han, S.~Zhang,
-L.~Akoglu, C.~Faloutsos, M.~W.~Mahoney, et al.
-Mitra: Mixed synthetic priors for enhancing tabular foundation models.
-\emph{NeurIPS}, 2025. arXiv:2510.21204.
-
-\bibitem{realtabpfn2025}
-A.~Garg, M.~Ali, N.~Hollmann, L.~Purucker, S.~M\"uller, F.~Hutter.
-Real-TabPFN: Improving tabular foundation models via continued
-pre-training with real-world data. arXiv:2507.03971, 2025.
-
-\bibitem{tabpfn25}
-L.~Grinsztajn, K.~Fl\"oge, O.~Key, F.~Birkel, P.~Jund, B.~Roof, B.~J\"ager,
-D.~Safaric, S.~Alessi, A.~Hayler, et al.
-TabPFN-2.5: Advancing the state of the art in tabular foundation models.
-arXiv:2511.08667, 2025.
-
-\bibitem{tabdpt2025}
-J.~Ma, V.~Thomas, R.~Hosseinzadeh, A.~Labach, H.~Kamkari, J.~C.~Cresswell,
-K.~Golestan, G.~Yu, A.~L.~Caterini, M.~Volkovs.
-TabDPT: Scaling tabular foundation models on real data. \emph{NeurIPS},
-2025. arXiv:2410.18164.
-
-\bibitem{bouadi2026shaping}
+\bibitem[{Bouadi et~al.(2026)}]{bouadi2026shaping}
 M.~Bouadi, N.~Bouarour, V.~Kulkarni, S.~Dubey, A.~Tanna, V.~K.~Sankarapu.
 Shaping the prior: How synthetic task distributions determine tabular
 foundation model quality. arXiv:2605.18971, 2026.
 
-\bibitem{zhao2026coverage}
-H.~Zhao, R.~Thompson, D.~M.~Steinberg, A.~Rahman, E.~V.~Bonilla, C.~S.~Ong.
-From synthetic priors to model behavior: Structural coverage in tabular
-foundation models. arXiv:2609.06912, 2026.
+\bibitem[{Byrd and Lipton(2019)}]{byrd2019iw}
+J.~Byrd, Z.~C.~Lipton.
+What is the effect of importance weighting in deep learning? \emph{ICML},
+2019. arXiv:1812.03372.
 
-\bibitem{ftTFM2025}
-I.~Rubachev, A.~Kotelnikov, N.~Kartashev, A.~Babenko.
-On finetuning tabular foundation models. arXiv:2506.08982, 2025.
+\bibitem[{Christiano et~al.(2017)}]{christiano2017}
+P.~Christiano, J.~Leike, T.~Brown, M.~Martic, S.~Legg, D.~Amodei.
+Deep reinforcement learning from human preferences. \emph{NeurIPS}, 2017.
 
-\bibitem{gneiting2007}
-T.~Gneiting, A.~E.~Raftery.
-Strictly proper scoring rules, prediction, and estimation.
-\emph{JASA}, 102(477):359--378, 2007.
+\bibitem[{Collins et~al.(2020)}]{collins2020trmaml}
+L.~Collins, A.~Mokhtari, S.~Shakkottai.
+Task-robust model-agnostic meta-learning. \emph{NeurIPS}, 2020.
+arXiv:2002.04766.
 
-\bibitem{hu2013kl}
-Z.~Hu, L.~J.~Hong.
-Kullback--Leibler divergence constrained distributionally robust
-optimization. \emph{Optimization Online}, 2013.
-
-\bibitem{kuhn2024dro}
-D.~Kuhn, S.~Shafiee, W.~Wiesemann.
-Distributionally robust optimization.
-\emph{Acta Numerica}, 34:579--804, 2025. arXiv:2411.02549.
-
-\bibitem{donsker1975}
-M.~D.~Donsker, S.~R.~S.~Varadhan.
-Asymptotic evaluation of certain Markov process expectations for large
-time, I. \emph{Comm.\ Pure Appl.\ Math.}, 28(1):1--47, 1975.
-
-\bibitem{danskin1967}
+\bibitem[{Danskin(1967)}]{danskin1967}
 J.~M.~Danskin.
 \emph{The Theory of Max--Min and its Application to Weapons Allocation}.
 Springer, 1967.
 
-\bibitem{kish1965}
-L.~Kish.
-\emph{Survey Sampling}. Wiley, New York, 1965.
-
-\bibitem{kong1992}
-A.~Kong.
-A note on importance sampling using standardized weights.
-Technical Report 348, Department of Statistics, University of Chicago,
-1992.
-
-\bibitem{martino2017}
-L.~Martino, V.~Elvira, F.~Louzada.
-Effective sample size for importance sampling based on discrepancy measures.
-\emph{Signal Processing}, 131:386--401, 2017.
-
-\bibitem{vehtari2015psis}
-A.~Vehtari, D.~Simpson, A.~Gelman, Y.~Yao, J.~Gabry.
-Pareto smoothed importance sampling. \emph{JMLR}, 25(72):1--58, 2024.
-arXiv:1507.02646.
-
-\bibitem{christiano2017}
-P.~Christiano, J.~Leike, T.~Brown, M.~Martic, S.~Legg, D.~Amodei.
-Deep reinforcement learning from human preferences. \emph{NeurIPS}, 2017.
-
-\bibitem{ouyang2022}
-L.~Ouyang et al.
-Training language models to follow instructions with human feedback.
-\emph{NeurIPS}, 2022.
-
-\bibitem{freund1997adaboost}
-Y.~Freund, R.~E.~Schapire.
-A decision-theoretic generalization of on-line learning and an application
-to boosting. \emph{J.\ Computer and System Sciences}, 55(1):119--139, 1997.
-
-\bibitem{dietterich2000boostingnoise}
-T.~G.~Dietterich.
-An experimental comparison of three methods for constructing ensembles of
-decision trees: bagging, boosting, and randomization.
-\emph{Machine Learning}, 40(2):139--157, 2000.
-
-\bibitem{sagawa2020groupdro}
-S.~Sagawa, P.~W.~Koh, T.~B.~Hashimoto, P.~Liang.
-Distributionally robust neural networks for group shifts: On the importance
-of regularization for worst-case generalization. \emph{ICLR}, 2020.
-
-\bibitem{levy2020largescaledro}
-D.~Levy, Y.~Carmon, J.~C.~Duchi, A.~Sidford.
-Large-scale methods for distributionally robust optimization.
-\emph{NeurIPS}, 2020.
-
-\bibitem{dennis2020paired}
+\bibitem[{Dennis et~al.(2020)}]{dennis2020paired}
 M.~Dennis, N.~Jaques, E.~Vinitsky, A.~Bayen, S.~Russell, A.~Critch,
 S.~Levine.
 Emergent complexity and zero-shot transfer via unsupervised environment
 design. \emph{NeurIPS}, 2020. arXiv:2012.02096.
 
-\bibitem{jiang2021plr}
-M.~Jiang, E.~Grefenstette, T.~Rockt\"aschel.
-Prioritized level replay. \emph{ICML}, 2021. arXiv:2010.03934.
+\bibitem[{Dietterich(2000)}]{dietterich2000boostingnoise}
+T.~G.~Dietterich.
+An experimental comparison of three methods for constructing ensembles of
+decision trees: bagging, boosting, and randomization.
+\emph{Machine Learning}, 40(2):139--157, 2000.
 
-\bibitem{graves2017acl}
+\bibitem[{Donsker and Varadhan(1975)}]{donsker1975}
+M.~D.~Donsker, S.~R.~S.~Varadhan.
+Asymptotic evaluation of certain Markov process expectations for large
+time, I. \emph{Comm.\ Pure Appl.\ Math.}, 28(1):1--47, 1975.
+
+\bibitem[{Freund and Schapire(1997)}]{freund1997adaboost}
+Y.~Freund, R.~E.~Schapire.
+A decision-theoretic generalization of on-line learning and an application
+to boosting. \emph{J.\ Computer and System Sciences}, 55(1):119--139, 1997.
+
+\bibitem[{Garg et~al.(2025)}]{realtabpfn2025}
+A.~Garg, M.~Ali, N.~Hollmann, L.~Purucker, S.~M\"uller, F.~Hutter.
+Real-TabPFN: Improving tabular foundation models via continued
+pre-training with real-world data. arXiv:2507.03971, 2025.
+
+\bibitem[{Gneiting and Raftery(2007)}]{gneiting2007}
+T.~Gneiting, A.~E.~Raftery.
+Strictly proper scoring rules, prediction, and estimation.
+\emph{JASA}, 102(477):359--378, 2007.
+
+\bibitem[{Graves et~al.(2017)}]{graves2017acl}
 A.~Graves, M.~G.~Bellemare, J.~Menick, R.~Munos, K.~Kavukcuoglu.
 Automated curriculum learning for neural networks. \emph{ICML}, 2017.
 arXiv:1704.03003.
 
-\bibitem{collins2020trmaml}
-L.~Collins, A.~Mokhtari, S.~Shakkottai.
-Task-robust model-agnostic meta-learning. \emph{NeurIPS}, 2020.
-arXiv:2002.04766.
+\bibitem[{Grinsztajn et~al.(2025)}]{tabpfn25}
+L.~Grinsztajn, K.~Fl\"oge, O.~Key, F.~Birkel, P.~Jund, B.~Roof, B.~J\"ager,
+D.~Safaric, S.~Alessi, A.~Hayler, et al.
+TabPFN-2.5: Advancing the state of the art in tabular foundation models.
+arXiv:2511.08667, 2025.
 
-\bibitem{wang2023drmaml}
-Q.~Wang, Y.~Lv, Y.~Feng, Z.~Xie, J.~Huang.
-A simple yet effective strategy to robustify the meta learning paradigm.
-\emph{NeurIPS}, 2023. arXiv:2310.00708.
+\bibitem[{Hollmann et~al.(2023)}]{hollmann2023tabpfn}
+N.~Hollmann, S.~M\"uller, K.~Eggensperger, F.~Hutter.
+TabPFN: A transformer that solves small tabular classification problems in
+a second. \emph{ICLR}, 2023.
 
-\bibitem{wang2025arml}
-C.~Wang, Y.~Lv, Y.~Mao, Y.~Qu, Y.~Xu, X.~Ji.
-Robust fast adaptation from adversarially explicit task distribution
-generation. \emph{KDD}, 2025. arXiv:2407.19523.
+\bibitem[{Hollmann et~al.(2025)}]{hollmann2025tabpfn2}
+N.~Hollmann et al.
+Accurate predictions on small data with a tabular foundation model.
+\emph{Nature}, 637:319--326, 2025.
 
-\bibitem{arnold2021uniform}
-S.~M.~R.~Arnold, G.~S.~Dhillon, A.~Ravichandran, S.~Soatto.
-Uniform sampling over episode difficulty. \emph{NeurIPS}, 2021.
-arXiv:2108.01662.
+\bibitem[{Hu and Hong(2013)}]{hu2013kl}
+Z.~Hu, L.~J.~Hong.
+Kullback--Leibler divergence constrained distributionally robust
+optimization. \emph{Optimization Online}, 2013.
 
-\bibitem{byrd2019iw}
-J.~Byrd, Z.~C.~Lipton.
-What is the effect of importance weighting in deep learning? \emph{ICML},
-2019. arXiv:1812.03372.
+\bibitem[{Jiang et~al.(2021)}]{jiang2021plr}
+M.~Jiang, E.~Grefenstette, T.~Rockt\"aschel.
+Prioritized level replay. \emph{ICML}, 2021. arXiv:2010.03934.
 
-\bibitem{shrivastava2016ohem}
+\bibitem[{Kish(1965)}]{kish1965}
+L.~Kish.
+\emph{Survey Sampling}. Wiley, New York, 1965.
+
+\bibitem[{Kong(1992)}]{kong1992}
+A.~Kong.
+A note on importance sampling using standardized weights.
+Technical Report 348, Department of Statistics, University of Chicago,
+1992.
+
+\bibitem[{Kuhn et~al.(2025)}]{kuhn2024dro}
+D.~Kuhn, S.~Shafiee, W.~Wiesemann.
+Distributionally robust optimization.
+\emph{Acta Numerica}, 34:579--804, 2025. arXiv:2411.02549.
+
+\bibitem[{Levy et~al.(2020)}]{levy2020largescaledro}
+D.~Levy, Y.~Carmon, J.~C.~Duchi, A.~Sidford.
+Large-scale methods for distributionally robust optimization.
+\emph{NeurIPS}, 2020.
+
+\bibitem[{Lin et~al.(2017)}]{lin2017focal}
+T.-Y.~Lin, P.~Goyal, R.~Girshick, K.~He, P.~Doll\'ar.
+Focal loss for dense object detection. \emph{ICCV}, 2017.
+
+\bibitem[{Ma et~al.(2025)}]{tabdpt2025}
+J.~Ma, V.~Thomas, R.~Hosseinzadeh, A.~Labach, H.~Kamkari, J.~C.~Cresswell,
+K.~Golestan, G.~Yu, A.~L.~Caterini, M.~Volkovs.
+TabDPT: Scaling tabular foundation models on real data. \emph{NeurIPS},
+2025. arXiv:2410.18164.
+
+\bibitem[{Martino et~al.(2017)}]{martino2017}
+L.~Martino, V.~Elvira, F.~Louzada.
+Effective sample size for importance sampling based on discrepancy measures.
+\emph{Signal Processing}, 131:386--401, 2017.
+
+\bibitem[{M\"uller et~al.(2022)}]{muller2022pfn}
+S.~M\"uller, N.~Hollmann, S.~Pineda, J.~Grabocka, F.~Hutter.
+Transformers can do Bayesian inference. \emph{ICLR}, 2022.
+
+\bibitem[{Ouyang et~al.(2022)}]{ouyang2022}
+L.~Ouyang et al.
+Training language models to follow instructions with human feedback.
+\emph{NeurIPS}, 2022.
+
+\bibitem[{Peroni et~al.(2025)}]{rtfm2025}
+M.~Peroni, F.~Le, V.~Sheinin.
+Robust tabular foundation models. AAAI 2026 workshop \emph{Shaping Responsible
+Synthetic Data in the Era of Foundation Models}. arXiv:2512.03307, 2025.
+
+\bibitem[{Qu et~al.(2025)}]{qu2025tabicl}
+J.~Qu, D.~Holzm\"uller, G.~Varoquaux, M.~Le~Morvan.
+TabICL: A tabular foundation model for in-context learning on large data.
+\emph{ICML}, 2025. arXiv:2502.05564.
+
+\bibitem[{Qu et~al.(2026)}]{tabiclv2}
+J.~Qu, D.~Holzm\"uller, G.~Varoquaux, M.~Le~Morvan.
+TabICLv2: A better, faster, scalable, and open tabular foundation model.
+\emph{ICML}, 2026. arXiv:2602.11139.
+
+\bibitem[{Ren et~al.(2018)}]{ren2018reweight}
+M.~Ren, W.~Zeng, B.~Yang, R.~Urtasun.
+Learning to reweight examples for robust deep learning. \emph{ICML}, 2018.
+
+\bibitem[{Rubachev et~al.(2025)}]{ftTFM2025}
+I.~Rubachev, A.~Kotelnikov, N.~Kartashev, A.~Babenko.
+On finetuning tabular foundation models. arXiv:2506.08982, 2025.
+
+\bibitem[{Sagawa et~al.(2020)}]{sagawa2020groupdro}
+S.~Sagawa, P.~W.~Koh, T.~B.~Hashimoto, P.~Liang.
+Distributionally robust neural networks for group shifts: On the importance
+of regularization for worst-case generalization. \emph{ICLR}, 2020.
+
+\bibitem[{Schaul et~al.(2016)}]{schaul2016prioritized}
+T.~Schaul, J.~Quan, I.~Antonoglou, D.~Silver.
+Prioritized experience replay. \emph{ICLR}, 2016.
+
+\bibitem[{Shrivastava et~al.(2016)}]{shrivastava2016ohem}
 A.~Shrivastava, A.~Gupta, R.~Girshick.
 Training region-based object detectors with online hard example mining.
 \emph{CVPR}, 2016. arXiv:1604.03540.
 
-\bibitem{lin2017focal}
-T.-Y.~Lin, P.~Goyal, R.~Girshick, K.~He, P.~Doll\'ar.
-Focal loss for dense object detection. \emph{ICCV}, 2017.
-
-\bibitem{schaul2016prioritized}
-T.~Schaul, J.~Quan, I.~Antonoglou, D.~Silver.
-Prioritized experience replay. \emph{ICLR}, 2016.
-
-\bibitem{ren2018reweight}
-M.~Ren, W.~Zeng, B.~Yang, R.~Urtasun.
-Learning to reweight examples for robust deep learning. \emph{ICML}, 2018.
-
-\bibitem{shu2019metaweightnet}
+\bibitem[{Shu et~al.(2019)}]{shu2019metaweightnet}
 J.~Shu, Q.~Xie, L.~Yi, Q.~Zhao, S.~Zhou, Z.~Xu, D.~Meng.
 Meta-Weight-Net: Learning an explicit mapping for sample weighting.
 \emph{NeurIPS}, 2019.
+
+\bibitem[{Vehtari et~al.(2024)}]{vehtari2015psis}
+A.~Vehtari, D.~Simpson, A.~Gelman, Y.~Yao, J.~Gabry.
+Pareto smoothed importance sampling. \emph{JMLR}, 25(72):1--58, 2024.
+arXiv:1507.02646.
+
+\bibitem[{Wang et~al.(2025)}]{wang2025arml}
+C.~Wang, Y.~Lv, Y.~Mao, Y.~Qu, Y.~Xu, X.~Ji.
+Robust fast adaptation from adversarially explicit task distribution
+generation. \emph{KDD}, 2025. arXiv:2407.19523.
+
+\bibitem[{Wang et~al.(2023)}]{wang2023drmaml}
+Q.~Wang, Y.~Lv, Y.~Feng, Z.~Xie, J.~Huang.
+A simple yet effective strategy to robustify the meta learning paradigm.
+\emph{NeurIPS}, 2023. arXiv:2310.00708.
+
+\bibitem[{Wu and Bergman(2025)}]{apt2025}
+Y.~Wu, D.~L.~Bergman.
+Zero-shot meta-learning for tabular prediction tasks with adversarially
+pre-trained transformer. \emph{ICML}, 2025. arXiv:2502.04573.
+
+\bibitem[{Zhang et~al.(2025)}]{mitra2025}
+X.~Zhang, D.~C.~Maddix, J.~Yin, N.~Erickson, A.~F.~Ansari, B.~Han, S.~Zhang,
+L.~Akoglu, C.~Faloutsos, M.~W.~Mahoney, et al.
+Mitra: Mixed synthetic priors for enhancing tabular foundation models.
+\emph{NeurIPS}, 2025. arXiv:2510.21204.
+
+\bibitem[{Zhao et~al.(2026)}]{zhao2026coverage}
+H.~Zhao, R.~Thompson, D.~M.~Steinberg, A.~Rahman, E.~V.~Bonilla, C.~S.~Ong.
+From synthetic priors to model behavior: Structural coverage in tabular
+foundation models. arXiv:2609.06912, 2026.
 
 \end{thebibliography}
 
 \clearpage
 \appendix
 
-\section{Per-seed weight diagnostics}\label{app:diag}
+\section{Training recipes}\label{app:recipe}
 
-Tables~\ref{tab:e2diag} and~\ref{tab:e3diag} give the per-seed
-diagnostics summarized in Sections~\ref{sec:e2} and~\ref{sec:e3}.
+\paragraph{Real data.} LoRA of rank 16 on the released weights; each batch drawn wholly from the
+synthetic prior with probability 0.5 and from the real corpus otherwise; learning rate
+$10^{-4}$; batch size 4; 1,024 rows per dataset; at most 4,000 steps; early-stopping patience of
+8 validation checks. The regret reweighting uses CatBoost with a Gaussian predictive
+distribution as reference, cross-fitted and clamped at zero, with per-batch self-normalized
+weights at $\ESS=B/2$.
+
+\paragraph{Synthetic data.} Full fine-tuning with an L2-SP penalty of 0.003 towards the released
+weights; learning rate $10^{-6}$; batch size 16; 512 rows per dataset; 16 oracle draws per target
+for the oracle reward; at most 600 steps; patience of 3 validation checks. The running normalizer
+uses $\beta=4.142$, calibrated once for $\ESS$ of about half on a pool of 64 batches (1,024
+datasets), window $a=1/64$ and cap $c=20$. The settings-level variants use 12 cells, a moving
+average of weight 0.1 for the per-cell regret, and an effective number of cells of $K/2$; their
+GBDT reward is the better of CatBoost and histogram gradient boosting.
+
+\paragraph{Common.} Cosine learning-rate schedule with 100 warm-up steps; validation every 100
+steps on the seven held-out tasks of OpenML suite 335; the best validation checkpoint is kept,
+including step 0.
+% src: experiments/paper1/configs.py (_FULL_SPECS); docs/reports/2026-10-05-wrapup-results.md
+%      (Setup); src/tabzz/priors/replay_prior.py; src/tabzz/priors/running_tilt.py;
+%      src/tabzz/training/scheme/adversaries.py
+
+\section{Pipeline validation and earlier pilots}\label{app:pilot}
+
+\paragraph{Pipeline check.} At learning rate 0 the path from checkpoint to evaluation reproduces
+the released model (0.2561 against 0.2562 on the original seven-task test set, and 0.3470 on the
+17 tasks).
+% src: docs/reports/2026-09-27-post-training-report.md, finding 1 (gate G1)
+
+\paragraph{Audit.} An audit before the runs reported here found that no earlier reweighting
+result in this project had actually tested the method. With $\beta$ fixed at 1 on regrets of
+about 0.03, the tilt had $\ESS\approx0.997$ and was effectively uniform; post-training re-used
+cached batches and memorized them; and the evaluation could only resolve effects of about 0.054
+CRPS. Every run in this paper comes after the fixes: each step draws a fresh batch, $\beta$ comes
+from the ESS rule or a fixed calibration, and the statistics are task-level.
+% src: docs/design/2026-09-24-d1-audit-and-reset-design.md, Section 1
+
+\paragraph{Pilot on a small real set.} An earlier pilot trained on only the 10 development tasks
+of OpenML suite 335. It made test CRPS worse ($+0.0072$ at learning rate $3\cdot10^{-6}$,
+$p=0.03$), and validation loss rose from the first check. Synthetic replay with LoRA reduced the
+validation damage from $+12.8\%$ to $+0.3\%$ but still did not beat the released model. More real
+data, the 105-dataset corpus, was what turned continued training into a gain.
+% src: docs/reports/2026-09-27-post-training-report.md, findings 2-3
+
+\section{Per-seed diagnostics}\label{app:diag}
+
+Tables~\ref{tab:e1diag}, \ref{tab:e2diag} and~\ref{tab:e3diag} give the per-seed diagnostics
+summarized in Sections~\ref{sec:real}, \ref{sec:dataset} and~\ref{sec:e3}.
 
 \begin{table}[ht]
 \centering\small
-\caption{E2 weight diagnostics per seed (logged steps), $\beta=4.142$ throughout.
-$w_{\max}$ is the largest weight relative to uniform.}
+\caption{Real-data regret reweighting, per seed. Seeds 0--2 log a record only every 500 steps,
+so their fraction of reweighted steps is not available and their mean ESS rests on one or two
+records. $\beta$ statistics are over steps with nonzero $\beta$.}
+\label{tab:e1diag}
+% src: docs/reports/2026-10-05-wrapup-results.md (E1 diagnostics table);
+%      runs/wrapup/corpus_tilt/logs/
+\begin{tabular}{crrrrr}
+\toprule
+Seed & Steps reweighted & Mean ESS & $\beta$ median & $\beta$ max & Best step \\
+\midrule
+0 & n/a & 0.750 (2 records) & n/a & 72.7 & 300 \\
+1 & n/a & 1.000 (1 record) & n/a & n/a & 0 \\
+2 & n/a & 0.500 (1 record) & n/a & 45.2 & 0 \\
+3 & 122/600 (20.3\%) & 0.899 & 41.6 & 1,015 & 0 \\
+4 & 184/1000 (18.4\%) & 0.909 & 101.3 & 5,762 & 200 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[ht]
+\centering\small
+\caption{Dataset-level oracle reweighting with the running normalizer, per seed (logged steps),
+$\beta=4.142$ throughout. $w_{\max}$ is the largest weight relative to uniform.}
 \label{tab:e2diag}
 % src: docs/reports/2026-10-05-wrapup-results.md (E2 weight diagnostics table);
 %      runs/wrapup/synth_oracle_tilt_rn/logs/lr1e-06_g0.003_s{0..4}_train.log
 \begin{tabular}{crrrrcr}
 \toprule
-seed & $w_{\max}$ med / max & cap fired & $\hat k$ med & $\hat k>0.7$ & $\log\hat Z$ range & best step \\
+Seed & $w_{\max}$ med.\ / max & Cap fired & $\hat k$ med. & $\hat k>0.7$ & $\log\hat Z$ range & Best step \\
 \midrule
 0 & 3.52 / 19.68 & 1/64 & 0.23 & 12/63 (19\%) & [0.907, 0.999] & 200 \\
 1 & 3.17 / 19.69 & 2/77 & 1.27 & 46/76 (61\%) & [0.907, 1.086] & 300 \\
@@ -1181,26 +1214,85 @@ seed & $w_{\max}$ med / max & cap fired & $\hat k$ med & $\hat k>0.7$ & $\log\ha
 
 \begin{table}[ht]
 \centering\small
-\caption{E3 diagnostics per seed: final entropy of $\pi$ as a share of $\log 12$,
-the top cell and its share, and the share of logged steps with zero clamped regret.}
+\caption{Settings-level reweighting, per seed: final entropy of $\pi$ as a share of $\log 12$,
+the cell with the largest share and that share, the share of logged steps with zero clamped
+regret, and the best validation step. Cells are named by noise tercile and, for MLP cells,
+initialization-scale tercile.}
 \label{tab:e3diag}
 % src: docs/reports/2026-10-05-wrapup-results.md (E3 diagnostics tables);
 %      runs/wrapup/synth_rtfm_{oracle,gbdt}/logs/
-\begin{tabular}{c lll lll}
+%      cell names: mlp_n0_i0 / mlp_n0_i1 / mlp_n0_i2 = MLP, low noise, low / mid / high init;
+%      tree_n2 = tree, high noise
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{c llll llll}
 \toprule
-& \multicolumn{3}{c}{E3b (oracle reward)} & \multicolumn{3}{c}{E3a (GBDT reward)} \\
-\cmidrule(lr){2-4}\cmidrule(lr){5-7}
-seed & entropy & top cell & zero-regret & entropy & top cell & zero-regret \\
+& \multicolumn{4}{c}{Oracle regret} & \multicolumn{4}{c}{GBDT regret} \\
+\cmidrule(lr){2-5}\cmidrule(lr){6-9}
+Seed & Entropy & Top cell (share) & Zero regret & Best & Entropy & Top cell (share) & Zero regret & Best \\
 \midrule
-0 & 79\% & \texttt{mlp\_n0\_i1} (25\%) & 0/87 & 85\% & \texttt{tree\_n2} (34\%) & 35/77 (45\%) \\
-1 & 88\% & \texttt{mlp\_n0\_i1} (36\%) & 0/77 & 84\% & \texttt{tree\_n2} (31\%) & 49/77 (64\%) \\
-2 & 88\% & \texttt{mlp\_n0\_i0} (36\%) & 0/77 & 88\% & \texttt{tree\_n2} (36\%) & 38/75 (51\%) \\
-3 & 84\% & \texttt{mlp\_n0\_i2} (30\%) & 0/77 & 87\% & \texttt{tree\_n2} (35\%) & 44/77 (57\%) \\
-4 & 83\% & \texttt{mlp\_n0\_i2} (30\%) & 0/77 & 83\% & \texttt{tree\_n2} (27\%) & 37/77 (48\%) \\
+0 & 79\% & MLP, low noise, mid init.\ (25\%) & 0/87 & 200 & 85\% & tree, high noise (34\%) & 35/77 (45\%) & 400 \\
+1 & 88\% & MLP, low noise, mid init.\ (36\%) & 0/77 & 500 & 84\% & tree, high noise (31\%) & 49/77 (64\%) & 600 \\
+2 & 88\% & MLP, low noise, low init.\ (36\%) & 0/77 & 500 & 88\% & tree, high noise (36\%) & 38/75 (51\%) & 200 \\
+3 & 84\% & MLP, low noise, high init.\ (30\%) & 0/77 & 500 & 87\% & tree, high noise (35\%) & 44/77 (57\%) & 500 \\
+4 & 83\% & MLP, low noise, high init.\ (30\%) & 0/77 & 400 & 83\% & tree, high noise (27\%) & 37/77 (48\%) & 400 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\section{Probe protocols}\label{app:probes}
+
+All three probes score the released model against the cause-conditional oracle on fresh
+instances of the synthetic prior, on a local GPU. The gap is $\ltheta-\lorc$, unclamped unless
+stated otherwise.
+% src: experiments/paper1/RESULTS.md, entry "Probes of the oracle regret gap
+%      (2026-09-29/30; recorded 2026-10-05)"
+
+\paragraph{Difficulty.} 300 SCM instances, each redrawn three times with fresh causes and noise
+(300 of 300 valid). The mean gap is 0.140, with a between-instance standard deviation of 0.163
+and a within-instance standard deviation of 0.022, which gives the intra-class correlation of
+0.959 in Table~\ref{tab:probes}. By generator, non-causal MLP instances ($n=109$) have a mean gap
+of 0.204 and ICC 0.958, causal MLP instances ($n=110$) 0.104 and 0.969, and tree instances
+($n=81$) 0.104 and 0.887. The hyperparameter regressions use gradient boosting and ridge with
+cross-validation; after the initialization and noise scales, the next most important
+hyperparameters are the MLP dropout probability (0.11), the hidden dimension (0.10), the number
+of features (0.07) and the tree indicator (0.07).
+% src: difficulty_probe --instances 300 --reps 3, commit ae6af62 (gap mean 0.1403,
+%      between sd 0.1627, within sd 0.0222)
+
+\paragraph{Learnability.} 200 instances of 2,304 rows (all valid), scored with contexts of 128, 512
+and 2,048 rows and split into quartiles by the gap at 512 rows (Table~\ref{tab:learn}).
+
+\begin{table}[ht]
+\centering\small
+\caption{Learnability probe: mean oracle gap by context size.}
+\label{tab:learn}
+% src: learnability_probe --instances 200, commit 4035dc6
+\begin{tabular}{lrrrr}
+\toprule
+Group & $n=128$ & $n=512$ & $n=2048$ & Shrinkage 128$\to$2048 \\
+\midrule
+all instances & 0.1887 & 0.1446 & 0.1207 & 36\% \\
+easiest quartile & 0.0221 & $-0.0049$ & $-0.0106$ & 148\% \\
+second quartile & 0.0841 & 0.0402 & 0.0252 & 70\% \\
+third quartile & 0.2152 & 0.1569 & 0.1246 & 42\% \\
+hardest quartile & 0.4335 & 0.3863 & 0.3438 & 21\% \\
+MLP non-causal (72) & 0.2491 & 0.2031 & 0.1818 & 27\% \\
+MLP causal (56) & 0.1659 & 0.1276 & 0.1062 & 36\% \\
+tree (72) & 0.1461 & 0.0994 & 0.0710 & 51\% \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-
+\paragraph{Hardness.} 400 instances with a 512-row context. For each instance we record the
+oracle's $R^2$ and CRPS, the $R^2$ of a random forest, $k$-nearest neighbours, a linear model and
+TabICL, and properties of the target (skewness, kurtosis, heteroscedasticity, nonlinearity,
+share of unique values). The oracle $R^2$ has the strongest rank correlation with the gap (0.72),
+followed by the oracle CRPS ($-0.67$); the learners' $R^2$ values correlate only weakly (random
+forest 0.21, $k$-NN 0.22, linear 0.12, TabICL 0.12). A gradient-boosting model on all properties
+predicts the gap with cross-validated $R^2$ of 0.908, and 0.907 without the TabICL-derived
+properties; its most important inputs are the oracle $R^2$ (0.52) and the random-forest $R^2$
+(0.30).
+% src: hardness_probe --instances 400, commit 4035dc6 (Spearman table; CV R2 0.908 / 0.907;
+%      importances orc_r2 0.52, rf_r2 0.30)
 
 \end{document}
