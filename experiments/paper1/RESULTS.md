@@ -499,9 +499,12 @@ before the Ẑ update, 5 seeds, seeds 3–4 new for the uniform control):**
 
 The running-normalizer fix does not change the verdict: the pre-fix (per-batch SNIS) and
 post-fix tilts both land on the same null against uniform. The instability the fix targets is
-real — `logs/s0_train_untruncated_z.log` (the first, buggy run) shows log_z jumping 0.964 →
-5.713 between steps 9 and 17 after one high-reward batch, with w_max hitting the 20× cap and
-every later weight collapsing to ~1/50–1/100 of uniform. Post-fix, w_max sits near the cap in
+real — `logs/s0_train_untruncated_z.log` concatenates two attempts: the first crashed on an
+unrelated device-placement bug right after the step-0 validation, before any training step;
+the second ran steps 1–57 and was stopped deliberately (SIGTERM) once the instability below
+was visible, to apply the fix — it did not crash. It shows log_z jumping 0.964 → 5.713 between
+steps 9 and 17 after one high-reward batch, with w_max hitting the 20× cap and every later
+weight collapsing to ~1/50–1/100 of uniform. Post-fix, w_max sits near the cap in
 every seed (median 3.0–3.5, max 19.3–19.7), cap_frac > 0 on 1.3–3.9% of steps, khat (PSIS)
 exceeds 0.7 on 19–61% of steps (seed-dependent), and log_z stays in [0.89, 1.09] throughout.
 Best val step is never 0. Mean coverage (cov50/80/95) is unchanged by the tilt (0.518/0.821/0.956
@@ -521,6 +524,10 @@ cells-uniform control, same base cell distribution):**
 | E3b − E3a | +0.00000 | — | [−0.00025, +0.00025] | 0.993 | 62% |
 | E2 (tilt_rn) − E3b (anchored vs. unanchored, same oracle reward) | −0.00002 | — | [−0.00024, +0.00020] | 0.859 | 50% |
 
+(E3's two arms are paired with the cells-uniform control by seed index only — each arm draws
+its own batch stream, unlike E2, which shares a batch stream with its uniform control. The
+E2-vs-E3b row is a one-off `paired_task_level` call, not part of `final_stats.py`.)
+
 Both RTFM-style arms are indistinguishable from the cells-uniform control, from each other, and
 from E2. π never collapses (final entropy 79–88% of the 12-cell max in every seed, both arms).
 **E3b (oracle) consistently concentrates on the lowest-noise MLP cells** (`mlp_n0_*`, 25–36%,
@@ -528,7 +535,7 @@ all 5 seeds) — oracle regret is never exactly zero, but the cells it rewards m
 learnable, not the hardest, ones. **E3a (GBDT) consistently concentrates on the highest-noise
 tree cells** (`tree_n2`, 27–36%, all 5 seeds), but `gbar_tree_n2` (0.0008–0.0016) is the same
 order of magnitude as every other cell's `gbar` — the signal is ~0.001 CRPS, i.e. noise. GBDT
-regret is exactly zero on 46–64% of logged steps. Both arms' identical eval outcome, despite
+regret is exactly zero on 45–64% of logged steps. Both arms' identical eval outcome, despite
 concentrating on opposite ends of the noise spectrum, is consistent with neither reward
 carrying real signal. Calibration is unchanged (cov50/80/95 ≈ 0.511–0.512/0.816–0.818/
 0.955–0.956 for both arms, vs. 0.514/0.817/0.955 for the control).
@@ -538,8 +545,10 @@ carrying real signal. Calibration is unchanged (cov50/80/95 ≈ 0.511–0.512/0.
 Continued training helps a little from either real or synthetic data (−0.43% to −0.47%, 5
 seeds, all p < 0.05). No weighting scheme — real-data regret, synthetic oracle regret with an
 anchored running-normalizer tilt, or either RTFM-style unanchored cell tilt (GBDT or oracle
-reward) — beats its matched uniform control; on real data the tilt is worse. The CIs on the
-synthetic-arm comparisons are tight enough (≤0.0005 wide) to rule out a meaningful effect in
-either direction. The real-data SFT tilt and the synthetic oracle/RTFM tilts are all closed as
-headlines; see the report for the full diagnosis (GBDT regret ≈ 0, oracle regret rewards
-learnable not hard data, tiny real-data regrets blow up β).
+reward) — beats its matched uniform control; on real data the tilt is measurably worse
+(+0.26%, p = 0.019). On synthetic data every tilt-vs-uniform comparison is a true null, with
+CIs tight enough to rule out a meaningful effect in either direction: ≤0.0007 wide for the old
+SNIS tilt (0.00062) and E2 (0.00066), ≤0.0004 wide for E3a (0.00029) and E3b (0.00038). The
+real-data SFT tilt and the synthetic oracle/RTFM tilts are all closed as headlines; see the
+report for the full diagnosis (GBDT regret ≈ 0, oracle regret rewards learnable not hard data,
+tiny real-data regrets blow up β).

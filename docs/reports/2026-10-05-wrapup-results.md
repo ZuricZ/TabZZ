@@ -17,8 +17,8 @@ single-pair CLI). Raw data: `runs/wrapup/<arm>/` (gitignored). Design:
    controls: every diff is under 0.0001 CRPS, every p > 0.75.
 3. **Fixing the normalizer bug did not change the verdict.** The old per-batch-SNIS tilt and
    the new running-normalizer tilt both land on the same null (diff ≈ +0.00004, p ≈ 0.8–0.9,
-   vs. uniform). The instability was real — in the first (buggy) E2 run the log-normalizer
-   jumped from 0.98 to 5.71 in eight steps and crushed every later weight to about 1/100th of
+   vs. uniform). The instability was real — in the first (buggy) E2 attempt the log-normalizer
+   jumped from 0.96 to 5.71 in eight steps and crushed every later weight to about 1/100th of
    uniform — but correcting it changes the number in the fourth decimal place, not the
    conclusion.
 4. **Anchoring and granularity do not matter either.** E2 (per-dataset, anchored) and E3b
@@ -31,8 +31,8 @@ single-pair CLI). Raw data: `runs/wrapup/<arm>/` (gitignored). Design:
    model beats the regret reference on about 80% of batches, so the tiny remaining nonzero
    regrets (~0.006) send β to the 7–5,700 range and the weights chase reference noise. Tight
    CIs across all three experiments rule out a meaningful effect either way.
-6. **Calibration is unaffected.** Mean cov50/cov80/cov95 are the same (±0.004) across every
-   synthetic arm, tilted or not.
+6. **Calibration is unaffected.** Mean cov50/cov80/cov95 span at most 0.007 across all five
+   synthetic arms, and each tilt is within 0.003 of its own uniform control.
 
 ## Setup
 
@@ -61,7 +61,11 @@ single-pair CLI). Raw data: `runs/wrapup/<arm>/` (gitignored). Design:
   `s_synth_rtfm_oracle` (reward = oracle regret, E3b), 5 seeds each, compared against
   `s_synth_cells_uniform` (same base cell distribution, uniform over cells, no adversary) —
   the apples-to-apples control, since `s_synth_uniform_full` samples datasets directly rather
-  than drawing a cell first.
+  than drawing a cell first. Unlike E2 (each tilt seed draws the same batch stream as its
+  uniform seed), **the E3 arms are paired with the cells-uniform control by seed index only**:
+  seed 0 of `s_synth_rtfm_oracle` is compared with seed 0 of `s_synth_cells_uniform`, and so
+  on, but each arm draws its own stream from the training generator, so within a seed the two
+  arms do not see identical batches.
 
 All diffs below are **arm − reference**; negative is better (lower CRPS). CIs are 95% t-intervals
 over the 16 tasks.
@@ -147,8 +151,12 @@ calibrated once):
   0.515/0.818/0.956 for uniform — no difference.
 
 **The untruncated run (`logs/s0_train_untruncated_z.log`, the first, buggy version, pre-fix).**
-It crashed on an unrelated device-placement bug shortly after the instability, which is why only
-one seed's worth of this version exists:
+This one log file concatenates two attempts, back to back. The first attempt crashed on an
+unrelated device-placement bug (`RuntimeError: indices should be either on cpu or on the same
+device...`) right after validating at step 0, before any training step ran. The second attempt
+is the one that shows the instability: it ran steps 1–57, and once that instability was visible
+we sent it SIGTERM deliberately (`signal 15: checkpointing at the next refresh boundary, then
+exiting`) to stop it cleanly and apply the truncation fix — **it did not crash.**
 
 - log_z jumped from 0.964 (step 9) to 5.713 (step 17) after a single high-reward batch
   (excess = 0.347, g_w = 3.03) — an 8-step, e^4.7 ≈ 110× jump in the normalizer.
@@ -174,6 +182,9 @@ one seed's worth of this version exists:
 | cells-uniform − synth uniform (base-distribution effect) | +0.00008 | +0.02% | [−0.00010, +0.00026] | 0.355 | 38% |
 | E2 (tilt_rn) − E3b (anchored vs. unanchored, same oracle reward) | −0.00002 | — | [−0.00024, +0.00020] | 0.859 | 50% |
 
+(The E2-vs-E3b row is not produced by `final_stats.py`; it is a one-off comparison, computed by
+calling the same `paired_task_level` function directly on the two arms' filtered eval frames.)
+
 Both RTFM-style arms are indistinguishable from the cells-uniform control, from each other, and
 from E2's anchored, per-dataset tilt on the same oracle reward. Drawing one cell per batch instead
 of sampling datasets directly (cells-uniform vs. synth-uniform) also makes no difference. Every
@@ -196,7 +207,7 @@ wide).
 
 | seed | final entropy / max | top cell (share) | zero-regret steps | best val step |
 |---|---|---|---|---|
-| 0 | 2.12 / 2.49 (85%) | tree_n2 (34%) | 35/77 (46%) | 400 |
+| 0 | 2.12 / 2.49 (85%) | tree_n2 (34%) | 35/77 (45%) | 400 |
 | 1 | 2.09 / 2.49 (84%) | tree_n2 (31%) | 49/77 (64%) | 600 |
 | 2 | 2.18 / 2.49 (88%) | tree_n2 (36%) | 38/75 (51%) | 200 (early stop) |
 | 3 | 2.16 / 2.49 (87%) | tree_n2 (35%) | 44/77 (57%) | 500 |
@@ -214,7 +225,7 @@ wide).
   all 5 seeds — a strikingly consistent pattern — but `gbar_tree_n2` (0.0008–0.0016) is the same
   order of magnitude as every other cell's `gbar` (0.0004–0.0013). The "signal" the tilt
   concentrates on is about 0.001 CRPS, consistent with noise, not a real difficulty gap.
-- GBDT regret is exactly zero (model already beats the best GBDT) on 46–64% of logged steps —
+- GBDT regret is exactly zero (model already beats the best GBDT) on 45–64% of logged steps —
   smaller than the ~80% seen on the real corpus in E1, but still roughly half of all batches, which
   is why E3a's eval outcome does not differ from E3b's despite the two reward signals
   concentrating on opposite ends of the noise spectrum (low-noise MLPs vs. high-noise trees).
@@ -248,17 +259,20 @@ scheme adds or subtracts anything within the resolution of these 5-seed CIs.
   synthetic prior −0.47%, both p < 0.05, now confirmed at 5 seeds). This is "Section 4" of the
   wrap-up design.
 - **No tilt, anchored or unanchored, dataset-level or cell-level, GBDT or oracle reward, beats
-  its matched uniform control.** Five separate comparisons (E1 tilt, old SNIS tilt, E2
-  running-Z tilt, E3a, E3b) all land at or worse than uniform, with CIs tight enough (≤0.0005
-  wide on the synthetic ones) to rule out a meaningful effect in either direction. This closes
-  the method's headline claim.
+  its matched uniform control.** On real data, E1's tilt is measurably worse than uniform
+  (+0.26%, p = 0.019, CI entirely above zero — a real small effect, not a null). On synthetic
+  data, every remaining comparison against its matched uniform control is a true null, with CIs
+  tight enough to rule out a meaningful effect in either direction: the old per-batch-SNIS tilt
+  (CI width 0.00062) and the new running-normalizer tilt, E2 (CI width 0.00066), are both ≤0.0007
+  wide; the two RTFM-style arms, E3a (CI width 0.00029) and E3b (CI width 0.00038), are both
+  ≤0.0004 wide. This closes the method's headline claim.
 - **The running-normalizer fix mattered for correctness but not for the conclusion.** The
-  instability it fixes is real and documented (log_z 0.98 → 5.71 in 8 steps, weights crushed to
+  instability it fixes is real and documented (log_z 0.96 → 5.71 in 8 steps, weights crushed to
   about 1/100 of uniform), so the earlier null was not trustworthy on its face — but the
   corrected estimator reaches the same null, which makes the null itself more credible, not
   less.
 - **The diagnosis is now consistent across three independent settings.** On synthetic data,
-  GBDT regret is zero on 46–64% of batches (E3a) and the mean cell-level GBDT gap is ~0.001
+  GBDT regret is zero on 45–64% of batches (E3a) and the mean cell-level GBDT gap is ~0.001
   CRPS — below the noise floor. Oracle regret is never exactly zero, but it reliably rewards
   the lowest-noise, most-learnable cells (E3b) — the opposite of "hard" data a tilt should want
   to find, and that reward does not transfer to held-out real tasks either. On real data
@@ -269,8 +283,9 @@ scheme adds or subtracts anything within the resolution of these 5-seed CIs.
 - **Anchoring (per-dataset, E2) and granularity (per-cell, E3b) are interchangeable once the
   reward has no signal** (E2 − E3b diff = −0.00002, p = 0.86) — the RTFM-style unanchored
   mechanism is not a fix for the anchored one's null; both inherit it from the reward.
-- **Calibration is a non-story.** cov50/80/95 are identical (within 0.004) across every
-  synthetic arm, so the tilt does not trade CRPS for better- or worse-calibrated intervals.
+- **Calibration is a non-story.** cov50/80/95 span at most 0.007 across all five synthetic
+  arms, and each tilt is within 0.003 of its own uniform control, so the tilt does not trade
+  CRPS for better- or worse-calibrated intervals.
 
 ## Limitations
 
@@ -286,6 +301,8 @@ scheme adds or subtracts anything within the resolution of these 5-seed CIs.
   (best step 0), which is itself part of the result, not a missing data point.
 - E1 seeds 0–2 only have coarse (every-500-step) training diagnostics logged; the per-step
   tilted-fraction and β statistics above rely on seeds 3–4, which log every step.
-- The untruncated-normalizer log that documents the E2 instability is a single seed that
-  crashed on an unrelated device bug before completing; it is used only to illustrate the
-  mechanism the fix addresses, not as a result.
+- The untruncated-normalizer log that documents the E2 instability is a single seed, and the
+  run that shows the instability (steps 1–57) was stopped deliberately by SIGTERM once the
+  instability was visible, not run to completion or evaluated; an earlier attempt in the same
+  log crashed on an unrelated device bug before any training step. Both are used only to
+  illustrate the mechanism the fix addresses, not as a result.
