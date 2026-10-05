@@ -53,7 +53,7 @@ def test_grouped_splits_are_group_disjoint():
     for sp in splits:
         _assert_no_leakage(sp)
         assert sp.split_type == "grouped"
-        # no group shared across train/val/test — the leak-safety property
+        # no group shared across train/val/test, the leak-safety property
         assert set(groups[sp.train_idx]).isdisjoint(groups[sp.test_idx])
         assert set(groups[sp.val_idx]).isdisjoint(groups[sp.test_idx])
 

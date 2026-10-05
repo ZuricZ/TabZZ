@@ -53,8 +53,8 @@ class OracleBaseline(Baseline):
     requires_proper_loss = True: regret = ℓ_θ − 0 is only interpretable as
     distance-from-optimal when ℓ is a proper scoring rule.
 
-    For any (strictly) proper scoring rule, the oracle — a forecaster who knows
-    the true predictive distribution — achieves the minimum possible expected
+    For any (strictly) proper scoring rule, the oracle, a forecaster who knows
+    the true predictive distribution, achieves the minimum possible expected
     score.  For normalised rules such as CRPS, this minimum is 0: scoring a
     point-mass prediction at the true y gives zero CRPS.
 
@@ -93,7 +93,7 @@ class OracleBaseline(Baseline):
 class ProgressBaseline(Baseline):
     """Reward-free baseline: R = -Delta_t ℓ_θ(D) (negative loss drop, EMA-smoothed).
 
-    Uses a batch-level EMA — no per-dataset tracking needed.
+    Uses a batch-level EMA, no per-dataset tracking needed.
     Collapse-proof: pure-noise datasets sit flat at their noise floor (Delta_t ≈ 0);
     under-identified datasets are likewise flat. Both get near-zero reward.
     Requires no SCM internals and no surrogate model.

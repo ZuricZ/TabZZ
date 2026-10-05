@@ -6,13 +6,13 @@ RMSE, so a regret can be formed against a GBDT reference fit with an MSE loss.
 
 RMSE is a consistent scoring function for the mean, not a strictly proper scoring
 rule for the full predictive law, so the exact D1×D2 anti-collapse theorem does
-not apply — this is the cheap, benchmark-aligned heuristic reward (the GBDT
+not apply, this is the cheap, benchmark-aligned heuristic reward (the GBDT
 reference collapses from a 999-quantile fit to a single MSE regression). The
 noise floor still cancels in expectation, since both the model's mean and the
 reference's mean approach the conditional mean on unlearnable data.
 
 The point prediction is the mean of the predicted quantiles (≈ the distribution
-mean), to match the MSE reference (which predicts the mean) — not the median.
+mean), to match the MSE reference (which predicts the mean), not the median.
 """
 
 from torch import Tensor
@@ -26,7 +26,7 @@ class RMSEMetric:
     Consumes the head's quantiles ``(B, test_size, m)`` and continuous test
     targets; returns per-dataset RMSE of shape ``(B,)``. Same call signature as a
     :class:`Loss` so it can stand in as the round scheme's regret metric, but it
-    is a metric (no gradient use) — the training loss stays CRPS.
+    is a metric (no gradient use), the training loss stays CRPS.
 
     Args:
         num_quantiles: Number of quantile levels (kept for interface parity).
@@ -50,5 +50,5 @@ class RMSEMetric:
         _, test_size, _ = prediction.shape
         train_size = int(batch.train_sizes.min().item())
         y_test = batch.y[:, train_size : train_size + test_size].to(prediction.device)
-        point = prediction.mean(dim=-1)  # (B, test_size) — distribution mean
+        point = prediction.mean(dim=-1)  # (B, test_size), distribution mean
         return (point - y_test).pow(2).mean(dim=1).sqrt()  # (B,)

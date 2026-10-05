@@ -2,11 +2,11 @@
 
 Two halves, in the order the runner uses them:
 
-1. **Prep** — :func:`preprocess_split` (leakage-safe numeric/categorical encoding
+1. **Prep**, :func:`preprocess_split` (leakage-safe numeric/categorical encoding
    + target standardization, fit on train rows only) and :func:`batch_from_split`
    (pack a real ``(X, y)`` split into the ``SyntheticBatch`` the whole scoring
    path already speaks).
-2. **Predict** — a :class:`Predictor` maps one prepared split to test quantiles.
+2. **Predict**, a :class:`Predictor` maps one prepared split to test quantiles.
    :class:`InContextPredictor` does a single forward pass through the released (or
    loaded) checkpoint; :class:`FinetunePredictor` real-data finetunes on the
    train/validation rows first (:func:`finetune_on_task`), then predicts.
@@ -214,7 +214,7 @@ def finetune_on_task(
     Each step draws a fresh in-context (context, target) partition of the
     *training* rows and backpropagates CRPS; validation CRPS (context = all train
     rows, targets = val rows) drives early stopping. Only train/val rows are
-    touched — the test split is untouched until final scoring.
+    touched, the test split is untouched until final scoring.
 
     Args:
         model_cfg: Model configuration (task is forced to "regression").
@@ -414,7 +414,7 @@ class LoadedCheckpointPredictor:
 
     Rebuilds a TabICLModel from the given config (must match training, including
     lora_rank), loads the saved module state_dict, and predicts test quantiles
-    via forward_train — the same path FinetunePredictor uses after finetuning.
+    via forward_train, the same path FinetunePredictor uses after finetuning.
     This avoids converting to TabICL's native checkpoint format.
 
     Args:

@@ -5,7 +5,7 @@ import torch.nn as nn
 from tabicl.prior._activations import get_activations
 from tabicl.prior._dataset import Prior
 
-# vendored TabICL imports — only adapters/ may import from third_party
+# vendored TabICL imports, only adapters/ may import from third_party
 from tabicl.prior._mlp_scm import MLPSCM
 from tabicl.prior._prior_config import DEFAULT_SAMPLED_HP  # re-exported for priors/ (adapter seam)
 from tabicl.prior._reg2cls import Reg2Cls
@@ -294,7 +294,7 @@ def generate_scm_dataset(
     Returns:
         X: (seq_len, max_features) float tensor, zero-padded to max_features.
         y: (seq_len,) float tensor for regression, long tensor for classification.
-        d: scalar long tensor — number of active (non-constant) features.
+        d: scalar long tensor, number of active (non-constant) features.
     """
     num_classes = 0 if task == "regression" else np.random.randint(2, max_classes + 1)
     params = _reg2cls_params(

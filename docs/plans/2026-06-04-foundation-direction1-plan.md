@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Build the repo foundation (vendored TabICL, seam interfaces, training loop) and implement Direction 1 — adversarial prior refinement via importance-tilted priors — against the clean log-score (NLL) loss, exactly as derived in `tab_gan_v2.tex`.
+**Goal:** Build the repo foundation (vendored TabICL, seam interfaces, training loop) and implement Direction 1, adversarial prior refinement via importance-tilted priors, against the clean log-score (NLL) loss, exactly as derived in `tab_gan_v2.tex`.
 
 **Architecture:** Vendored `third_party/tabicl/` (pristine git subtree) + `src/tabzz/` research package. `Loss` returns unreduced per-dataset `(B,)` tensors so the IS reweighting in Direction 1 can multiply directly. Direction 1 = `TiltedPrior(base_prior)` Decorator + `reweight_loss()` + optional `AlternatingScheme` for φ shaping.
 
@@ -281,7 +281,7 @@ Expected: `3 passed`
 
 ```bash
 git add src/tabzz/utils/ tests/test_utils.py
-git commit -m "feat: utils — seed, device, checkpoint"
+git commit -m "feat: utils, seed, device, checkpoint"
 ```
 
 ---
@@ -361,11 +361,11 @@ class SyntheticBatch:
     """One batch of synthetic datasets from the prior.
 
     Shapes:
-        X:          (B, T, H)  — full sequence (train + test rows)
-        y:          (B, T)     — labels for all rows
-        d:          (B,)       — number of active features per dataset
-        seq_lens:   (B,)       — actual sequence length per dataset
-        train_sizes:(B,)       — number of train rows per dataset
+        X:          (B, T, H) , full sequence (train + test rows)
+        y:          (B, T)    , labels for all rows
+        d:          (B,)      , number of active features per dataset
+        seq_lens:   (B,)      , actual sequence length per dataset
+        train_sizes:(B,)      , number of train rows per dataset
     """
     X: Tensor           # (B, T, H)
     y: Tensor           # (B, T)
@@ -425,7 +425,7 @@ class Loss(ABC):
         logits: torch.Tensor,   # (B, test_size, num_classes)
         batch: SyntheticBatch,
     ) -> torch.Tensor:
-        """Per-dataset loss, shape (B,). NO reduction — caller aggregates."""
+        """Per-dataset loss, shape (B,). NO reduction, caller aggregates."""
 ```
 
 - [ ] **Step 6: Implement `interfaces/model.py`**
@@ -459,7 +459,7 @@ Expected: `4 passed`
 
 ```bash
 git add src/tabzz/interfaces/ tests/test_interfaces.py
-git commit -m "feat: interfaces — SyntheticBatch, Prior, Loss, Model ABCs"
+git commit -m "feat: interfaces, SyntheticBatch, Prior, Loss, Model ABCs"
 ```
 
 ---
@@ -567,7 +567,7 @@ class TrainingConfig:
 
 @dataclass
 class TiltConfig:
-    """Direction 1 — adversarial tilt hyperparameters."""
+    """Direction 1, adversarial tilt hyperparameters."""
     beta: float = 1.0
     baseline: str = "surrogate"  # "surrogate" | "progress" | "oracle"
     phi_steps_per_theta_step: int = 1
@@ -586,7 +586,7 @@ Expected: `2 passed`
 
 ```bash
 git add src/tabzz/config/ tests/test_config.py
-git commit -m "feat: config dataclasses — ModelConfig, PriorConfig, TrainingConfig, TiltConfig"
+git commit -m "feat: config dataclasses, ModelConfig, PriorConfig, TrainingConfig, TiltConfig"
 ```
 
 ---
@@ -654,7 +654,7 @@ from tabzz.interfaces.prior import Prior
 from tabzz.interfaces.dataset import SyntheticBatch
 from tabzz.config.base import PriorConfig
 
-# vendored TabICL import — only adapters/ may import from third_party
+# vendored TabICL import: only adapters/ may import from third_party
 from tabicl.prior._dataset import PriorDataset
 
 
@@ -707,7 +707,7 @@ Expected: `2 passed`
 
 ```bash
 git add src/tabzz/adapters/tabicl_prior.py tests/test_adapters.py
-git commit -m "feat: TabICLPrior adapter — wraps PriorDataset to Prior interface"
+git commit -m "feat: TabICLPrior adapter, wraps PriorDataset to Prior interface"
 ```
 
 ---
@@ -772,7 +772,7 @@ from tabzz.interfaces.model import Model
 from tabzz.interfaces.dataset import SyntheticBatch
 from tabzz.config.base import ModelConfig
 
-# vendored TabICL import — only adapters/ may import from third_party
+# vendored TabICL import: only adapters/ may import from third_party
 from tabicl._model.tabicl import TabICL
 
 
@@ -811,9 +811,9 @@ class TabICLModel(Model):
         """Forward pass returning test logits (B, test_size, max_classes).
 
         TabICL.forward() in training mode expects:
-            X:       (B, T, H) — full sequence (train + test)
-            y_train: (B, N)    — train labels only
-            d:       (B,)      — active features
+            X:       (B, T, H), full sequence (train + test)
+            y_train: (B, N)   , train labels only
+            d:       (B,)     , active features
 
         It uses the batch-constant train_size (first element) as the split.
         For variable train sizes, we use the minimum to ensure no leakage.
@@ -848,7 +848,7 @@ Expected: `4 passed`
 
 ```bash
 git add src/tabzz/adapters/tabicl_model.py tests/test_adapters.py
-git commit -m "feat: TabICLModel adapter — wraps TabICL to Model interface"
+git commit -m "feat: TabICLModel adapter, wraps TabICL to Model interface"
 ```
 
 ---
@@ -933,11 +933,11 @@ class NLLLoss(Loss):
     """Per-dataset mean cross-entropy over test rows (unreduced).
 
     Takes test logits and returns the mean NLL per dataset: shape (B,).
-    NO reduction to scalar — the training loop aggregates (with or without IS weights).
+    NO reduction to scalar, the training loop aggregates (with or without IS weights).
 
     Shape:
         logits:  (B, test_size, C)
-        returns: (B,)             — mean CE per dataset
+        returns: (B,)            , mean CE per dataset
     """
 
     def __call__(self, logits: Tensor, batch: SyntheticBatch) -> Tensor:
@@ -966,7 +966,7 @@ Expected: `3 passed`
 
 ```bash
 git add src/tabzz/losses/nll.py tests/test_nll_loss.py
-git commit -m "feat: NLLLoss — unreduced per-dataset CE for IS reweighting"
+git commit -m "feat: NLLLoss, unreduced per-dataset CE for IS reweighting"
 ```
 
 ---
@@ -1151,12 +1151,12 @@ Expected: `3 passed`
 
 ```bash
 git add src/tabzz/training/loop.py src/tabzz/eval/synthetic.py tests/test_training_loop.py
-git commit -m "feat: training loop + synthetic eval — baseline CE training end-to-end"
+git commit -m "feat: training loop + synthetic eval, baseline CE training end-to-end"
 ```
 
 ---
 
-## Phase 1: Direction 1 — Adversarial Prior Refinement
+## Phase 1: Direction 1: Adversarial Prior Refinement
 
 ### Task 9: SurrogateBaseline
 
@@ -1234,7 +1234,7 @@ from tabzz.interfaces.dataset import SyntheticBatch
 
 
 class Baseline(ABC):
-    """Estimates ℓ★(D) — the attainable loss floor — per dataset.
+    """Estimates ℓ★(D), the attainable loss floor, per dataset.
 
     Returns shape (B,): one non-negative value per dataset in the batch.
     Used by TiltedPrior to compute excess loss g_θ(D) = ℓ_θ(D) - ℓ★(D).
@@ -1250,7 +1250,7 @@ class SurrogateBaseline(Baseline):
 
     For dataset i: fit kNN on (X_train_i, y_train_i), evaluate NLL on X_test_i.
     This approximates the best attainable predictor given D_train without
-    knowing ψ — it conditions on the same information as the PPD.
+    knowing ψ, it conditions on the same information as the PPD.
     No SCM internals required.
     """
 
@@ -1301,7 +1301,7 @@ Expected: `4 passed`
 class ProgressBaseline(Baseline):
     """Reward-free baseline: R = -Δ_t ℓ_θ(D) (negative loss drop, EMA-smoothed).
 
-    Uses a batch-level EMA of the mean loss — no per-dataset tracking.
+    Uses a batch-level EMA of the mean loss, no per-dataset tracking.
     Collapse-proof: pure-noise datasets sit flat at their floor (Δ_t ≈ 0);
     under-identified datasets are similarly flat. Both get near-zero reward.
     This baseline requires no SCM internals and no surrogate model.
@@ -1362,7 +1362,7 @@ Expected: `6 passed`
 
 ```bash
 git add src/tabzz/priors/baselines.py tests/test_baselines.py
-git commit -m "feat: SurrogateBaseline (kNN) + ProgressBaseline (EMA) — ℓ★ estimators for D1"
+git commit -m "feat: SurrogateBaseline (kNN) + ProgressBaseline (EMA), ℓ★ estimators for D1"
 ```
 
 ---
@@ -1442,7 +1442,7 @@ def snis_weights(excess_losses: Tensor, beta: float) -> Tensor:
 
     ŵ_i = exp(β · g_i) / Σ_j exp(β · g_j)
 
-    This is a softmax over excess losses — trivial to implement, free of Z.
+    This is a softmax over excess losses, trivial to implement, free of Z.
     β=0 → uniform weights → recovers plain training (Eq. 2).
     Large β → mass concentrates on the highest-excess-loss dataset.
 
@@ -1470,7 +1470,7 @@ def tilted_objective(
     stop-gradiented (treating ŵ_i as constants, see §4 of tex).
 
     To include the covariance term (Eq. 12), set stop_grad_weights=False
-    in the caller — not done here to keep the first implementation clean.
+    in the caller, not done here to keep the first implementation clean.
 
     Args:
         per_dataset_losses: (B,) ℓ_θ(D_i), with gradient.
@@ -1493,7 +1493,7 @@ def beta_from_kl_budget(excess_losses: Tensor, target_kl: float) -> float:
 
     Args:
         excess_losses: (B,) sample of g_θ(D_i) from p_φ.
-        target_kl:     ε — desired KL budget.
+        target_kl:     ε, desired KL budget.
 
     Returns:
         β ≥ 0 (float).
@@ -1530,7 +1530,7 @@ Expected: `6 passed`
 
 ```bash
 git add src/tabzz/priors/tilt.py tests/test_tilt.py
-git commit -m "feat: tilt module — SNIS weights, tilted objective, beta-from-KL-budget (Eq 7-11)"
+git commit -m "feat: tilt module, SNIS weights, tilted objective, beta-from-KL-budget (Eq 7-11)"
 ```
 
 ---
@@ -1672,7 +1672,7 @@ class TiltedPrior(Prior):
             per_dataset_loss = self.loss_fn(logits, batch)    # (B,)
         self.model.train()
 
-        # Baseline ℓ★ — no gradient (SurrogateBaseline / ProgressBaseline are detached)
+        # Baseline ℓ★: no gradient (SurrogateBaseline / ProgressBaseline are detached)
         baseline_vals = self.baseline(batch).to(per_dataset_loss.device)  # (B,)
 
         # Excess loss: clamp to ≥ 0 (model can't be better than the floor)
@@ -1694,7 +1694,7 @@ Expected: `3 passed`
 
 ```bash
 git add src/tabzz/priors/tilted_prior.py tests/test_tilted_prior.py
-git commit -m "feat: TiltedPrior Decorator — IS-tilted prior sampling (Eq 9-11)"
+git commit -m "feat: TiltedPrior Decorator, IS-tilted prior sampling (Eq 9-11)"
 ```
 
 ---
@@ -1783,7 +1783,7 @@ Expected: `3 passed`
 
 ```bash
 git add src/tabzz/training/reweight.py tests/test_reweight.py
-git commit -m "feat: reweight_loss — IS-weighted loss aggregation (Eq 11)"
+git commit -m "feat: reweight_loss, IS-weighted loss aggregation (Eq 11)"
 ```
 
 ---
@@ -1866,7 +1866,7 @@ def reinforce_grad(
         pseudo_loss = reinforce_grad(log_probs, excess)
         pseudo_loss.sum().backward()               # populates ∇_φ
 
-    The returned tensor is NOT the true gradient — it is a pseudo-loss whose
+    The returned tensor is NOT the true gradient, it is a pseudo-loss whose
     .backward() populates the correct REINFORCE gradient in log_probs.grad
     (and by extension in the prior parameters φ via autograd).
 
@@ -1896,7 +1896,7 @@ Expected: `3 passed`
 
 ```bash
 git add src/tabzz/priors/shaping.py tests/test_shaping.py
-git commit -m "feat: reinforce_grad — REINFORCE prior shaping estimator (Eq 15)"
+git commit -m "feat: reinforce_grad, REINFORCE prior shaping estimator (Eq 15)"
 ```
 
 ---
@@ -2081,7 +2081,7 @@ Expected: all tests pass (approximately 30+)
 
 ```bash
 git add src/tabzz/training/scheme.py tests/test_scheme.py
-git commit -m "feat: AlternatingScheme — saddle-point loop (Eq 16), D1 complete"
+git commit -m "feat: AlternatingScheme, saddle-point loop (Eq 16), D1 complete"
 ```
 
 ---

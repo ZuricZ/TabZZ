@@ -55,7 +55,7 @@ def _trunc_normal_sample(
     # At an infinite bound, cdf() is exactly 0 or 1 regardless of loc/scale, but
     # its *gradient* there is NaN (erf backward: exp(-inf) x d/dscale(inf) form).
     # Treat the infinite side as a detached constant so no NaN gradient is
-    # created — this also matches the true (zero) derivative of the CDF at +-inf.
+    # created, this also matches the true (zero) derivative of the CDF at +-inf.
     lo = (
         dist.cdf(torch.tensor(a, dtype=dtype, device=device))
         if a > float("-inf")
@@ -99,7 +99,7 @@ class LearnableHPPrior(nn.Module, Prior):
         hidden_dim <= 130, num_causes <= 12, init_std <= 10). The upstream
         TabICLPrior this class is meant to approximate now draws from wider
         bounds (num_layers up to 11, hidden_dim up to 256), so the two priors
-        differ at phi_0 — this is not the upstream TabICL prior, and results
+        differ at phi_0, this is not the upstream TabICL prior, and results
         should compare them as different generator families rather than
         expecting phi_0 to reproduce upstream behaviour (I4).
     """
@@ -151,14 +151,14 @@ class LearnableHPPrior(nn.Module, Prior):
 
         self.phi = nn.ParameterDict({k: nn.Parameter(v.to(device)) for k, v in phi_init.items()})
 
-        # Frozen snapshot for KL guard — no grad.
+        # Frozen snapshot for KL guard, no grad.
         self.phi_0: dict[str, Tensor] = {k: v.detach().clone() for k, v in self.phi.items()}
 
     def log_prob(self, batch: SyntheticBatch) -> Tensor:
         """Return cached per-dataset log p_phi(hp_i) from the last sample() call.
 
         Args:
-            batch: Accepted for ABC compliance; not used — log_probs are cached.
+            batch: Accepted for ABC compliance; not used, log_probs are cached.
 
         Returns:
             (B,) tensor with requires_grad=True, attached to phi.
@@ -272,7 +272,7 @@ class LearnableHPPrior(nn.Module, Prior):
         and sample per-dataset num_features. All grad-carrying computation happens here.
 
         Phase 2 (parallel workers, no grad): generate (X, y, d) via MLPSCM + Reg2Cls.
-        Workers receive plain Python values — no autograd graph crosses process boundaries.
+        Workers receive plain Python values, no autograd graph crosses process boundaries.
         Falls back to serial when reparam=True (Phase B requires the graph to stay alive).
 
         Args:
@@ -286,11 +286,11 @@ class LearnableHPPrior(nn.Module, Prior):
         Note:
             Rejection resampling (F7) makes the stored log-prob omit the
             -grad log P_phi(accept) term, a bias that is small when
-            last_rejection_rate is small — which is why that rate is logged.
+            last_rejection_rate is small, which is why that rate is logged.
             A dataset still degenerate after ``cfg.max_resample`` retries is
             kept in the batch, not dropped (M10). It is masked out downstream
             only by references that expose ``last_valid`` (``RegretBaseline``,
-            ``TabPFNRegretBaseline``) — the oracle, progress and raw-loss-
+            ``TabPFNRegretBaseline``), the oracle, progress and raw-loss-
             reward arms do not mask it.
         """
         from tabzz.priors.differentiable_scm import generate_reparam_dataset
@@ -303,7 +303,7 @@ class LearnableHPPrior(nn.Module, Prior):
             train_frac = np.random.uniform(cfg.min_train_size, cfg.max_train_size)
             train_size = max(2, int(seq_len * train_frac))
 
-            # Phase 1: serial — HP sampling + log_prob (grad-carrying) + RNG draws
+            # Phase 1: serial, HP sampling + log_prob (grad-carrying) + RNG draws
             hp_dicts, log_probs_list, num_features_list, reparam_list, ptypes = [], [], [], [], []
             for _ in range(batch_size):
                 ptype = sample_prior_type(
@@ -326,7 +326,7 @@ class LearnableHPPrior(nn.Module, Prior):
             # Phase 2: dataset generation.
             if self.reparam:
                 # Phase B: serial, grad-carrying via DifferentiableMLPSCM (no no_grad,
-                # no joblib — the autograd graph must stay alive and in-process).
+                # no joblib, the autograd graph must stay alive and in-process).
                 results = [
                     generate_reparam_dataset(
                         hp_dict=h,
@@ -407,7 +407,7 @@ class LearnableHPPrior(nn.Module, Prior):
                     # Reseed before redrawing prior_type/HP values (audit F14/M1):
                     # without this, the redraw consumes whatever global RNG state
                     # Phase 2 left behind, which depends on thread completion
-                    # order under n_jobs > 1 — making rejection-loop redraws
+                    # order under n_jobs > 1, making rejection-loop redraws
                     # backend-dependent. +1 offsets this seed from the one used
                     # below to reseed the SCM regeneration itself.
                     seed_all(ds_seeds[i] + 1000 * attempts + 1)
@@ -445,7 +445,7 @@ class LearnableHPPrior(nn.Module, Prior):
         # generated data. Sanitize to finite so the reference and the model never
         # see non-finite values (mirrors DifferentiableMLPSCM's NaN guard). A
         # dataset that collapses to a (near-)constant target here is then routed
-        # to the reference's Gaussian floor. log_probs stay aligned — only the
+        # to the reference's Gaussian floor. log_probs stay aligned, only the
         # generated data is cleaned, not which HP was drawn.
         X = torch.nan_to_num(X, nan=0.0, posinf=0.0, neginf=0.0)
         y = torch.nan_to_num(y, nan=0.0, posinf=0.0, neginf=0.0)

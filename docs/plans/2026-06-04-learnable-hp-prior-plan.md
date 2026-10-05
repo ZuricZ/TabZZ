@@ -17,8 +17,8 @@
 | `src/tabzz/config/base.py` | Modify | Add `LearnableHPConfig` dataclass |
 | `src/tabzz/adapters/scm_factory.py` | Create | Only file allowed to import MLPSCM/Reg2Cls; generates one (X,y,d) triple |
 | `src/tabzz/priors/hp_guards.py` | Create | `kl_from_init`, `entropy_floor`, `clamp_phi`, `CLAMP_BOUNDS` |
-| `src/tabzz/priors/learnable_hp_prior.py` | Create | `HPSample`, `LearnableHPPrior` — φ params, sampling, log_prob |
-| `src/tabzz/priors/differentiable_scm.py` | Create | `DifferentiableGaussianNoise`, `DifferentiableMLPSCM` — Phase B frozen |
+| `src/tabzz/priors/learnable_hp_prior.py` | Create | `HPSample`, `LearnableHPPrior`, φ params, sampling, log_prob |
+| `src/tabzz/priors/differentiable_scm.py` | Create | `DifferentiableGaussianNoise`, `DifferentiableMLPSCM`, Phase B frozen |
 | `src/tabzz/training/scheme.py` | Modify | Add `phi_optimizer`, `guard_cfg`; wire phi step; add monitoring keys |
 | `tests/test_hp_guards.py` | Create | Unit tests for all three guard functions |
 | `tests/test_learnable_hp_prior.py` | Create | Unit tests for φ construction, sampling, log_prob, scheme integration |
@@ -51,7 +51,7 @@ def test_learnable_hp_config_defaults():
 conda run -n tabzz python -m pytest tests/test_learnable_hp_prior.py::test_learnable_hp_config_defaults -v
 ```
 
-Expected: `ImportError` or `AttributeError` — `LearnableHPConfig` does not exist yet.
+Expected: `ImportError` or `AttributeError`, `LearnableHPConfig` does not exist yet.
 
 - [ ] **Step 3: Add `LearnableHPConfig` to `src/tabzz/config/base.py`**
 
@@ -66,7 +66,7 @@ class LearnableHPConfig:
     kl_weight: float = 0.1
     entropy_weight: float = 0.1
     min_entropy: float = 0.3       # nats; entropy floor for discrete HP distributions
-    reparam: bool = False          # Phase B gate — set True to activate DifferentiableMLPSCM
+    reparam: bool = False          # Phase B gate, set True to activate DifferentiableMLPSCM
 ```
 
 - [ ] **Step 4: Run to verify it passes**
@@ -86,7 +86,7 @@ git commit -m "feat: LearnableHPConfig dataclass"
 
 ---
 
-### Task 2: `hp_guards.py` — KL penalty, entropy floor, hard clamps
+### Task 2: `hp_guards.py`: KL penalty, entropy floor, hard clamps
 
 **Files:**
 - Create: `src/tabzz/priors/hp_guards.py`
@@ -166,7 +166,7 @@ def test_clamp_phi_keeps_within_bounds():
 conda run -n tabzz python -m pytest tests/test_hp_guards.py -v
 ```
 
-Expected: `ImportError` — module does not exist yet.
+Expected: `ImportError`, module does not exist yet.
 
 - [ ] **Step 3: Create `src/tabzz/priors/hp_guards.py`**
 
@@ -305,12 +305,12 @@ Expected: 6/6 PASS.
 
 ```
 git add src/tabzz/priors/hp_guards.py tests/test_hp_guards.py
-git commit -m "feat: hp_guards — kl_from_init, entropy_floor, clamp_phi"
+git commit -m "feat: hp_guards, kl_from_init, entropy_floor, clamp_phi"
 ```
 
 ---
 
-### Task 3: `adapters/scm_factory.py` — MLPSCM dataset generation
+### Task 3: `adapters/scm_factory.py`: MLPSCM dataset generation
 
 **Files:**
 - Create: `src/tabzz/adapters/scm_factory.py`
@@ -377,7 +377,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 from torch import Tensor
 
-# vendored TabICL imports — only adapters/ may import from third_party
+# vendored TabICL imports: only adapters/ may import from third_party
 from tabicl.prior._mlp_scm import MLPSCM
 from tabicl.prior._reg2cls import Reg2Cls
 from tabicl.prior._dataset import SCMPrior
@@ -406,7 +406,7 @@ def generate_scm_dataset(
     Returns:
         X: (seq_len, max_features) float tensor, zero-padded to max_features.
         y: (seq_len,) long tensor of class labels.
-        d: scalar long tensor — number of active (non-constant) features.
+        d: scalar long tensor, number of active (non-constant) features.
     """
     num_classes = np.random.randint(2, max_classes + 1)
     params = {
@@ -483,12 +483,12 @@ Expected: PASS.
 
 ```
 git add src/tabzz/adapters/scm_factory.py tests/test_learnable_hp_prior.py
-git commit -m "feat: scm_factory — generate_scm_dataset adapter"
+git commit -m "feat: scm_factory, generate_scm_dataset adapter"
 ```
 
 ---
 
-### Task 4: `LearnableHPPrior` — `__init__`, `log_prob`, `unfreeze_reparam`
+### Task 4: `LearnableHPPrior`: `__init__`, `log_prob`, `unfreeze_reparam`
 
 **Files:**
 - Create: `src/tabzz/priors/learnable_hp_prior.py`
@@ -640,7 +640,7 @@ class LearnableHPPrior(nn.Module, Prior):
             {k: nn.Parameter(v.to(device)) for k, v in phi_init.items()}
         )
 
-        # Frozen snapshot for KL guard — no grad.
+        # Frozen snapshot for KL guard: no grad.
         self.phi_0: dict[str, Tensor] = {
             k: v.detach().clone() for k, v in self.phi.items()
         }
@@ -649,7 +649,7 @@ class LearnableHPPrior(nn.Module, Prior):
         """Return cached per-dataset log p_phi(hp_i) from the last sample() call.
 
         Args:
-            batch: Accepted for ABC compliance; not used — log_probs are cached.
+            batch: Accepted for ABC compliance; not used, log_probs are cached.
 
         Returns:
             (B,) tensor with requires_grad=True, attached to phi.
@@ -748,7 +748,7 @@ def test_sample_resets_last_sample():
 conda run -n tabzz python -m pytest tests/test_learnable_hp_prior.py::test_sample_returns_synthetic_batch -v
 ```
 
-Expected: `AttributeError` — `sample()` not defined yet.
+Expected: `AttributeError`, `sample()` not defined yet.
 
 - [ ] **Step 3: Add `_sample_hp_values` and `sample()` to `LearnableHPPrior`**
 
@@ -881,12 +881,12 @@ Expected: 8/8 PASS (all tests so far in the file).
 
 ```
 git add src/tabzz/priors/learnable_hp_prior.py
-git commit -m "feat: LearnableHPPrior.sample() — HP sampling + MLPSCM generation"
+git commit -m "feat: LearnableHPPrior.sample(), HP sampling + MLPSCM generation"
 ```
 
 ---
 
-### Task 6: `differentiable_scm.py` — Phase B frozen implementation
+### Task 6: `differentiable_scm.py`: Phase B frozen implementation
 
 **Files:**
 - Create: `src/tabzz/priors/differentiable_scm.py`
@@ -1102,12 +1102,12 @@ Expected: all previously passing tests still pass.
 
 ```
 git add src/tabzz/priors/differentiable_scm.py tests/test_learnable_hp_prior.py
-git commit -m "feat: DifferentiableMLPSCM + DifferentiableGaussianNoise — Phase B frozen"
+git commit -m "feat: DifferentiableMLPSCM + DifferentiableGaussianNoise, Phase B frozen"
 ```
 
 ---
 
-### Task 7: `AlternatingScheme` — wire `phi_optimizer`, guards, monitoring
+### Task 7: `AlternatingScheme`: wire `phi_optimizer`, guards, monitoring
 
 **Files:**
 - Modify: `src/tabzz/training/scheme.py`
@@ -1203,7 +1203,7 @@ def test_scheme_backward_compat_no_phi_optimizer():
 conda run -n tabzz python -m pytest tests/test_scheme.py::test_scheme_step_returns_phi_monitoring_keys tests/test_scheme.py::test_phi_params_updated_after_step tests/test_scheme.py::test_scheme_backward_compat_no_phi_optimizer -v
 ```
 
-Expected: FAIL — `AlternatingScheme.__init__` does not accept `phi_optimizer` or `guard_cfg`.
+Expected: FAIL, `AlternatingScheme.__init__` does not accept `phi_optimizer` or `guard_cfg`.
 
 - [ ] **Step 3: Update `src/tabzz/training/scheme.py`**
 
@@ -1372,13 +1372,13 @@ Expected: 3/3 PASS.
 conda run -n tabzz python -m pytest tests/ -v
 ```
 
-Expected: all tests pass (including pre-existing scheme tests — backward-compatible since new args default to `None`).
+Expected: all tests pass (including pre-existing scheme tests, backward-compatible since new args default to `None`).
 
 - [ ] **Step 6: Commit**
 
 ```
 git add src/tabzz/training/scheme.py tests/test_scheme.py
-git commit -m "feat: AlternatingScheme — phi_optimizer, guard penalties, kl_phi/entropy monitoring"
+git commit -m "feat: AlternatingScheme, phi_optimizer, guard penalties, kl_phi/entropy monitoring"
 ```
 
 ---
@@ -1407,10 +1407,10 @@ git commit -m "feat: AlternatingScheme — phi_optimizer, guard penalties, kl_ph
 **Placeholder scan:** No TBDs. All code blocks are complete.
 
 **Type consistency check:**
-- `HPSample.log_probs: Tensor` — used as `self._last_sample.log_probs` in `log_prob()` ✓
-- `generate_scm_dataset` returns `tuple[Tensor, Tensor, Tensor]` — consumed as `X_i, y_i, d_i` in `sample()` ✓
-- `kl_from_init(phi, phi_0)` — `phi: nn.ParameterDict`, `phi_0: dict[str, Tensor]` — matches `base.phi` and `base.phi_0` in scheme ✓
-- `clamp_phi(base.phi)` — called with no bounds arg, uses `CLAMP_BOUNDS` default ✓
-- `batch_size` resolution: `base.batch_size` for `LearnableHPPrior`, `base._dataset.batch_size` for `TabICLPrior` — both paths in scheme ✓
+- `HPSample.log_probs: Tensor`, used as `self._last_sample.log_probs` in `log_prob()` ✓
+- `generate_scm_dataset` returns `tuple[Tensor, Tensor, Tensor]`, consumed as `X_i, y_i, d_i` in `sample()` ✓
+- `kl_from_init(phi, phi_0)`, `phi: nn.ParameterDict`, `phi_0: dict[str, Tensor]`, matches `base.phi` and `base.phi_0` in scheme ✓
+- `clamp_phi(base.phi)`, called with no bounds arg, uses `CLAMP_BOUNDS` default ✓
+- `batch_size` resolution: `base.batch_size` for `LearnableHPPrior`, `base._dataset.batch_size` for `TabICLPrior`, both paths in scheme ✓
 
-**One important note for the implementer:** `DifferentiableMLPSCM` imports from `tabicl.prior._mlp_scm` directly (not through `adapters/`). This is a deliberate pragmatic exception — adding a second adapter wrapper for one class would add complexity without value. The comment in the file explains this.
+**One important note for the implementer:** `DifferentiableMLPSCM` imports from `tabicl.prior._mlp_scm` directly (not through `adapters/`). This is a deliberate pragmatic exception, adding a second adapter wrapper for one class would add complexity without value. The comment in the file explains this.

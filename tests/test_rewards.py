@@ -56,7 +56,7 @@ def test_regret_reward_observe_updates_progress_baseline():
 def test_raw_loss_reward_objective_has_grad_to_data():
     """TabICL zero-inits attention out_proj/FFN branches (fixup-style cold start:
     every residual block is the identity at t=0), so RowInteraction's CLS
-    cross-attention output is data-independent before the first optimizer step —
+    cross-attention output is data-independent before the first optimizer step;
     the same reason the reparam pathwise gradient is only picked up after a
     theta step in TrainingScheme.step(). One warm-up step (any data) breaks
     that symmetry, matching how the schemes always warm up theta before any

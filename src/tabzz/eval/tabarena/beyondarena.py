@@ -1,19 +1,19 @@
-"""BeyondArena regression source — vendored metadata + HF data + native splits.
+"""BeyondArena regression source, vendored metadata + HF data + native splits.
 
 BeyondArena's task list and per-dataset metadata (target, task type, size, split
 rules) are a bundled CSV (vendored here as ``data/beyondarena_regression.csv``),
 so this source needs no ``tabarena`` runtime dependency. Raw tables are loaded
 from the HF dataset ``TabArena/BeyondArena`` by dataset name.
 
-Splits, per ``task_type`` — all **leak-safe by construction** (asserted at
+Splits, per ``task_type``, all **leak-safe by construction** (asserted at
 generation), using the split-key columns present in the HF table:
 
 * ``random`` (IID): KFold.
-* ``grouped``: GroupKFold on ``group_on`` — no group in both train and test.
-* ``temporal``: expanding time-ordered windows on ``time_on`` —
+* ``grouped``: GroupKFold on ``group_on``, no group in both train and test.
+* ``temporal``: expanding time-ordered windows on ``time_on``;
   ``max(time[train]) <= min(time[test])``, no lookahead.
 
-The split-key column (``group_on`` / ``time_on``) is dropped from the features —
+The split-key column (``group_on`` / ``time_on``) is dropped from the features;
 it's an identifier / the ordering key, not a predictor. These reconstructed
 splits are leak-safe and honor each dataset's protocol, but are not byte-
 identical to BeyondArena's official folds.
@@ -91,7 +91,7 @@ class BeyondArenaSource:
     Args:
         max_instances: Keep only datasets with ``num_instances <= this`` so the
             FM's context covers the data (unstarved). None keeps all.
-        task_types: Which task types to include — subset of
+        task_types: Which task types to include, subset of
             ``{"random", "grouped", "temporal"}``. Default IID only.
         n_folds: Number of folds (test ≈ 1/n_folds per fold; expanding windows
             for temporal).
@@ -146,7 +146,7 @@ class BeyondArenaSource:
         tt = r["task_type"]
         if tt == "grouped":
             col = r["group_on"]
-            # Groups as strings with an NA sentinel — robust to None/missing ids.
+            # Groups as strings with an NA sentinel, robust to None/missing ids.
             self._splitkey[task_id] = pd.Series(df[col]).fillna("__NA__").astype(str).to_numpy()
             drop.append(col)
         elif tt == "temporal":

@@ -79,8 +79,8 @@ def _always_degenerate_once():
 
 def test_learnable_prior_rejection_redraw_reseeds_before_resample(monkeypatch):
     """M1: the rejection loop must call seed_all(ds_seeds[i] + 1000*attempts + 1)
-    immediately before redrawing prior_type/HP values — a seed one past the
-    value already used to reseed the SCM regeneration itself — so the redraw
+    immediately before redrawing prior_type/HP values, a seed one past the
+    value already used to reseed the SCM regeneration itself, so the redraw
     doesn't depend on whatever global RNG state Phase 2 left behind (which
     varies with thread scheduling under n_jobs > 1)."""
     from tabzz.priors import learnable_hp_prior as lhp
@@ -103,7 +103,7 @@ def test_learnable_prior_rejection_redraw_reseeds_before_resample(monkeypatch):
 
     # Replay the same generator draws the implementation makes to recover the
     # ds_seeds it computed internally (seed_globals_from draws one value, then
-    # ds_seeds draws batch_size values — nothing else consumes `generator`
+    # ds_seeds draws batch_size values, nothing else consumes `generator`
     # itself before that point).
     g = torch.Generator().manual_seed(7)
     torch.randint(0, 2**63 - 1, (1,), generator=g)
@@ -116,7 +116,7 @@ def test_learnable_prior_rejection_redraw_reseeds_before_resample(monkeypatch):
 def test_learnable_prior_rejection_redraw_is_deterministic_across_backends(monkeypatch):
     """M1: the rejection-loop redraw must reseed per dataset (ds_seeds[i] +
     1000*attempts + 1) before resampling prior_type/HP values, so a batch with
-    resamples is bit-identical for n_jobs=1 and n_jobs=2 threading — not just
+    resamples is bit-identical for n_jobs=1 and n_jobs=2 threading, not just
     the no-rejection path already covered above."""
     from tabzz.priors import learnable_hp_prior as lhp
 

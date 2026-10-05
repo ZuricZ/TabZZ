@@ -4,7 +4,7 @@ Lets the D1 tilt / TrainingScheme post-train on real data (the dev task pool)
 instead of the synthetic TabICL prior. Satisfies the Prior seam, so TiltedPrior
 and the training schemes consume it unchanged. Each batch fixes a common row
 count T (datasets with fewer rows are skipped) and zero-pads features to the
-batch-max width H, emitting the per-dataset active-feature count d — the layout
+batch-max width H, emitting the per-dataset active-feature count d, the layout
 TabICLModel expects (col_feature_group=False).
 """
 
@@ -26,7 +26,7 @@ class RealDataPrior(Prior):
 
     Args:
         source: A TabArenaSource (list_regression_tasks / load_task).
-        task_ids: Task ids to draw from (the dev pool — never held-out).
+        task_ids: Task ids to draw from (the dev pool, never held-out).
         total_rows: Rows per dataset in the batch (T); datasets with fewer usable
             rows are skipped when drawn.
         train_frac: Fraction of the T rows used as in-context train rows.

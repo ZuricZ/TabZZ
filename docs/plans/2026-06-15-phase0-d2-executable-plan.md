@@ -1,20 +1,20 @@
-# Phase 0 — Shared D2 (ScoringRule + Monotone Head + CRPS) Implementation Plan
+# Phase 0: Shared D2 (ScoringRule + Monotone Head + CRPS) Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development
 > (recommended) or superpowers:executing-plans to implement this plan task-by-task.
 > Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Land the shared D2 foundation on `master` — a `ScoringRule` seam, a
+**Goal:** Land the shared D2 foundation on `master`, a `ScoringRule` seam, a
 structurally non-crossing median-anchored quantile head, a differentiable
 trapezoid-pinball CRPS loss, a continuous-target regression data path, and a loss
-registry — so both pre-training (Phase 1) and post-training (Phase 2) can run
+registry, so both pre-training (Phase 1) and post-training (Phase 2) can run
 against CRPS + the monotone head by config alone.
 
 **Architecture:** Keep the existing loss seam `Loss.__call__(prediction, batch) -> (B,)`;
 no `ModelOutput` type. `ScoringRule` is a `runtime_checkable` `Protocol` = that
 signature plus `is_strictly_proper: bool`. The monotone head replaces TabICL's
 `ICLearning.decoder` (the independent-quantile projection) via the one sanctioned
-adapter override. CRPS is reimplemented as `2·∫pinball dτ` (trapezoid) — measured
+adapter override. CRPS is reimplemented as `2·∫pinball dτ` (trapezoid), measured
 ~3.6× faster than, and numerically identical to, the vendored `QuantileDistribution.crps`
 (see `2026-06-15-plan-code-v2.md` §0.4).
 
@@ -100,7 +100,7 @@ def test_nll_output_unchanged_after_retrofit():
 - [ ] **Step 2: Run test to verify it fails**
 
 Run: `conda run -n tabzz python -m pytest tests/test_scoring.py -v`
-Expected: FAIL — `ModuleNotFoundError: No module named 'tabzz.interfaces.scoring'`.
+Expected: FAIL, `ModuleNotFoundError: No module named 'tabzz.interfaces.scoring'`.
 
 - [ ] **Step 3: Create the Protocol**
 
@@ -237,7 +237,7 @@ def test_classification_path_default_unchanged():
 - [ ] **Step 2: Run test to verify it fails**
 
 Run: `conda run -n tabzz python -m pytest tests/test_regression_data.py -v`
-Expected: FAIL — `generate_scm_dataset() got an unexpected keyword argument 'task'`
+Expected: FAIL, `generate_scm_dataset() got an unexpected keyword argument 'task'`
 and `SyntheticBatch.__init__() got an unexpected keyword argument 'task'`.
 
 - [ ] **Step 3: Add `task` to SyntheticBatch**
@@ -288,7 +288,7 @@ def generate_scm_dataset(
         X: (seq_len, max_features) float tensor, zero-padded to max_features.
         y: (seq_len,) long class labels (classification) or float targets
             (regression).
-        d: scalar long tensor — number of active (non-constant) features.
+        d: scalar long tensor, number of active (non-constant) features.
     """
     num_classes = 0 if task == "regression" else np.random.randint(2, max_classes + 1)
 ```
@@ -315,7 +315,7 @@ And the fallback `y_fallback` for regression must be float:
 
 Run: `conda run -n tabzz python -m pytest tests/test_regression_data.py -v`
 Expected: PASS. If `Prior.sanity_check` rejects continuous y on all 10 retries
-(returns the fallback), the first test's `unique(y).numel() > 10` will fail —
+(returns the fallback), the first test's `unique(y).numel() > 10` will fail;
 in that case inspect `sanity_check`; it checks feature/label validity, and
 continuous y should pass. Do **not** edit `third_party/`; if it genuinely
 rejects regression, gate the sanity check in the adapter (skip the label-balance
@@ -336,7 +336,7 @@ git commit -m "feat(d2): continuous-target regression data path via num_classes=
 - Create: `src/tabzz/losses/monotone_head.py`
 - Test: `tests/test_monotone_head.py`
 
-- [ ] **Step 1: Write the failing test (head math only — no TabICL)**
+- [ ] **Step 1: Write the failing test (head math only, no TabICL)**
 
 ```python
 # tests/test_monotone_head.py
@@ -400,7 +400,7 @@ def test_device_move():
 - [ ] **Step 2: Run test to verify it fails**
 
 Run: `conda run -n tabzz python -m pytest tests/test_monotone_head.py -v`
-Expected: FAIL — `No module named 'tabzz.losses.monotone_head'`.
+Expected: FAIL, `No module named 'tabzz.losses.monotone_head'`.
 
 - [ ] **Step 3: Implement the head**
 
@@ -414,8 +414,8 @@ class MonotoneQuantileHead(nn.Module):
     """Median-anchored, structurally non-crossing quantile head (paper §8).
 
     Predicts the median quantile (τ = ½, exact since num_quantiles is odd) plus
-    non-negative softplus increments accumulated *outward* from the median —
-    subtracted below, added above — so the output is non-decreasing along the
+    non-negative softplus increments accumulated *outward* from the median;
+    subtracted below, added above, so the output is non-decreasing along the
     quantile axis by construction (crossing rate ≡ 0). Accumulation depth is
     halved vs. cumulating from the bottom. Drop-in replacement for TabICL's
     independent-quantile `ICLearning.decoder`.
@@ -531,7 +531,7 @@ def test_forward_train_emits_monotone_quantiles():
 - [ ] **Step 2: Run test to verify it fails**
 
 Run: `conda run -n tabzz python -m pytest tests/test_tabicl_head.py -v`
-Expected: FAIL — `ModelConfig` has no field `task` / `num_quantiles`.
+Expected: FAIL, `ModelConfig` has no field `task` / `num_quantiles`.
 
 - [ ] **Step 3: Extend ModelConfig**
 
@@ -606,7 +606,7 @@ from tabzz.adapters.tabicl_head import install_monotone_head
 - [ ] **Step 6: Run tests to verify they pass**
 
 Run: `conda run -n tabzz python -m pytest tests/test_tabicl_head.py tests/test_adapters.py -v`
-Expected: PASS. `test_adapters.py` (classification) must still pass — the
+Expected: PASS. `test_adapters.py` (classification) must still pass, the
 regression branch is gated on `cfg.task`.
 
 - [ ] **Step 7: Commit**
@@ -629,7 +629,7 @@ git commit -m "feat(d2): swap TabICL decoder for monotone head in regression mod
 999-grid. `CRPSLoss` is a plain class (like `NLLLoss`), not an `nn.Module`, so the
 τ-grid is stored as a tensor and moved with `.to(device)` inside `__call__`
 (mirrors `NLLLoss` moving `y`). The ridge term (paper §9 Cramér variant) is **out
-of Phase 0 scope** — `eta=0` un-ridged CRPS is the headline path and the tilt
+of Phase 0 scope**, `eta=0` un-ridged CRPS is the headline path and the tilt
 reward; `eta>0` raises `NotImplementedError` pending the §9 read.
 
 - [ ] **Step 1: Write the failing test**
@@ -732,7 +732,7 @@ def test_ridge_not_implemented():
 - [ ] **Step 2: Run test to verify it fails**
 
 Run: `conda run -n tabzz python -m pytest tests/test_crps.py -v`
-Expected: FAIL — `No module named 'tabzz.losses.crps'`.
+Expected: FAIL, `No module named 'tabzz.losses.crps'`.
 
 - [ ] **Step 3: Implement CRPS**
 
@@ -767,7 +767,7 @@ def crps_from_quantiles(q: Tensor, y: Tensor, tau: Tensor) -> Tensor:
     """CRPS as twice the integral of the pinball loss over τ (trapezoid).
 
     CRPS = 2 ∫₀¹ pinball_τ dτ  (Laio & Tamea 2007; Gneiting & Ranjan 2011).
-    Separable across levels — it does NOT prevent crossing; the monotone head
+    Separable across levels, it does NOT prevent crossing; the monotone head
     does. Near-equivalent to TabICL v2's 999-level pinball objective.
 
     Args:
@@ -891,7 +891,7 @@ def test_unknown_name_raises():
 - [ ] **Step 2: Run test to verify it fails**
 
 Run: `conda run -n tabzz python -m pytest tests/test_registry.py -v`
-Expected: FAIL — `No module named 'tabzz.losses.registry'`.
+Expected: FAIL, `No module named 'tabzz.losses.registry'`.
 
 - [ ] **Step 3: Implement the registry**
 
@@ -942,17 +942,17 @@ Expected: the full suite (49 prior + new Phase 0 tests) is green.
 
 ## Self-Review (run after implementing)
 
-1. **Spec coverage** — S1 ScoringRule ✓, S2 monotone head + adapter ✓, S3 CRPS ✓,
+1. **Spec coverage**, S1 ScoringRule ✓, S2 monotone head + adapter ✓, S3 CRPS ✓,
    S4 registry ✓, S0 regression data ✓ (S5 ordinal is optional, not in Phase 0).
-2. **Type consistency** — `crps_from_quantiles(q, y, tau)` signature is identical in
+2. **Type consistency**, `crps_from_quantiles(q, y, tau)` signature is identical in
    S3 impl, the S3 tests, and the energy-form reference; `MonotoneQuantileHead(d_model,
    num_quantiles)` identical in S2 and S2b; `make_loss(name, **kwargs)` matches S4 tests.
-3. **Decisions honored** — no `ModelOutput`; `ScoringRule` is a `runtime_checkable`
+3. **Decisions honored**, no `ModelOutput`; `ScoringRule` is a `runtime_checkable`
    Protocol; CRPS reimplemented (not wrapped); ridge deferred; head swaps
    `ICLearning.decoder`; `task` flows config → model → batch → loss.
 
 ## Out of scope (deferred)
-- Ridge / Cramér variant (paper §9) — gated on the §9 read; `eta>0` raises today.
-- `OracleBaseline` creation + `scoring_rule` wiring — Phase 1 P3.
-- Routing the loss through the saddle/round schemes — Phase 1 P2 / Phase 2 C5.
-- `losses/ordinal.py` (S5) — optional curriculum, off the headline path.
+- Ridge / Cramér variant (paper §9), gated on the §9 read; `eta>0` raises today.
+- `OracleBaseline` creation + `scoring_rule` wiring, Phase 1 P3.
+- Routing the loss through the saddle/round schemes, Phase 1 P2 / Phase 2 C5.
+- `losses/ordinal.py` (S5), optional curriculum, off the headline path.

@@ -1,4 +1,4 @@
-# TabZZ: Regression Upgrades for Tabular Foundation Models — Design Spec
+# TabZZ: Regression Upgrades for Tabular Foundation Models: Design Spec
 
 **Date:** 2026-06-04
 **Status:** Approved skeleton, pending spec review
@@ -14,11 +14,11 @@ each upgrade is an isolated, composable contribution rather than a tangled patch
 
 Two initial directions:
 
-1. **Adversarial prior refinement** — reshape the synthetic pretraining prior to
+1. **Adversarial prior refinement**, reshape the synthetic pretraining prior to
    concentrate sampling mass on datasets where the model underperforms its
    attainable optimum, via importance-tilted priors (DRO → IS → REINFORCE). Full
    theory in `tab_gan_v2.tex`.
-2. **Better regression losses** — replace TabICL's quantile head/loss to fix
+2. **Better regression losses**, replace TabICL's quantile head/loss to fix
    quantile crossing, via CRPS and ordinal cross-entropy plus a structurally
    monotone head. TabPFN degrades regression into flat multiclass CE (discards
    ordering); TabICL's quantile head suffers crossing. Both are the target.
@@ -31,18 +31,18 @@ disturbing these two.
 - **Compute:** local RTX 3050 Ti Laptop (4 GB VRAM) for prototyping; cloud
   (RunPod/Lambda H100) to scale full pretraining runs.
 - **Local strategy:** continued pretraining from the TabICL v2 checkpoint and
-  small-scale from-scratch ablations (reduced `embed_dim`, fewer blocks) — not
+  small-scale from-scratch ablations (reduced `embed_dim`, fewer blocks), not
   full pretraining from scratch.
 - **Evaluation:** synthetic held-out loss for fast iteration + a small fixed real
   benchmark (OpenML-CC18 subset) for periodic validation. TabArena is the
   eventual validation target (later milestone, not initial scope).
-- **License:** TabICL is Apache 2.0 — safe to vendor and modify.
+- **License:** TabICL is Apache 2.0, safe to vendor and modify.
 
 ## 3. Why TabICL (not TabPFN)
 
 - Full pretraining stack is open (`src/tabicl/prior/`, `scripts/train_stage*.sh`).
   TabPFN v3 weights are non-commercial and its pretraining infra is not public.
-- It is the current SOTA — beating it is the stronger claim.
+- It is the current SOTA, beating it is the stronger claim.
 - The three-stage architecture (ColEmbedding → RowInteraction → ICLearning)
   isolates intervention points cleanly: Direction 1 hooks the prior + training
   loop; Direction 2 swaps the output head/loss.
@@ -77,9 +77,9 @@ fork-in-place editing.
 ```text
 TabZZ/
 ├── third_party/
-│   └── tabicl/                      # vendored upstream (git subtree, pinned) — PRISTINE
+│   └── tabicl/                      # vendored upstream (git subtree, pinned), PRISTINE
 ├── src/tabzz/
-│   ├── interfaces/                  # the seams — pure ABCs, no TabICL imports
+│   ├── interfaces/                  # the seams, pure ABCs, no TabICL imports
 │   │   ├── prior.py                 # Prior ABC: sample(), log_prob()
 │   │   ├── loss.py                  # Loss ABC: per-dataset (unreduced) loss
 │   │   └── model.py                 # Model ABC: forward, output-head contract
@@ -111,18 +111,18 @@ TabZZ/
 
 ### 4.4 The three seams (load-bearing)
 
-**`interfaces/loss.py` — Strategy.**
+**`interfaces/loss.py`, Strategy.**
 ```python
 class Loss(ABC):
     @abstractmethod
     def __call__(self, output: ModelOutput, target: Tensor) -> Tensor:
-        """Per-dataset loss, shape (batch,). NO reduction — caller aggregates."""
+        """Per-dataset loss, shape (batch,). NO reduction, caller aggregates."""
 ```
 Returning *unreduced* per-dataset loss is the single decision that makes the two
 directions compose: it is exactly the `ℓ_θ(D)` vector the IS reweighting in
 Direction 1 consumes.
 
-**`interfaces/prior.py` — Strategy + score hook.**
+**`interfaces/prior.py`, Strategy + score hook.**
 ```python
 class Prior(ABC):
     @abstractmethod
@@ -131,7 +131,7 @@ class Prior(ABC):
         """∇_φ log p_φ(D) support. NotImplemented → REINFORCE unavailable."""
 ```
 
-**`adapters/` — Adapter.** Vendored TabICL is never imported outside `adapters/`.
+**`adapters/`, Adapter.** Vendored TabICL is never imported outside `adapters/`.
 Research code depends only on `interfaces/`.
 
 ### 4.5 Composition matrix
@@ -143,25 +143,25 @@ Research code depends only on `interfaces/`.
 | Direction 1 only | `TiltedPrior` | baseline loss |
 | Both | `TiltedPrior` | `CRPSLoss` (+ monotone head) |
 
-No conditional branching in the loop — composition is by wrapping.
+No conditional branching in the loop, composition is by wrapping.
 
-## 5. Direction 1 — Adversarial Prior Refinement
+## 5. Direction 1: Adversarial Prior Refinement
 
 Implements `tab_gan_v2.tex`. Theory → module mapping:
 
-### 5.1 `priors/baselines.py` — the `ℓ★` estimators (Strategy)
+### 5.1 `priors/baselines.py`: the `ℓ★` estimators (Strategy)
 
 Three implementations, increasing cost/fidelity, pluggable because Open Question #1
 ("which SCM families admit which baseline") demands A/B comparison:
 
-- **`OracleBaseline`** (`ℓ^orc`, recommended default) — forward MC through the
+- **`OracleBaseline`** (`ℓ^orc`, recommended default), forward MC through the
   *known* SCM at generation time. Closed-form when observed features ⊇ parents of
   the target; otherwise Rao-Blackwellized over unobserved parents (sample only
   latent parents, analytic noise density for the last step). Prior-independent →
   a *fixed* reward, avoiding the moving-baseline saddle-point subtlety.
-- **`SurrogateBaseline`** — fit a fast kNN/GBM on `D_train`; its test loss
+- **`SurrogateBaseline`**, fit a fast kNN/GBM on `D_train`; its test loss
   approximates `ℓ^Bayes` (conditions on `D_train` like the PPD), needs no ψ.
-- **`ProgressBaseline`** — reward-free: `R = -Δ_t ℓ_θ(D)` (current loss vs EMA).
+- **`ProgressBaseline`**, reward-free: `R = -Δ_t ℓ_θ(D)` (current loss vs EMA).
   Baseline cancels in the temporal difference; collapse-proof against *both*
   pure-noise and under-identified datasets. No baseline computation at all.
 
@@ -175,12 +175,12 @@ in Proposition 1.
 ### 5.3 `priors/shaping.py`
 
 - REINFORCE / score-function estimator (Eq. 15) with batch-mean excess-loss
-  baseline for variance reduction — for the discrete SCM structure.
+  baseline for variance reduction, for the discrete SCM structure.
 - Reparameterization estimator (Case 2) for continuous knobs (noise scales, edge
   weights, mixing coefficients).
 - Gated behind `Prior.log_prob` availability.
 
-### 5.4 `priors/tilted_prior.py` — Decorator
+### 5.4 `priors/tilted_prior.py`: Decorator
 
 `TiltedPrior(base, model, baseline, beta)`: samples from `base`, computes
 `g_θ = ℓ_θ - ℓ★`, exposes the tilt. KL anchor to φ₀ lives here.
@@ -200,7 +200,7 @@ Open Q4).
 
 Each is a testable property of the implementation, not just prose.
 
-## 6. Direction 2 — Better Regression Losses
+## 6. Direction 2: Better Regression Losses
 
 Concrete target: TabICL's quantile crossing in `_model/quantile_dist.py`.
 
@@ -216,24 +216,24 @@ Gneiting & Raftery (2007). Two honest caveats now baked into the paper:
 
 - This is **near-equivalent to TabICL v2's existing 999-level pinball head**
   (already a CRPS quadrature), so "use CRPS" is *not* itself the contribution.
-- The summed pinball objective is **separable across levels** — there is no
-  term coupling adjacent levels — so it does **not** prevent crossing. CRPS
+- The summed pinball objective is **separable across levels**, there is no
+  term coupling adjacent levels, so it does **not** prevent crossing. CRPS
   does not "pressure against" crossing; the structural fix is the head (§6.2).
 
 The real D2 contributions are the monotone head, the Cramér ridge (§6.x /
 paper §9), and the proper-scoring composition with D1. `is_strictly_proper = True`.
 
-### 6.2 `losses/monotone_head.py` — structural fix
+### 6.2 `losses/monotone_head.py`: structural fix
 
 Drop-in regression head that **guarantees** non-crossing by construction. It
 predicts the **median** quantile `q_τc` (`τc = 1/2`, an exact level since
 `m = 999` is odd) plus **non-negative softplus increments accumulated outward
-from the median** — subtracted below the median, added above — so
+from the median**, subtracted below the median, added above, so
 `q_τ1 ≤ … ≤ q_τm` holds by design. Median-out anchoring (rather than cumulating
 from the bottom level) concentrates gradient signal at the center where data is
 densest, and halves the accumulation depth (≤ (m−1)/2 vs m steps), improving
 conditioning **without changing the objective** (paper §8). Replaces the
-vendored head via the `adapters/tabicl_head.py` swap point — the one piece of
+vendored head via the `adapters/tabicl_head.py` swap point, the one piece of
 architecture we override.
 
 > **Supersedes** the earlier "`q_0` + cumulative-softplus-from-the-bottom"
@@ -247,7 +247,7 @@ architecture we override.
 Two framings on discretized targets, with different propriety status:
 
 - **Flat multiclass CE on bins** (TabPFN's route) is the **log score**:
-  strictly *proper* but **local** — it depends only on the probability of the
+  strictly *proper* but **local**, it depends only on the probability of the
   realized bin, hence blind to the ordering/metric of `Y` (a forecast one bin
   off scores like one at the far end). Proper, so it *can* drive D1, but it
   discards the metric.
@@ -257,7 +257,7 @@ Two framings on discretized targets, with different propriety status:
   as an ablation. Only the proper cumulative-link (CORN-style) form composes
   with D1.
 
-### 6.4 `losses/registry.py` — Factory
+### 6.4 `losses/registry.py`: Factory
 
 Config name → `Loss` instance.
 
@@ -267,12 +267,12 @@ Head ∈ {baseline, monotone} × Loss ∈ {pinball, CRPS, ordinal} as a full gri
 the analysis can isolate whether the **structural** fix (monotone head), the
 **objective** fix (CRPS/ordinal), or both carry the improvement. Cheap to support
 because head and loss are already independent seams. (Alternative considered:
-ship the coupled monotone-head-+-CRPS as a single contribution — rejected for
+ship the coupled monotone-head-+-CRPS as a single contribution, rejected for
 weaker ablation story on TabArena.)
 
 ## 7. Evaluation
 
-- **Synthetic:** held-out datasets from the prior; train/val loss curves — fast
+- **Synthetic:** held-out datasets from the prior; train/val loss curves, fast
   iteration signal.
 - **Small real benchmark:** fixed OpenML-CC18 regression subset, runnable on the
   3050 Ti within minutes per run; periodic validation checkpoints.
@@ -295,16 +295,16 @@ weaker ablation story on TabArena.)
 
 Each direction is its own spec → plan → implementation cycle. Order (decided):
 
-0. **Foundation** — vendor TabICL, interfaces, adapters, baseline training loop
+0. **Foundation**, vendor TabICL, interfaces, adapters, baseline training loop
    that reproduces upstream on the small benchmark. (Prereq for both.)
-1. **Direction 1 first (clean)** — adversarial prior refinement against the
+1. **Direction 1 first (clean)**, adversarial prior refinement against the
    existing (log-score / NLL) loss, exactly as derived in `tab_gan_v2.tex`. Built
    "clean": the baseline (`ℓ^orc`) is hardcoded to the log score for now, no
    `ScoringRule` indirection yet. Establishes the tilt → SNIS → REINFORCE →
    alternating-scheme machinery and its collapse safeguards in isolation.
-2. **Direction 2 second** — CRPS / monotone head / ordinal CE, swapped in over a
+2. **Direction 2 second**, CRPS / monotone head / ordinal CE, swapped in over a
    stable baseline loop.
-3. **Compatibility unification (final task)** — see §10. Generalize the baseline
+3. **Compatibility unification (final task)**, see §10. Generalize the baseline
    to a shared `ScoringRule` so Direction 1 composes with Direction 2's losses.
    Deliberately last: Direction 1 is built clean against log-score first, then
    retrofitted to be loss-agnostic.
@@ -317,11 +317,11 @@ Each direction is its own spec → plan → implementation cycle. Order (decided
 **Answer: yes, conditionally.** There are two distinct "KL"s in the tex, at
 different levels:
 
-- **Outer KL (Eq. 6, `KL(p̃ ‖ p_φ) ≤ ε`)** — the trust region over the *dataset
+- **Outer KL (Eq. 6, `KL(p̃ ‖ p_φ) ≤ ε`)**, the trust region over the *dataset
   sampling distribution*. The tilt, Prop. 1, β↔ε duality, SNIS, and REINFORCE are
   all downstream of this and are **loss-agnostic** (the tex states Prop. 1 holds
   for any reward `R(D)`). Swapping the loss does nothing here.
-- **Per-dataset log score (`ℓ_θ = -log q_θ`)** — this is where the loss matters.
+- **Per-dataset log score (`ℓ_θ = -log q_θ`)**, this is where the loss matters.
   The anti-collapse spine (`ℓ^orc ≤ ℓ^Bayes ≤ ℓ_θ`, Eq. 4; excess loss differences
   out intrinsic difficulty) relies on the expected log score being minimized at the
   true predictive, i.e. `E[ℓ_θ] = H(true) + KL(true ‖ q_θ)`, so `E[g_θ] = KL ≥ 0`.
@@ -339,7 +339,7 @@ verbatim with `KL → D_CRPS`. **So D1 ∘ D2 composes.**
    `ℓ^orc = -log p_ε(y - a(x))` (log-score-specific). Introduce a shared
    `ScoringRule` protocol used by both `losses/` and `priors/baselines.py`;
    `OracleBaseline(scoring_rule)` computes the score of the SCM's *true predictive
-   CDF* against `y_test` (for CRPS: a cheap forward problem — the noise distribution
+   CDF* against `y_test` (for CRPS: a cheap forward problem, the noise distribution
    gives the true CDF).
 2. **Ordinal loss must be the proper form.** Only the log-likelihood / cumulative-
    link (CORN-style) ordinal loss is a proper scoring rule. Heuristic

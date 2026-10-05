@@ -82,8 +82,8 @@ weights are the only difference.
 
 | arm (3 seeds) | diff vs released | p | steps actually tilted |
 |---|---|---|---|
-| uniform | −0.00170 | 0.022 | — |
-| tilt, ESS 0.5 | −0.00046 | 0.010 | — (not logged) |
+| uniform | −0.00170 | 0.022 |, |
+| tilt, ESS 0.5 | −0.00046 | 0.010 |, (not logged) |
 | tilt, ESS 0.8 | −0.00044 | 0.052 | 19–22% |
 | tilt, ESS 0.9 | −0.00044 | 0.045 | 19–22% (mean ESS 0.98) |
 

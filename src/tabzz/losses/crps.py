@@ -27,7 +27,7 @@ def crps_from_quantiles(q: Tensor, y: Tensor, tau: Tensor) -> Tensor:
     """CRPS as twice the integral of the pinball loss over τ (trapezoid).
 
     CRPS = 2 ∫₀¹ pinball_τ dτ  (Laio & Tamea 2007; Gneiting & Ranjan 2011).
-    Separable across levels — it does NOT prevent crossing; the monotone head
+    Separable across levels, it does NOT prevent crossing; the monotone head
     does. Near-equivalent to TabICL v2's 999-level pinball objective.
 
     Args:

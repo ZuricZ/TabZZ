@@ -569,7 +569,7 @@ Expected: FAIL with `ImportError: cannot import name 'generate_scm_dataset_with_
     y_oracle: Tensor | None = None
 ```
 
-Add `y_oracle: (B, T, M) — optional oracle draws of y (synthetic prior only)` to the class
+Add `y_oracle: (B, T, M), optional oracle draws of y (synthetic prior only)` to the class
 docstring's Shapes list.
 
 - [ ] **Step 5: Carry it through the row views.** In `src/tabzz/utils/batch_rows.py`:

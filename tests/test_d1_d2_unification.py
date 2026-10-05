@@ -1,4 +1,4 @@
-"""Tests for D1×D2 composability — ScoringRule guard and make_baseline factory."""
+"""Tests for D1×D2 composability, ScoringRule guard and make_baseline factory."""
 
 import pytest
 import torch
@@ -164,7 +164,7 @@ def test_tilted_prior_regret_baseline_with_non_proper_loss_raises():
 
 
 def test_tilted_prior_progress_baseline_with_non_proper_loss_ok():
-    """ProgressBaseline doesn't require a proper loss — no guard fires."""
+    """ProgressBaseline doesn't require a proper loss, no guard fires."""
     from tabzz.priors.tilted_prior import TiltedPrior
 
     model, prior = _make_prior_and_model()

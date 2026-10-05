@@ -1,8 +1,8 @@
-# Decoupled ICL — Plan 2: Two-Head Model + Decoupled Loss Implementation Plan
+# Decoupled ICL: Plan 2: Two-Head Model + Decoupled Loss Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Give the regression model two CRPS quantile heads — a per-query **signal head** `Q^f` and a per-dataset **noise head** `Q^ν` — and a 3-term decoupled CRPS loss `L = CRPS(q^y, y) + λ_f·CRPS(Q^f, f_τ) + λ_ν·CRPS(Q^ν, ε*)` where `q^y = Q^f ∗ Q^ν` is formed by sample-space convolution.
+**Goal:** Give the regression model two CRPS quantile heads, a per-query **signal head** `Q^f` and a per-dataset **noise head** `Q^ν`, and a 3-term decoupled CRPS loss `L = CRPS(q^y, y) + λ_f·CRPS(Q^f, f_τ) + λ_ν·CRPS(Q^ν, ε*)` where `q^y = Q^f ∗ Q^ν` is formed by sample-space convolution.
 
 **Architecture:** A `DecoupledHead` (two `MonotoneQuantileHead`s) replaces TabICL's `icl_predictor.decoder` via an adapter, returning a concatenated `(B, T, 2m)` tensor (signal ‖ noise) so TabICL's existing `out[:, train_size:]` row-slice keeps working untouched. The loss splits the last dim, scores the signal head against the privileged `f_τ` (`batch.f_signal`) and the noise head against the realized `ε* = y − f_τ`, and scores the convolution `y⁽ˢ⁾ = Q^f(U) + Q^ν(V)` against `y` with an energy-form CRPS. All terms use CRPS; the loss returns `(B,)` unreduced.
 
@@ -21,21 +21,21 @@
 - `SyntheticBatch.f_signal` is `(B, T)` or `None`. `train_sizes.min()` is the split (CLAUDE.md invariant).
 - `Loss.__call__(logits, batch) -> (B,)` unreduced (`src/tabzz/interfaces/loss.py`).
 
-**Invariants:** only `adapters/` imports tabicl (the new `losses/` files import only torch + tabzz; the adapter swap touches only `module.icl_predictor.decoder`); no `third_party/` edits; the decoupled model is **training-only** (uses `forward_train`; inference forward is not supported with the two-head decoder — out of scope).
+**Invariants:** only `adapters/` imports tabicl (the new `losses/` files import only torch + tabzz; the adapter swap touches only `module.icl_predictor.decoder`); no `third_party/` edits; the decoupled model is **training-only** (uses `forward_train`; inference forward is not supported with the two-head decoder, out of scope).
 
 ---
 
 ## File Structure
 
-- **Create** `src/tabzz/losses/quantile_ops.py` — `sample_from_quantiles(q, tau, u)` (inverse-CDF sampler) + `energy_crps(samples, target)`. Pure tensor ops, no model state.
-- **Create** `src/tabzz/losses/decoupled_head.py` — `DecoupledHead(nn.Module)`: two `MonotoneQuantileHead`s + per-dataset noise pooling; returns `(B, T, 2m)`.
-- **Modify** `src/tabzz/adapters/tabicl_head.py` — add `install_decoupled_head(module)` mirroring `install_monotone_head`.
-- **Modify** `src/tabzz/config/base.py` — add `ModelConfig.decoupled_head: bool = False`.
-- **Modify** `src/tabzz/adapters/tabicl_model.py` — install the decoupled head when `cfg.decoupled_head`.
-- **Create** `src/tabzz/losses/decoupled.py` — `split_decoupled(pred, num_quantiles)` + `DecoupledLoss(Loss)` (3-term CRPS).
-- **Modify** `src/tabzz/losses/registry.py` — register `"decoupled"`.
+- **Create** `src/tabzz/losses/quantile_ops.py`, `sample_from_quantiles(q, tau, u)` (inverse-CDF sampler) + `energy_crps(samples, target)`. Pure tensor ops, no model state.
+- **Create** `src/tabzz/losses/decoupled_head.py`, `DecoupledHead(nn.Module)`: two `MonotoneQuantileHead`s + per-dataset noise pooling; returns `(B, T, 2m)`.
+- **Modify** `src/tabzz/adapters/tabicl_head.py`, add `install_decoupled_head(module)` mirroring `install_monotone_head`.
+- **Modify** `src/tabzz/config/base.py`, add `ModelConfig.decoupled_head: bool = False`.
+- **Modify** `src/tabzz/adapters/tabicl_model.py`, install the decoupled head when `cfg.decoupled_head`.
+- **Create** `src/tabzz/losses/decoupled.py`, `split_decoupled(pred, num_quantiles)` + `DecoupledLoss(Loss)` (3-term CRPS).
+- **Modify** `src/tabzz/losses/registry.py`, register `"decoupled"`.
 - **Create** `tests/test_quantile_ops.py`, `tests/test_decoupled_head.py`, `tests/test_decoupled_loss.py`.
-- **Modify** `tests/test_tabicl_head.py` (or create `tests/test_decoupled_model.py`) — model wiring shape test.
+- **Modify** `tests/test_tabicl_head.py` (or create `tests/test_decoupled_model.py`), model wiring shape test.
 
 ---
 
@@ -100,7 +100,7 @@ def test_energy_crps_matches_point_prediction_abs_error():
 - [ ] **Step 2: Run to verify it fails**
 
 Run: `conda run -n tabzz python -m pytest tests/test_quantile_ops.py -v`
-Expected: FAIL — `ModuleNotFoundError: tabzz.losses.quantile_ops`.
+Expected: FAIL, `ModuleNotFoundError: tabzz.losses.quantile_ops`.
 
 - [ ] **Step 3: Implement**
 
@@ -219,7 +219,7 @@ def test_noise_head_is_per_dataset_identical_across_rows():
 - [ ] **Step 2: Run to verify it fails**
 
 Run: `conda run -n tabzz python -m pytest tests/test_decoupled_head.py -v`
-Expected: FAIL — `ModuleNotFoundError: tabzz.losses.decoupled_head`.
+Expected: FAIL, `ModuleNotFoundError: tabzz.losses.decoupled_head`.
 
 - [ ] **Step 3: Implement**
 
@@ -343,7 +343,7 @@ def test_non_decoupled_model_unchanged():
 - [ ] **Step 2: Run to verify it fails**
 
 Run: `conda run -n tabzz python -m pytest tests/test_decoupled_model.py -v`
-Expected: FAIL — `AttributeError: 'ModelConfig' object has no attribute 'decoupled_head'`.
+Expected: FAIL, `AttributeError: 'ModelConfig' object has no attribute 'decoupled_head'`.
 
 - [ ] **Step 3: Implement**
 
@@ -351,7 +351,7 @@ Expected: FAIL — `AttributeError: 'ModelConfig' object has no attribute 'decou
 
 ```python
     monotone_head: bool = True     # D2: non-crossing head (False = TabICL's
-    # independent-quantile decoder, crossing possible) — for head ablations.
+    # independent-quantile decoder, crossing possible): for head ablations.
     decoupled_head: bool = False   # decoupled ICL: install signal+noise heads
     # (overrides monotone_head when True; regression only, training-only).
 ```
@@ -371,7 +371,7 @@ def install_decoupled_head(module) -> None:
 
     Mirrors `install_monotone_head` but installs two monotone quantile heads
     whose outputs are concatenated to (B, T, 2*num_quantiles). The decoupled
-    model is training-only — the InferenceManager path is not supported.
+    model is training-only, the InferenceManager path is not supported.
 
     Args:
         module: A TabICL `nn.Module` built with `max_classes=0` (regression).
@@ -523,7 +523,7 @@ def test_requires_f_signal():
 - [ ] **Step 2: Run to verify it fails**
 
 Run: `conda run -n tabzz python -m pytest tests/test_decoupled_loss.py -v`
-Expected: FAIL — `ModuleNotFoundError: tabzz.losses.decoupled`.
+Expected: FAIL, `ModuleNotFoundError: tabzz.losses.decoupled`.
 
 - [ ] **Step 3: Implement**
 
@@ -561,7 +561,7 @@ class DecoupledLoss(Loss):
       - q^y = Q^f ∗ Q^ν is the convolution, scored by an energy-form CRPS on
         sample-space draws y⁽ˢ⁾ = Q^f(U) + Q^ν(V).
 
-    Returns (B,) — reduction is the caller's job. Requires privileged batches
+    Returns (B,), reduction is the caller's job. Requires privileged batches
     (batch.f_signal not None).
 
     Args:
@@ -665,7 +665,7 @@ def test_make_loss_decoupled():
 - [ ] **Step 2: Run to verify it fails**
 
 Run: `conda run -n tabzz python -m pytest tests/test_registry.py::test_make_loss_decoupled -v`
-Expected: FAIL — `ValueError: Unknown loss 'decoupled'`.
+Expected: FAIL, `ValueError: Unknown loss 'decoupled'`.
 
 - [ ] **Step 3: Implement**
 
@@ -749,7 +749,7 @@ def test_decoupled_model_loss_backward_step():
 - [ ] **Step 2: Run to verify it fails or passes**
 
 Run: `conda run -n tabzz python -m pytest tests/test_decoupled_model.py::test_decoupled_model_loss_backward_step -v`
-Expected: PASS (Tasks 3 + 4 already provide everything). If it FAILS because no gradient reaches the heads, that indicates a real wiring break (e.g. the convolution detached the graph) — investigate before proceeding; do not weaken the assertion.
+Expected: PASS (Tasks 3 + 4 already provide everything). If it FAILS because no gradient reaches the heads, that indicates a real wiring break (e.g. the convolution detached the graph), investigate before proceeding; do not weaken the assertion.
 
 - [ ] **Step 3: No new implementation expected**
 
@@ -794,7 +794,7 @@ git commit -m "fix: reconcile decoupled loss/head with existing modules"
 ## Self-Review (completed by plan author)
 
 **Spec coverage (Plan 2 slice):**
-- Two heads — per-query signal `Q^f` + per-dataset noise `Q^ν` (§4, §3 noise-head row) → Task 2 (`DecoupledHead`, mean-pool noise, broadcast). ✓
+- Two heads, per-query signal `Q^f` + per-dataset noise `Q^ν` (§4, §3 noise-head row) → Task 2 (`DecoupledHead`, mean-pool noise, broadcast). ✓
 - Sample-space convolution `y⁽ˢ⁾ = Q^f(U) + Q^ν(V)` (§4) → Task 1 (`sample_from_quantiles`) + Task 4 (`DecoupledLoss` obs term). ✓
 - 3-term decoupled CRPS, `(B,)` unreduced, all CRPS (§4, §3 latent-head realization) → Task 4. ✓
 - λ defaults `λ_f=1, λ_ν=0.1` (§3a) → Task 4 constructor defaults. ✓
@@ -802,8 +802,8 @@ git commit -m "fix: reconcile decoupled loss/head with existing modules"
 - Registered loss for use by training schemes → Task 5.
 - Invariants (only adapters import tabicl; `(B,)` unreduced; `train_sizes.min()`; no third_party edits) honored across tasks. ✓
 
-**Deferred to Plan 3 (intentionally out of Plan 2):** `SignalCRPS` tilt loss, `SignalRegretBaseline`, `I(D)` logging, the L3 "signal-regret" cell, and the AlternatingScheme integration. The decoupled model is training-only here (no inference-forward support) — acceptable, matches the from-scratch pretraining target.
+**Deferred to Plan 3 (intentionally out of Plan 2):** `SignalCRPS` tilt loss, `SignalRegretBaseline`, `I(D)` logging, the L3 "signal-regret" cell, and the AlternatingScheme integration. The decoupled model is training-only here (no inference-forward support), acceptable, matches the from-scratch pretraining target.
 
-**Placeholder scan:** none — every step has runnable code/commands and exact expected output.
+**Placeholder scan:** none, every step has runnable code/commands and exact expected output.
 
-**Type consistency:** `DecoupledHead(d_model, num_quantiles)` returns `(B,T,2m)`; `split_decoupled(pred, num_quantiles) -> (signal_q, noise_q)`; `DecoupledLoss(num_quantiles, lambda_f, lambda_nu, num_conv_samples)`; `sample_from_quantiles(q, tau, u)`; `energy_crps(samples, target)` — names/signatures identical across Tasks 1/2/3/4/5/6.
+**Type consistency:** `DecoupledHead(d_model, num_quantiles)` returns `(B,T,2m)`; `split_decoupled(pred, num_quantiles) -> (signal_q, noise_q)`; `DecoupledLoss(num_quantiles, lambda_f, lambda_nu, num_conv_samples)`; `sample_from_quantiles(q, tau, u)`; `energy_crps(samples, target)`, names/signatures identical across Tasks 1/2/3/4/5/6.

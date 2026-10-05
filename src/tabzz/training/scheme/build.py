@@ -43,7 +43,7 @@ def build_scheme(
         baseline: Reference floor; None selects RawLossReward. When
             ``baseline.metric == "rmse"`` (the heuristic RMSE-regret ablation),
             the reward scores the model side with ``RMSEMetric`` instead of
-            ``loss_fn`` — training still backprops ``loss_fn`` (CRPS).
+            ``loss_fn``, training still backprops ``loss_fn`` (CRPS).
         lr: θ learning rate.
         grad_clip: θ gradient clip norm.
         learnable_hp_cfg: Required for adversary="reshape_hp".
@@ -53,7 +53,7 @@ def build_scheme(
         warmup_steps: Linear-warmup steps; only applies when
             ``lr_schedule != "constant"``.
         min_lr_frac: Floor of the decay, as a fraction of ``lr``.
-        decay_frac: WSD only — fraction of ``max_steps`` spent in the decay.
+        decay_frac: WSD only, fraction of ``max_steps`` spent in the decay.
 
     Returns:
         A ready TrainingScheme.

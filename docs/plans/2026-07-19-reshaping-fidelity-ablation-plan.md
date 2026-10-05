@@ -38,11 +38,11 @@ git checkout -b feat/reshaping-fidelity
 git branch -D feat/pretrain-shaping rmse-regret feat/post-training
 ```
 
-Expected: each prints `Deleted branch ... (was <sha>)`. (These are `+0` ahead of master — no unique work.)
+Expected: each prints `Deleted branch ... (was <sha>)`. (These are `+0` ahead of master, no unique work.)
 
 ---
 
-### Task 1: Fidelity fixes — KL coeff = `kl_scale/β` and score term `/N`
+### Task 1: Fidelity fixes: KL coeff = `kl_scale/β` and score term `/N`
 
 **Files:**
 - Modify: `src/tabzz/config/base.py` (`LearnableHPConfig`: `kl_weight` → `kl_scale`)
@@ -119,7 +119,7 @@ def test_guard_penalty_kl_scales_as_inverse_beta():
 - [ ] **Step 3: Run the tests to verify they fail**
 
 Run: `conda run -n tabzz python -m pytest tests/test_shaping.py::test_guard_penalty_kl_scales_as_inverse_beta -q`
-Expected: FAIL — `ImportError: cannot import name '_guard_penalty'`.
+Expected: FAIL, `ImportError: cannot import name '_guard_penalty'`.
 
 - [ ] **Step 4: Implement `_guard_penalty` and apply both fixes**
 
@@ -140,7 +140,7 @@ def _guard_penalty(phi, phi_0, guard_cfg, effective_beta):
         effective_beta: The tilt temperature this step.
 
     Returns:
-        Tuple (penalty, kl) — the scalar penalty to add to phi_loss, and KL(phi||phi_0).
+        Tuple (penalty, kl), the scalar penalty to add to phi_loss, and KL(phi||phi_0).
     """
     from tabzz.priors.hp_guards import entropy_floor, kl_from_init
 
@@ -202,7 +202,7 @@ git commit -m "fix(shaping): trust-region KL coeff = kl_scale/beta; score term n
 
 **Interfaces:**
 - Consumes: `_make_headline(name, *, prior, reward, loss, update, anchor, seeds, tiny)`, `CONFIGS`, `LearnableHPConfig`.
-- Produces: `CONFIGS["reshaping_on"]`, `CONFIGS["reshaping_off"]` (+ `_tiny`) — `prior="learnable"`, `update="saddle"`, `loss="crps"`, `reward="regret"`; `on` has `learnable_hp_cfg.phi_lr=1e-3`, `off` has `phi_lr=0.0`.
+- Produces: `CONFIGS["reshaping_on"]`, `CONFIGS["reshaping_off"]` (+ `_tiny`), `prior="learnable"`, `update="saddle"`, `loss="crps"`, `reward="regret"`; `on` has `learnable_hp_cfg.phi_lr=1e-3`, `off` has `phi_lr=0.0`.
 
 - [ ] **Step 1: Write the failing test**
 
@@ -232,7 +232,7 @@ def test_reshaping_on_updates_phi_off_frozen():
 - [ ] **Step 2: Run it to verify failure**
 
 Run: `conda run -n tabzz python -m pytest tests/test_paper1_reshaping_configs.py -q`
-Expected: FAIL — `KeyError: 'reshaping_on'`.
+Expected: FAIL, `KeyError: 'reshaping_on'`.
 
 - [ ] **Step 3: Add the configs**
 
@@ -258,7 +258,7 @@ and add `phi_lr: float = 1e-3` to the `_make_headline` signature (alongside `tin
 
 ```python
     # -----------------------------------------------------------------
-    # D1 reshaping ablation — phi-player on vs frozen (Section 5)
+    # D1 reshaping ablation: phi-player on vs frozen (Section 5)
     # -----------------------------------------------------------------
     dict(name="reshaping_on", prior="learnable", reward="regret", loss="crps",
          update="saddle", anchor=0.0, seeds=[0, 1, 2], phi_lr=1e-3),
@@ -331,7 +331,7 @@ Run:
 ```bash
 conda run -n tabzz python -c "from experiments.paper1.configs import CONFIGS; c=CONFIGS['reshaping_on'].model_cfg; print('lora', c.lora_rank, 'pretrained', c.pretrained, 'mono', c.monotone_head, 'nq', c.num_quantiles)"
 ```
-Expected: `lora 0 pretrained False mono True nq 999` — the from-scratch reshaping arch.
+Expected: `lora 0 pretrained False mono True nq 999`, the from-scratch reshaping arch.
 
 - [ ] **Step 3: Commit**
 
@@ -423,7 +423,7 @@ if __name__ == "__main__":
 - [ ] **Step 2: Run the smoke**
 
 Run: `conda run -n tabzz python -m experiments.local.reshaping_smoke`
-Expected: both arms train + forward; ends `SMOKE OK`, with `reshaping_on_tiny` kl_phi > 0 and `reshaping_off_tiny` kl_phi ≈ 0. (If `kl_phi` is ~0 for *both*, the Task-1 fix did not let φ escape the clamps — investigate `clamp_phi` ranges before scaling up, per the spec's risk note.)
+Expected: both arms train + forward; ends `SMOKE OK`, with `reshaping_on_tiny` kl_phi > 0 and `reshaping_off_tiny` kl_phi ≈ 0. (If `kl_phi` is ~0 for *both*, the Task-1 fix did not let φ escape the clamps, investigate `clamp_phi` ranges before scaling up, per the spec's risk note.)
 
 - [ ] **Step 3: Commit**
 
@@ -456,7 +456,7 @@ python -m experiments.paper1.run_experiment <ARM> --seed 0 --device cuda \
   --out /kaggle/working/ckpt_<ARM>.pt"
 ```
 
-(No `--dataset` needed — reshaping trains from scratch on the synthetic prior; the GBDT reference needs `catboost`. `--no-catboost` is NOT passed here.) Pull each `ckpt_<ARM>.pt` locally, bundle both into a private dataset `killerzax1/tabzz-reshaping-ckpts` (see the kaggle-tabpfn-weights-dataset memory for the Windows CLI upload workaround), and confirm `kaggle datasets status` is `ready`.
+(No `--dataset` needed, reshaping trains from scratch on the synthetic prior; the GBDT reference needs `catboost`. `--no-catboost` is NOT passed here.) Pull each `ckpt_<ARM>.pt` locally, bundle both into a private dataset `killerzax1/tabzz-reshaping-ckpts` (see the kaggle-tabpfn-weights-dataset memory for the Windows CLI upload workaround), and confirm `kaggle datasets status` is `ready`.
 
 - [ ] **Step 2: Held-out eval per arm** (mount the checkpoints dataset; `--loaded-config` fixes the arch)
 
@@ -519,7 +519,7 @@ Expected: prints the two means and the paired `on - off` diff ± SE. Verdict: ne
 
 - [ ] **Step 5: Record the result + commit the analysis script**
 
-Append the numbers to `experiments/paper1/RESULTS.md` (a new "Stage — φ-reshaping ablation" section: the φ-moves diagnostic from the smoke/full runs, and the held-out `on` vs `off` verdict). Then:
+Append the numbers to `experiments/paper1/RESULTS.md` (a new "Stage, φ-reshaping ablation" section: the φ-moves diagnostic from the smoke/full runs, and the held-out `on` vs `off` verdict). Then:
 
 ```bash
 git add experiments/local/compare_reshaping.py experiments/paper1/RESULTS.md

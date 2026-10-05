@@ -71,7 +71,7 @@ def test_coarse_overlap_warns_over_subsample_seeds_statistically():
     # subsample of a 2000-row lognormal target should trigger a coarse-content
     # overlap warning in at least 18/20 cases. assert_disjoint's coarse check
     # is a numeric tolerance on the raw (unrounded) coarse quantiles rather
-    # than exact equality of coarse_fingerprint's rounded string — see
+    # than exact equality of coarse_fingerprint's rounded string, see
     # assert_disjoint's docstring for why exact-string matching at any fixed
     # rounding can't hit this recall without destroying the tier's ability to
     # tell unrelated datasets apart.

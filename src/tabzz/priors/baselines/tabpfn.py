@@ -3,12 +3,12 @@
 A foundation-model competitor for the regret reward, in place of the GBDT: fit
 TabPFN in-context on each dataset's train split and score its predictive
 distribution with CRPS. Unlike the CatBoost MultiQuantile reference (per-dataset
-CPU training — the wall-time bottleneck), TabPFN is a single GPU forward pass
+CPU training, the wall-time bottleneck), TabPFN is a single GPU forward pass
 that only stores the context, so the reference is fast and on-device. CRPS keeps
 the reward strictly proper (unlike the RMSE variant).
 
 Reward reading: the regret ``ℓ_θ − ℓ_TabPFN`` is positive where TabICL loses to
-the other foundation model — the small/medium IID regime where FMs beat trees —
+the other foundation model, the small/medium IID regime where FMs beat trees;
 complementary to the GBDT reference (which exposes the tree-dominated off-IID and
 large-data regimes).
 """
@@ -41,8 +41,8 @@ class TabPFNRegretBaseline(Baseline):
         num_quantiles: CRPS grid size (matches the head's num_quantiles).
         min_train_rows: Below this, use the feature-agnostic Gaussian floor.
         num_ref_quantiles: Number of quantile levels requested from TabPFN, then
-            interpolated up to num_quantiles for scoring (coarse is fine — CRPS is
-            smooth in τ — and cheaper than 999 quantiles).
+            interpolated up to num_quantiles for scoring (coarse is fine, CRPS is
+            smooth in τ, and cheaper than 999 quantiles).
         device: TabPFN device ("auto" picks CUDA when available).
         n_estimators: TabPFN ensemble size (lower = faster).
         ignore_pretraining_limits: Allow datasets beyond TabPFN's nominal
@@ -119,7 +119,7 @@ class TabPFNRegretBaseline(Baseline):
         Returns:
             (score, valid): valid is False when the dataset fell back to the
             feature-agnostic Gaussian floor (too few train rows, or a constant
-            train target) — audit F7, matching RegretBaseline._score_one.
+            train target), audit F7, matching RegretBaseline._score_one.
         """
         if not np.isfinite(y_np).all():
             return 0.0, False

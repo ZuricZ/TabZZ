@@ -16,9 +16,9 @@ generated at all.
 
 Two gradient paths, one activated now and one frozen:
 
-- **Phase A (active):** REINFORCE — all φ (continuous + discrete) updated via score-function
+- **Phase A (active):** REINFORCE, all φ (continuous + discrete) updated via score-function
   estimator through the existing `reinforce_grad` infrastructure.
-- **Phase B (frozen, `reparam=False`):** Reparameterization — continuous φ additionally
+- **Phase B (frozen, `reparam=False`):** Reparameterization, continuous φ additionally
   receive low-variance gradients flowing through MLPSCM weight initialization.
   Activate by constructing `LearnableHPPrior(reparam=True)`.
 
@@ -38,7 +38,7 @@ parameters matching its meta-distribution family:
 | `block_wise_dropout`, `is_causal`, `y_is_effect`, `in_clique`, `sort_features`, `pre_sample_cause_stats`, `pre_sample_noise_std`, `multiclass_type`, `sampling` | `meta_choice` | weight logits (one per option) |
 
 All φ start `requires_grad=True`. REINFORCE updates all of them via `log_prob`.
-The reparam path (Phase B) adds a second gradient route for the continuous HPs — it is
+The reparam path (Phase B) adds a second gradient route for the continuous HPs, it is
 blocked by `.detach()` on HP tensors before MLPSCM init when `reparam=False`.
 
 φ₀ is a frozen snapshot (no-grad copy) taken at `LearnableHPPrior.__init__` time,
@@ -75,7 +75,7 @@ class LearnableHPPrior(Prior):
 2. Cache `HPSample(hp_values, log_probs)` as `self._last_sample`
 3. Stack results → `SyntheticBatch`
 
-**`log_prob(batch)`:** returns `self._last_sample.log_probs` — no recomputation. The
+**`log_prob(batch)`:** returns `self._last_sample.log_probs`, no recomputation. The
 batch argument is accepted for ABC compliance but not used (the same φ produced this batch).
 Callers must always call `sample()` before `log_prob()`. Calling `log_prob()` without a
 preceding `sample()` raises `RuntimeError`.
@@ -134,7 +134,7 @@ params to keep sampled HP values in their original valid ranges:
 
 ## 5. Config
 
-**File:** `src/tabzz/config/base.py` — add `LearnableHPConfig` dataclass
+**File:** `src/tabzz/config/base.py`, add `LearnableHPConfig` dataclass
 
 ```python
 @dataclass
@@ -184,7 +184,7 @@ for _ in range(self.tilt_cfg.phi_steps_per_theta_step):
 
 ---
 
-## 7. Phase B — `DifferentiableMLPSCM` [frozen, `reparam=False`]
+## 7. Phase B: `DifferentiableMLPSCM` [frozen, `reparam=False`]
 
 **File:** `src/tabzz/priors/differentiable_scm.py`
 
@@ -192,16 +192,16 @@ Built now, activated by `LearnableHPPrior(reparam=True)`.
 
 Subclasses `MLPSCM`, overrides:
 
-1. **`initialize_parameters`** — stores frozen `ε_W` buffers (`register_buffer`) instead of
+1. **`initialize_parameters`**, stores frozen `ε_W` buffers (`register_buffer`) instead of
    calling `nn.init.normal_`. Actual weights are not stored as `nn.Parameter`; they are
    computed in `forward`.
 
-2. **`forward`** — reconstructs `W = init_std_tensor * mask * ε_W` from the tensor
+2. **`forward`**, reconstructs `W = init_std_tensor * mask * ε_W` from the tensor
    `init_std_tensor` (passed in, carries grad from φ), then proceeds identically to parent.
 
 `DifferentiableGaussianNoise` replaces `GaussianNoise`:
-- Current: `X + torch.normal(torch.zeros_like(X), self.std)` — `std` is a Python float
-- Reparam: `X + noise_std_tensor * torch.randn_like(X)` — `noise_std_tensor` carries grad
+- Current: `X + torch.normal(torch.zeros_like(X), self.std)`, `std` is a Python float
+- Reparam: `X + noise_std_tensor * torch.randn_like(X)`, `noise_std_tensor` carries grad
 
 When `reparam=True`, `n_jobs` is forced to `1` (autograd cannot cross `joblib` process
 boundaries).
@@ -223,7 +223,7 @@ rebuilds internal MLPSCM instances as `DifferentiableMLPSCM` on next `sample()` 
 | `tests/test_learnable_hp_prior.py` | Create |
 | `tests/test_hp_guards.py` | Create |
 
-`TabICLPrior` is untouched — `LearnableHPPrior` is a drop-in replacement behind the
+`TabICLPrior` is untouched, `LearnableHPPrior` is a drop-in replacement behind the
 `Prior` ABC.
 
 ---

@@ -33,7 +33,7 @@ to the best attainable predictor, while remaining anchored to the original prior
 to prevent degeneration into noise. The logical spine of the note is a single
 chain: (i) we want to train against a difficulty-tilted target distribution;
 (ii) among all targets within a KL ball of the original prior, the
-\emph{worst-case} one --- the distributionally robust (DRO) target --- has a
+\emph{worst-case} one, the distributionally robust (DRO) target, has a
 unique closed form, the exponential tilt by excess loss; (iii) since we can only
 sample from the original generator, importance sampling is exactly the tool that
 estimates this tilted objective without new samples; and (iv) the tilt can be
@@ -66,7 +66,7 @@ how well the model currently performs on them. This is wasteful: the bulk of
 probability mass may land on ``easy'' regions the model has already fit, while
 rare but systematic failure modes are under-sampled. We ask: \emph{can the
 model's own performance reshape the prior, so that training effort concentrates
-where it is most needed --- without ever leaving the synthetic regime?}
+where it is most needed, without ever leaving the synthetic regime?}
 
 The naive version (``sample datasets, keep the ones where the model does badly,
 train on those'') has an obvious failure mode: the generator drifts toward
@@ -84,7 +84,7 @@ dataset is a two-level process, because the two levels host two different
 integrals that are easy to confuse.
 \begin{enumerate}
 \item Generator hyperparameters $\phi$ index a prior $p_\phi(\psi)$ over
-\textbf{latent hypotheses} $\psi$ --- a concrete SCM instance (its graph, weights,
+\textbf{latent hypotheses} $\psi$, a concrete SCM instance (its graph, weights,
 noise scales, activations).
 \item Given $\psi$, rows are drawn and split, producing a dataset
 $D=(D_{\text{train}},x_{\text{test}},y_{\text{test}})\sim p(D\mid\psi)$.
@@ -118,7 +118,7 @@ p^{\mathrm{PPD}}_\phi(y_{\text{test}}\mid x_{\text{test}},D_{\text{train}})
 p_\phi(\psi\mid D_{\text{train}})\,d\psi .
 \tag{3}
 \]
-Note this is an integral \emph{over the prior}, not over datasets --- a different
+Note this is an integral \emph{over the prior}, not over datasets, a different
 object from the outer expectation in (1)--(2). It induces two distinct baselines:
 \[
 \underbrace{\ell^{\mathrm{orc}}(D)=-\log p(y_{\text{test}}\mid x_{\text{test}},\psi_D)}_{\text{clairvoyant: knows the true }\psi_D}
@@ -144,7 +144,7 @@ The choice of baseline is a real modeling decision, not cosmetic:
 from the best \emph{attainable} predictor). It is the conceptually correct target
 \emph{but it depends on the prior $\phi$}. The moment Section~\ref{sec:prior}
 starts reshaping $\phi$, this baseline moves, so $g_\theta$ is a reward against a
-shifting reference --- the source of the saddle-point subtlety in
+shifting reference, the source of the saddle-point subtlety in
 Section~\ref{sec:scheme}.
 \item $\ell^{\mathrm{orc}}$ conditions on the realized $\psi_D$ and is therefore
 \emph{prior-independent} and directly computable from the SCM that generated $D$.
@@ -162,7 +162,7 @@ breaks if $\ell^{\mathrm{Bayes}}_\phi$ is used instead.
 
 \paragraph{$\ell^{\mathrm{orc}}$ is a forward problem, not the inverse one PFNs
 avoid.} The expensive inference a PFN amortizes is the \emph{inverse} map
-$p(\psi\mid D_{\text{train}})$ --- exactly what $\ell^{\mathrm{Bayes}}_\phi$ needs,
+$p(\psi\mid D_{\text{train}})$, exactly what $\ell^{\mathrm{Bayes}}_\phi$ needs,
 and exactly what we must not recompute per dataset. The oracle baseline runs the
 \emph{forward} direction instead: $\psi_D$ is known at generation time, so we only
 push exogenous noise through the small known graph. Writing the target node as
@@ -177,7 +177,7 @@ p_{\varepsilon_y}\!\big(y-a(x)\big), & x\supseteq\mathrm{pa}(y)\ \text{(no laten
 \end{cases}
 \end{align*}
 When the observed features already contain all parents of $y$, the baseline is
-closed form --- a single evaluation. Otherwise we Rao-Blackwellize: sample only the
+closed form, a single evaluation. Otherwise we Rao-Blackwellize: sample only the
 unobserved parents $h$ and let the analytic noise density handle the last step,
 which has far lower variance than density-estimating $y$ directly.
 
@@ -196,7 +196,7 @@ g_\theta^{\mathrm{orc}}
 \]
 The curriculum wants the first term, but $\ell^{\mathrm{orc}}$ leaves the second in:
 a dataset whose SCM is weakly identified by a short context scores high even when
-the model is already Bayes-optimal on it --- a softened, epistemic echo of the
+the model is already Bayes-optimal on it, a softened, epistemic echo of the
 noise-floor collapse. It vanishes as $|D_{\text{train}}|\to\infty$ (the posterior
 over $\psi$ concentrates, $\ell^{\mathrm{Bayes}}_\phi\to\ell^{\mathrm{orc}}$), so
 TabICL's large-context regime sits where the two baselines nearly coincide and
@@ -204,13 +204,13 @@ $\ell^{\mathrm{orc}}$ is safe, while TabPFN's small-context regime is where the 
 bites.
 
 \paragraph{Cheaper still: amortize or sidestep the baseline.} Three options when
-even forward MC is unwelcome: (i) \emph{amortize} --- regress $\ell^{\mathrm{orc}}$
+even forward MC is unwelcome: (i) \emph{amortize}, regress $\ell^{\mathrm{orc}}$
 onto the known generator config $\psi$ with a small auxiliary head (pay MC on a
-subsample, predict for free thereafter); (ii) \emph{linearize} --- propagate noise
+subsample, predict for free thereafter); (ii) \emph{linearize}, propagate noise
 variances along the DAG (delta-method / unscented) for a closed-form entropy
 surrogate $\tfrac12\log(2\pi e\,\sigma^2_{\text{eff}})$, accurate enough for
 \emph{ranking} datasets, which is all the tilt needs; (iii) \emph{reuse the rows}
---- fit a fast strong learner (kNN, a small GBM) on $D_{\text{train}}$ and use its
+, fit a fast strong learner (kNN, a small GBM) on $D_{\text{train}}$ and use its
 test loss as the reference, which approximates $\ell^{\mathrm{Bayes}}_\phi$ (it
 conditions on $D_{\text{train}}$ like the PPD), needs no knowledge of $\psi$, and
 costs one cheap fit. A fourth route removes the baseline entirely; see
@@ -219,7 +219,7 @@ Section~\ref{sec:reward-free}.
 \paragraph{Competing-model baselines: a ``beat the benchmark'' curriculum.}
 Nothing in the construction requires $\ell^\star$ to come from the generative
 process at all: option (iii) extends to \emph{any} reference predictor's test loss
---- XGBoost, CatBoost, a random forest, or an ensemble --- giving
+, XGBoost, CatBoost, a random forest, or an ensemble, giving
 $g_\theta(D)=\ell_\theta(D)-\ell^{\mathrm{ref}}(D)$, the \emph{regret} of the
 foundation model against the best competing tabular model on $D$. Since the tilt is
 reward-agnostic (Proposition~\ref{prop:tilt}), the entire theory carries over
@@ -231,19 +231,19 @@ exponential tilt allocates in exactly that way: the prior step
 (Section~\ref{sec:prior}) concentrates sampling on the datasets where the reference
 \emph{outperforms} the model (positive regret), and the model step drives that
 regret down. Iterated, regret is pushed toward zero across the prior's reachable
-support --- the foundation model comes to match or beat the benchmark everywhere
+support, the foundation model comes to match or beat the benchmark everywhere
 the generator can produce data, having trained directly against the competitive
 metric rather than a proxy for it. Like the row-reusing baseline,
 $\ell^{\mathrm{ref}}$ conditions on $D_{\text{train}}$ and so tracks
 $\ell^{\mathrm{Bayes}}_\phi$ rather than $\ell^{\mathrm{orc}}$, sidestepping the
 epistemic-collapse term and needing no access to $\psi$. Two caveats:\ $g_\theta$
 is no longer a true excess over the optimum, so it may go negative where the model
-already beats the reference (harmless --- those datasets are simply down-weighted);
+already beats the reference (harmless, those datasets are simply down-weighted);
 and collapse-immunity now rests on the reference being near-optimal on pure noise
 (a weak or over-fit reference on tiny contexts can manufacture spurious regret).
 \emph{Logging the regret is itself inference on the prior.} The datasets on which
-the reference \emph{consistently} outperforms the model --- especially the residual
-set where positive regret persists at equilibrium --- localize systematic blind
+the reference \emph{consistently} outperforms the model, especially the residual
+set where positive regret persists at equilibrium, localize systematic blind
 spots; clustering them (cf.\ open question~2) reveals which structural phenomena
 drive the gap, namely the competitor's favourable inductive biases or the regimes
 the hand-designed prior over- or under-samples relative to where competence
@@ -255,7 +255,7 @@ competitor biases are worth absorbing into the model.
 We want to train against a \emph{tilted} target $\tilde p(D)$ that emphasizes
 high-excess-loss datasets, and since we can only sample from $p_\phi$, any such
 reweighting must ultimately be an importance weight against $p_\phi$
-(Section~\ref{sec:is}) --- so the real question is not \emph{whether} to reweight
+(Section~\ref{sec:is}), so the real question is not \emph{whether} to reweight
 but \emph{which} weight to use. Rather than postulate its shape, we \emph{define}
 the target as the answer to a question with a unique solution.
 
@@ -332,7 +332,7 @@ $\min_{\lambda>0}\{\lambda\log\mathbb{E}_{p_\phi}[e^{g_\theta/\lambda}]+\lambda\
 This is the entropic-risk / log-partition view of KL-DRO: the worst-case expected
 loss inside a KL ball is a (scaled) log-moment-generating function of the loss,
 and its maximizer is the exponential tilt. So the Gibbs/Boltzmann form is not a
-modeling convenience --- it is the unique robust answer, and $\beta$ is exactly
+modeling convenience, it is the unique robust answer, and $\beta$ is exactly
 the inverse temperature dual to the trust-region radius $\epsilon$:
 $\beta=0$ recovers vanilla training (2); large $\beta$ (large $\epsilon$)
 concentrates on the worst datasets.
@@ -358,7 +358,7 @@ untouched.
 \paragraph{Learning progress.} Take $R(D)=-\Delta_t\ell_\theta(D)$, the rate at
 which the model's own loss on $D$ falls (current loss against an EMA of recent
 loss). Since $\ell^\star$ depends on neither $\theta$ nor $t$,
-$\Delta_t g_\theta=\Delta_t(\ell_\theta-\ell^\star)=\Delta_t\ell_\theta$ --- the
+$\Delta_t g_\theta=\Delta_t(\ell_\theta-\ell^\star)=\Delta_t\ell_\theta$, the
 baseline cancels in the temporal difference, with no MC, no auxiliary model, no
 $\psi$. It is collapse-proof against \emph{both} failure modes:\ a pure-noise
 dataset sits flat at its floor and an under-identified dataset is likewise flat
@@ -382,7 +382,7 @@ only draw samples from the generator $p_\phi$ we actually possess, and we cannot
 evaluate the densities $p_\phi$ or $\tilde p^{\,\beta}$ pointwise. Importance
 sampling is precisely the change-of-measure tool that bridges this gap: it lets us
 estimate an expectation under $\tilde p^{\,\beta}$ using only $p_\phi$-samples and
-the \emph{ratio} of the two densities --- and that ratio is exactly the tilt we
+the \emph{ratio} of the two densities, and that ratio is exactly the tilt we
 just derived.
 
 \paragraph{The bridge, explicitly.} For the tilted training objective
@@ -397,7 +397,7 @@ w(D)=\frac{\tilde p^{\,\beta}(D)}{p_\phi(D)}.
 \tag{9}
 \]
 Here is the whole connection in one line: the importance weight $w$ is a free
-object in (9) --- the identity holds for \emph{any} target --- but substituting
+object in (9), the identity holds for \emph{any} target, but substituting
 the DRO optimum (7) collapses the intractable density ratio to a quantity we can
 actually compute,
 \[
@@ -407,7 +407,7 @@ w(D)=\frac{\tilde p^{\,\beta}(D)}{p_\phi(D)}
 \]
 The unknown densities cancel; only the excess loss survives. \textbf{Thus DRO
 chooses \emph{which} distribution to target, and importance sampling supplies the
-\emph{estimator} for it} --- the exponential tilt is the common term that makes
+\emph{estimator} for it}, the exponential tilt is the common term that makes
 both steps line up. Neither piece is arbitrary: drop the DRO step and $w$ is an
 unmotivated choice; drop the IS step and $\tilde p^{\,\beta}$ is unsampleable.
 
@@ -420,7 +420,7 @@ estimator over a minibatch $D_1,\dots,D_N\sim p_\phi$:
 \tilde{\mathcal{L}}(\theta)\approx\sum_{i=1}^{N}\hat w_i\,\ell_\theta(D_i).
 \tag{11}
 \]
-This is just a softmax over excess losses within the batch --- trivial to
+This is just a softmax over excess losses within the batch, trivial to
 implement and free of $Z$. It is biased at finite $N$ but consistent as
 $N\to\infty$, and it is the empirical realization of the $Z(\beta)$ in~(7).
 
@@ -443,7 +443,7 @@ The covariance term comes entirely from differentiating the normalizer $Z$; that
 \tag{12}
 \]
 which actively drives parameters to reduce loss \emph{where loss is currently
-high} --- precisely the desired ``improve on the hard datasets'' behavior.
+high}, precisely the desired ``improve on the hard datasets'' behavior.
 
 \section{Pushing the Tilt into the Prior}\label{sec:prior}
 
@@ -454,7 +454,7 @@ the difficulty search. The target is the prior whose output matches the tilt,
 $\phi'=\arg\min_\phi \mathrm{KL}(\tilde p^{\,\beta}\,\|\,p_\phi)$. Note this is a
 \emph{projection} of the tilted marginal back onto the family the generator can
 represent: an arbitrary tilt of $p_\phi(D)$ need not correspond to any reachable
-$\phi$, so in general (13)--(14) realize the tilt only approximately --- which is
+$\phi$, so in general (13)--(14) realize the tilt only approximately, which is
 the honest reason the prior step and the reweighting step are not redundant.
 
 \subsection{Case 1: non-differentiable prior (score-function / REINFORCE)}
@@ -472,7 +472,7 @@ whenever the generator's random choices have tractable probabilities (depth from
 categorical, noise scale from a parametric family). This is policy gradient with
 the SCM sampler as the policy and the excess loss as the reward.
 
-\paragraph{Regularization is mandatory --- and it is the same KL.} Unconstrained,
+\paragraph{Regularization is mandatory, and it is the same KL.} Unconstrained,
 $\phi$ runs to degeneracy. Anchor it to the original prior $\phi_0$ with the same
 trust region that defined the target in (6):
 \[
@@ -484,7 +484,7 @@ trust region that defined the target in (6):
 whose Lagrangian
 $\max_\phi\,\mathbb{E}_{p_\phi}[g_\theta]-\tfrac{1}{\beta}\mathrm{KL}(p_\phi\|p_{\phi_0})$
 has, by Proposition~\ref{prop:tilt} applied with $p_{\phi_0}$ in the reference
-slot, the same solution $p_\phi\propto p_{\phi_0}\exp(\beta\,g_\theta)$ --- the
+slot, the same solution $p_\phi\propto p_{\phi_0}\exp(\beta\,g_\theta)$, the
 very tilt of (7), now realized in $\phi$-space. The loop closes: the distribution
 the model trains against (Section~\ref{sec:dro}) and the distribution the
 generator is pushed toward (here) are one and the same exponential tilt, and the
@@ -527,8 +527,8 @@ distribution via (11) or (12).
 \end{enumerate}
 At equilibrium the prior has shifted mass onto the model's genuine,
 \emph{learnable} weak spots, and the model has absorbed them. The scheme is
-GAN-like in structure --- a generator ($p_\phi$) and an implicit discriminator
-(the model's excess loss) --- but it was \emph{derived} from the
+GAN-like in structure, a generator ($p_\phi$) and an implicit discriminator
+(the model's excess loss), but it was \emph{derived} from the
 DRO/importance-sampling chain of Sections~\ref{sec:dro}--\ref{sec:prior}, not
 imposed; the grounding force is the KL anchor plus the excess-over-optimal reward
 rather than a learned discriminator.
@@ -536,7 +536,7 @@ rather than a learned discriminator.
 \begin{remark}[The moving-target caveat]\label{rem:moving}
 If the excess loss in (16) uses the prior-dependent baseline
 $\ell^{\mathrm{Bayes}}_\phi$ (5), then the inner step changes $\phi$ and thereby
-changes $\ell^{\mathrm{Bayes}}_\phi$ --- the adversary's reward is measured
+changes $\ell^{\mathrm{Bayes}}_\phi$, the adversary's reward is measured
 against a reference that it is itself shifting. The clean ``fixed reward
 $g_\theta$'' reading of Sections~\ref{sec:dro}--\ref{sec:is}, and the
 computability claim ``$\ell^\star$ is known from the SCM,'' both implicitly assume
@@ -561,7 +561,7 @@ cannot be rewarded for finding the unlearnable.
 divergence from the original, well-designed prior; the budget $\epsilon$ (dual to
 $\beta$) caps drift, and Proposition~\ref{prop:tilt} makes this bound exact.
 \item \textbf{Self-correction in $\theta$.} As the model improves on emphasized
-datasets, their $g_\theta$ falls, so their tilt weight falls --- mass
+datasets, their $g_\theta$ falls, so their tilt weight falls, mass
 automatically migrates to the next-hardest region (a curriculum).
 \end{enumerate}
 
@@ -582,7 +582,7 @@ tractable $\nabla_\phi\log p_\phi$? Where it does not, can a differentiable
 surrogate sampler be substituted for the shaping step only?
 \item \textbf{Stability of the saddle point.} Does (16) require the usual
 two-timescale or trust-region care to avoid oscillation, as in GAN and
-actor-critic training --- especially under the moving baseline of
+actor-critic training, especially under the moving baseline of
 Remark~\ref{rem:moving}?
 \item \textbf{Pushdown to the sampling distribution.} Can the tilt be pushed all
 the way down to the row-level sampling distributions, not just the structural

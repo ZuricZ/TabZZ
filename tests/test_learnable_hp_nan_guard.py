@@ -7,7 +7,7 @@ from tabzz.priors.learnable_hp_prior import LearnableHPPrior
 
 def test_sample_sanitizes_nonfinite_generated_data(monkeypatch):
     """A dataset generator that emits NaN/inf must not leak non-finite values
-    into the batch — phi drift can make the MLPSCM explode."""
+    into the batch, phi drift can make the MLPSCM explode."""
     prior = LearnableHPPrior(
         cfg=LearnableHPConfig(),
         prior_cfg=PriorConfig(batch_size=3, max_features=6, max_seq_len=32, task="regression"),

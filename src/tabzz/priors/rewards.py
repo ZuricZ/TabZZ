@@ -1,7 +1,7 @@
 """Reward strategies for the D1 tilt (spec F0).
 
 A Reward scores a batch per dataset. `differentiable` declares whether a
-gradient can flow from the reward to the generated data — a pathwise adversary
+gradient can flow from the reward to the generated data, a pathwise adversary
 (APT-style) needs one. GBDT/TabPFN regret is not differentiable in the data.
 """
 
@@ -151,7 +151,7 @@ class RegretReward(Reward):
 
 
 class RawLossReward(Reward):
-    """g = ℓ_θ (no reference). Differentiable in the data — APT's reward.
+    """g = ℓ_θ (no reference). Differentiable in the data, APT's reward.
 
     Args:
         loss_fn: The scoring rule.

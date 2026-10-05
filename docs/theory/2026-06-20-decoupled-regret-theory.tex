@@ -29,7 +29,7 @@
 \newcommand{\gs}{g^{\mathrm{s}}}
 
 \title{Decoupled regret: the signal/noise split of the adversarial game\\[4pt]
-\large A self-contained theory note --- the Decoupled-PFN construction
+\large A self-contained theory note, the Decoupled-PFN construction
 and how it ties into $g_\theta$, the tilt, and anti-collapse}
 \author{TabZZ}
 \date{2026-06-20}
@@ -39,7 +39,7 @@ and how it ties into $g_\theta$, the tilt, and anti-collapse}
 
 \noindent
 This note is self-contained. Part~I restates the relevant theory of
-\emph{Decoupled PFNs} \cite{decoupledpfn} --- the Bayesian object a PFN learns,
+\emph{Decoupled PFNs} \cite{decoupledpfn}, the Bayesian object a PFN learns,
 why that object cannot expose the epistemic/aleatoric split
 (Proposition~\ref{prop:nonid}), and the construction that fixes it by supervising
 the split in a generator one controls. Part~II maps these onto the adversarial
@@ -117,8 +117,8 @@ impossibility claim: to show the marginal does not determine the split it suffic
 to exhibit one marginal compatible with many splits, and the Gaussian is the
 canonical such case. By Cram\'er's decomposition theorem
 (Proposition~\ref{prop:cramer}) the Gaussian is precisely the law whose additive
-decomposition is \emph{maximally} non-unique --- every variance split into two
-Gaussians reproduces it --- so failure there is the strongest form of the result.
+decomposition is \emph{maximally} non-unique, every variance split into two
+Gaussians reproduces it, so failure there is the strongest form of the result.
 The conclusion is not special to Gaussian marginals: for any law the additive
 split is non-unique up to a shared Gaussian factor, so the ambiguity persists in
 general (with less freedom), the Gaussian simply giving the cleanest continuum.
@@ -126,7 +126,7 @@ general (with less freedom), the Gaussian simply giving the cleanest continuum.
 
 \noindent
 The result is pointwise and deliberately minimal: it does not forbid recovering
-the split from extra structure or \emph{direct supervision} --- it only says the
+the split from extra structure or \emph{direct supervision}, it only says the
 training objective \eqref{eq:pfntrain} has no term that pins it down. The fix is
 to supply the missing structure in the generator.
 
@@ -178,7 +178,7 @@ y^{(m)}=Q^f_\theta(U^{(m)})+Q^\nu_\theta(V^{(m)}),
 \qquad U^{(m)},V^{(m)}\stackrel{\mathrm{iid}}{\sim}\mathrm{Unif}(0,1),\ m=1,\dots,M.
 \end{equation}
 The binned realization replaced this by a Gaussian-CDF transition matrix
-$T_{k\mid j}=\Phi(\cdot)$; with continuous heads there is no grid and no $\Phi$ ---
+$T_{k\mid j}=\Phi(\cdot)$; with continuous heads there is no grid and no $\Phi$, 
 the convolution is the sum \eqref{eq:sampler}.
 
 \paragraph{The loss: one proper rule, three channels.} Let $S$ be a strictly
@@ -197,7 +197,7 @@ same $S$:
 \end{equation}
 with samples $f^{(m)}=Q^f_\theta(U^{(m)})$, $\varepsilon^{(m)}=Q^\nu_\theta(V^{(m)})$,
 and $y^{(m)}=f^{(m)}+\varepsilon^{(m)}$. The quantile maps are differentiable in
-$\theta$, so each term has a pathwise, low-variance gradient --- no bin grid, no
+$\theta$, so each term has a pathwise, low-variance gradient, no bin grid, no
 $\Phi$, and \emph{no log-variance regression}: the noise channel is the same
 proper score against the realized noise $\varepsilon_*$.
 
@@ -266,7 +266,7 @@ identities,
 =\big[s(G_0,G_0)+d_S(F_\theta,G_0)\big]-\big[s(G_0,G_0)+d_S(F_r,G_0)\big]
 =d_S(F_\theta,G_0)-d_S(F_r,G_0),
 \]
-the shared floor $s(G_0,G_0)$ --- the rule's irreducible entropy at the truth ---
+the shared floor $s(G_0,G_0)$, the rule's irreducible entropy at the truth, 
 cancelling. The realized $g_\theta$ stays the difference of losses the algorithm
 computes per dataset; \eqref{eq:compose} is its conditional mean, and only this
 mean is a nonnegative-divergence gap (pointwise $g_\theta$ can be negative on a
@@ -291,7 +291,7 @@ residual cause-identification spread (its Rao--Blackwellized form). Either way t
 oracle predictive is $F_r=G_0$, so $d_S(F_r,G_0)=0$: the oracle is the unique
 reference whose own divergence from truth vanishes. The Decoupled-PFN labels
 $(f_\psi,\sigma^2_\psi)$ of Section~\ref{sec:method} are exactly the first two
-moments of \eqref{eq:factor} --- i.e.\ the oracle reference, \emph{made
+moments of \eqref{eq:factor}, i.e.\ the oracle reference, \emph{made
 identifiable} by the generator. Proposition~\ref{prop:nonid} is why no post-hoc
 reading of model outputs can substitute: the split must be supplied, not
 inferred. This also sharpens the paper's chain
@@ -342,7 +342,7 @@ The Gaussian characteristic function gives the stated weight.
 This is the collapse mechanism made precise. On a noisy-but-learnable dataset the
 model can miss the signal badly ($\dC(\Fs_\theta,\Gs_0)$ large) while the
 \emph{observation} regret the adversary sees is that same quantity with its
-informative high-frequency content multiplied by $e^{-\sigma^2\omega^2}$ ---
+informative high-frequency content multiplied by $e^{-\sigma^2\omega^2}$, 
 attenuated to near zero exactly where noise is large. Signal regret
 \eqref{eq:sigregret} is the unfiltered object, carrying gradient where the
 observation regret has lost it.
@@ -353,12 +353,12 @@ $\hat\Fs_\theta\hat\varphi_{\hat\nu_\theta}-\hat\Gs_0\hat\varphi_{\nu_\psi}$; a
 triangle bound splits $\dC(F_\theta,G_0)$ into the filtered-signal term above plus
 a noise-mismatch term $\lesssim\int|\hat\Gs_0|^2|\hat\varphi_{\hat\nu_\theta}-\hat\varphi_{\nu_\psi}|^2$.
 The noise term of \eqref{eq:dec-loss} drives $\nu_\theta\to\nu_\psi$,
-so the mismatch is regularized away independently --- the theoretical role of that
+so the mismatch is regularized away independently, the theoretical role of that
 head.
 \end{remark}
 
 \begin{remark}[General additive noise]\label{rem:gennoise}
-Nothing in Proposition~\ref{prop:filter} used Gaussianity --- the proof only
+Nothing in Proposition~\ref{prop:filter} used Gaussianity, the proof only
 convolves CDFs and applies Plancherel. For \emph{any} additive noise law with
 characteristic function $\varphi_\nu$ and head $q^y_\theta=q^f_\theta\ast\nu_\theta$,
 \[
@@ -387,8 +387,8 @@ The oracle/signal pair removes the offending term.
 \label{prop:anticollapse}
 $\gs_\theta=\dC(\Fs_\theta,\Gs_0)\ge0$, with equality iff $\Fs_\theta=\Gs_0$
 (strict propriety of CRPS). If the task signal is constant in $x$ on the test
-region --- $\Gs_0(\cdot\mid x)$ independent of $x_{\mathrm{test}}$, the formal
-meaning of ``no learnable signal'' --- then the Bayes-optimal signal predictor is
+region, $\Gs_0(\cdot\mid x)$ independent of $x_{\mathrm{test}}$, the formal
+meaning of ``no learnable signal'', then the Bayes-optimal signal predictor is
 the fixed signal marginal, a converged model attains it, and $\gs_\theta=0$. Hence
 the tilt $\tilde p^{\,\beta}\propto p_{\phi_0}e^{\beta\gs}$ assigns no excess mass
 to no-signal tasks, \emph{exactly} and at any context length.
@@ -404,7 +404,7 @@ $e^{\beta\gs_\theta}=1$ is a uniform weight.
 \noindent
 Two differences from the competitor case: the reference divergence
 $d_S(F_r,G_0)$ is identically zero, so a weak reference cannot manufacture
-spurious regret on short contexts --- the oracle is exact at every $m$ because it
+spurious regret on short contexts, the oracle is exact at every $m$ because it
 is computed from $\psi$, not fit on the context; and the zero set is clean,
 $\gs_\theta=0$ iff the model matches the true signal law, so ``unlearnable'' and
 ``already learned'' are told apart by one scalar.
@@ -421,12 +421,12 @@ epistemic difficulty alone:
 so the unique-worst-case tilt applies verbatim with reward $\gs$; the entropic
 risk is $V_\beta(\theta)=\tfrac1\beta\log\E_{p_{\phi_0}}[e^{\beta\gs_\theta}]$,
 SNIS weights are $\hat w_i\propto e^{\beta\gs_\theta(D_i)}$, and the
-effective-sample-size temperature rule is unchanged --- only \emph{which}
+effective-sample-size temperature rule is unchanged, only \emph{which}
 datasets get mass changes: high epistemic-signal error, regardless of noise.
 \item \textbf{Parameter side.} For the generator player, the reachable optimum is
 the KL-projection of $\tilde p^{\,\beta}$ onto $\{p_\phi\}$; with reward $\gs$,
 the score-function / reparameterization gradients ascend
-$\E_{p_\phi}[\gs_\theta]$, whose maximizers are learnable-hard, not noisy --- a
+$\E_{p_\phi}[\gs_\theta]$, whose maximizers are learnable-hard, not noisy, a
 formal anti-collapse for the $\phi$-player that the measure-side argument alone
 did not give.
 \end{itemize}
@@ -451,7 +451,7 @@ $\varphi_\nu\neq0$); only a shared Gaussian component is confounded.
 \end{proposition}
 \noindent
 This refines Proposition~\ref{prop:nonid}: fully Gaussian noise is the
-\emph{maximally} confounded case --- the entire noise is the unidentifiable
+\emph{maximally} confounded case, the entire noise is the unidentifiable
 kernel, which is why supervision is indispensable there. The more non-Gaussian
 $\nu$ is, the more the marginal pins the split on its own, so a general noise head
 makes the learned decomposition better anchored (better transfer to label-free
@@ -472,7 +472,7 @@ over additive-noise laws. \emph{(ii) On the synthetic prior it is the correct
 likelihood,} not an assumption: the SCM generates $y=f+\varepsilon$, so matching
 that form and supervising $\nu_\theta$ against the injected noise pins the aleatoric
 width directly, improving calibration over a single free head that must infer total
-spread and may mis-split it --- sharpest at short context and in the tails; for deep
+spread and may mis-split it, sharpest at short context and in the tails; for deep
 SCM injections the effective terminal noise is non-Gaussian, which a general
 $\nu_\theta$ fits better than a single Gaussian. \emph{(iii) The residual
 assumption is additivity} ($\varepsilon\perp f$ given $x$), not Gaussianity:
@@ -493,8 +493,8 @@ decision-making).
 \paragraph{Composition.} Signal regret uses CRPS on the signal channel, so its
 induced divergence is the squared Cram\'er distance and the composition
 \eqref{eq:compose} holds with $d_S=\dC$. The signal term is the regression loss
-applied to the noiseless target, so strict propriety --- the requirement that
-licenses the tilt --- is met, and the non-proper ordinal-CE fallback is excluded.
+applied to the noiseless target, so strict propriety, the requirement that
+licenses the tilt, is met, and the non-proper ordinal-CE fallback is excluded.
 
 \paragraph{Relation to $g_\theta$.} Nothing replaces the paper's regret;
 $\gs_\theta$ is $g_\theta$ with the oracle reference and the loss read on the

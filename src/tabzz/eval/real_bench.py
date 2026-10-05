@@ -1,4 +1,4 @@
-"""OpenML regression benchmark runner (stub — download gated on connectivity)."""
+"""OpenML regression benchmark runner (stub, download gated on connectivity)."""
 
 
 def list_openml_regression_suite() -> list[int]:
@@ -85,7 +85,7 @@ def run_openml_benchmark(
             continue
 
     return {
-        "mean_crps": float("nan"),  # placeholder — full eval not yet wired
+        "mean_crps": float("nan"),  # placeholder, full eval not yet wired
         "mean_rmse": float("nan"),
         "n_tasks": len(results),
     }

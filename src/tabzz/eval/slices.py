@@ -2,7 +2,7 @@
 
 The "tilted region" slice must be fixed before any arm is evaluated, from the
 *released* model's regret on folds that are then excluded from the arm
-comparison — selecting it from an arm's own test CRPS is outcome-dependent
+comparison, selecting it from an arm's own test CRPS is outcome-dependent
 selection (regression to the mean).
 """
 
@@ -37,7 +37,7 @@ def freeze_tilted_slice(
         FileExistsError: If the file exists and overwrite is False.
 
     Note:
-        ``folds`` refers to fold numbers only — it does not disambiguate
+        ``folds`` refers to fold numbers only, it does not disambiguate
         repeats. With ``n_repeats > 1`` a fold number is reused across
         repeats, so ``released[released["fold"].isin(folds)]`` selects that
         fold from every repeat, not just one. Restrict ``released`` to a
@@ -47,7 +47,7 @@ def freeze_tilted_slice(
     path = Path(path)
     if path.exists() and not overwrite:
         raise FileExistsError(
-            f"{path} exists; slices are pre-registered — pass overwrite=True deliberately"
+            f"{path} exists; slices are pre-registered, pass overwrite=True deliberately"
         )
     sel = released[released["fold"].isin(folds)]
     gap = (sel["crps"] - sel["ref_score"]).groupby(sel["task_id"]).mean()

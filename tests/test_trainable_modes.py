@@ -11,7 +11,7 @@ def _lora_numel(module):
 
 
 def test_lora_mode_trains_only_ab():
-    """F2: with LoRA, *only* A/B train — not in_proj, norms, y_encoder, decoder."""
+    """F2: with LoRA, *only* A/B train, not in_proj, norms, y_encoder, decoder."""
     model = tiny_regression_model(lora_rank=4)
     n_train = sum(p.numel() for p in model.trainable_parameters())
     assert n_train == _lora_numel(model.module)

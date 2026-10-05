@@ -60,7 +60,7 @@ class SklearnBaseline(Baseline):
 
     For each dataset in the batch: clones the estimator, fits it on the train
     split, evaluates it on the test split via scoring_fn, and returns that
-    score as ℓ★(D_i). The estimator is never mutated — a fresh clone is used
+    score as ℓ★(D_i). The estimator is never mutated, a fresh clone is used
     per dataset per call.
 
     The scoring_fn decouples the estimator from the loss metric, so the same

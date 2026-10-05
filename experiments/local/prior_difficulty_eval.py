@@ -1,10 +1,10 @@
 """Does a *harder* synthetic prior create a tilted region (GBDT beats v2)?
 
-The default prior is mostly MLP-SCM + small datasets — the regime where the
+The default prior is mostly MLP-SCM + small datasets, the regime where the
 in-context model wins. This sweeps generator type (MLP vs Tree vs mix), dataset
 size, and feature count, scoring the real TabICL v2 vs the CatBoost reference.
 Positive regret (real_v2 - catboost > 0) = the tilted region. Tree-generated,
-long, high-dimensional datasets are GBDTs' home turf — the place most likely to
+long, high-dimensional datasets are GBDTs' home turf, the place most likely to
 flip the regret positive.
 
 Run:

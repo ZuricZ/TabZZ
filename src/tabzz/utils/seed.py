@@ -26,8 +26,8 @@ def seed_globals_from(generator: torch.Generator) -> None:
     The vendored TabICL SCM generators read the *global* torch, numpy, and
     Python ``random`` RNGs (see MLPSCM's ``random.randint`` usage) rather than
     accepting a Generator, so reproducibility must be routed through the globals.
-    Drawing the seed *from* the generator — instead of its constant
-    ``initial_seed()`` — advances the stream, so consecutive calls yield
+    Drawing the seed *from* the generator, instead of its constant
+    ``initial_seed()``, advances the stream, so consecutive calls yield
     different batches while a whole run stays reproducible from the generator's
     original seed. Full reproducibility holds for the MLP/classification paths;
     regression's optional TreeSCM datasets fit sklearn trees with ``n_jobs=-1``
@@ -65,7 +65,7 @@ def preserved_global_rng() -> Iterator[None]:
 
     Prior ``sample()`` routes through ``seed_globals_from``/``seed_all`` to
     reach the vendored SCM generators, which only read the process-global
-    torch/numpy/``random`` RNGs — so a sample() call otherwise leaves those
+    torch/numpy/``random`` RNGs, so a sample() call otherwise leaves those
     globals sitting on whatever the last dataset's seed produced. Training
     randomness (e.g. dropout under ``TabICLModel``'s ``.train()``) must not
     depend on data generation (audit F14), so callers wrap their entire

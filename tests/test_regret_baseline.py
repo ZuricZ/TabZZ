@@ -7,7 +7,7 @@ from tabzz.losses.crps import CRPSLoss
 from tabzz.priors.baselines import RegretBaseline
 from tabzz.priors.baselines.regret import _HAS_CATBOOST
 
-# Every test here fits real CatBoost/HistGBR GBDTs (~5-19s each) — integration, not unit.
+# Every test here fits real CatBoost/HistGBR GBDTs (~5-19s each), integration, not unit.
 pytestmark = pytest.mark.slow
 
 
@@ -63,7 +63,7 @@ def test_regret_baseline_lower_than_random_model():
 
 def test_regret_baseline_min_train_uses_trivial_floor():
     """Too-few-train datasets fall back to a feature-agnostic Gaussian floor
-    (positive, finite) — NOT 0.0, which would claim a perfect reference and bias
+    (positive, finite), NOT 0.0, which would claim a perfect reference and bias
     the tilt toward under-identified datasets."""
     rb = RegretBaseline(
         CRPSLoss(num_quantiles=99), num_quantiles=99, num_ref_quantiles=49, min_train_rows=100
@@ -87,7 +87,7 @@ def test_regret_baseline_histgbr_backend_explicit():
     rb = RegretBaseline(
         CRPSLoss(num_quantiles=99), num_quantiles=99, num_ref_quantiles=49, backend="histgbr"
     )
-    # Shape/finiteness/sign don't depend on dataset size — kept small (histgbr's
+    # Shape/finiteness/sign don't depend on dataset size, kept small (histgbr's
     # OOF cross_val_predict makes each fit k× more expensive, audit F18).
     out = rb(_reg_batch(B=2, T=16, H=3, train_n=10))
     assert out.shape == (2,)
@@ -119,11 +119,11 @@ def test_regret_baseline_constant_train_target_does_not_crash():
 
 def test_regret_baseline_parallel_matches_sequential():
     """The joblib per-dataset parallel path (B >= 8) gives identical scores to
-    the sequential path — each fit stays single-threaded, so results don't change."""
+    the sequential path, each fit stays single-threaded, so results don't change."""
     # B must stay >= _min_parallel_batch (8) to exercise the parallel branch;
     # T/train_n are shrunk since the equivalence assertion doesn't depend on
     # dataset size (histgbr's OOF cross_val_predict makes each fit k× more
-    # expensive, audit F18, and this test fits it twice — seq and par).
+    # expensive, audit F18, and this test fits it twice, seq and par).
     batch = _reg_batch(B=8, T=24, H=3, train_n=16)
     kw = dict(num_quantiles=99, num_ref_quantiles=49, backend="histgbr")
     seq = RegretBaseline(CRPSLoss(99), n_jobs=1, **kw)(batch)

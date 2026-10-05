@@ -19,7 +19,7 @@ def _reg_batch(B=3, T=32, H=5, train_n=24):
 
 
 def _fake_predict(self, X_tr, y_tr, X_te):
-    """Stand in for the TabPFN GPU forward — Gaussian quantiles from train stats."""
+    """Stand in for the TabPFN GPU forward, Gaussian quantiles from train stats."""
     mu = float(np.mean(y_tr))
     sd = max(float(np.std(y_tr)), 1e-6)
     return np.tile(mu + sd * norm.ppf(self._tau), (len(X_te), 1))
@@ -75,7 +75,7 @@ def test_factory_regret_tabpfn():
 
 def test_factory_regret_tabpfn_uses_single_estimator():
     """I5/F18: training-time TabPFN reference must match TabICL's non-ensembled
-    forward_train — n_estimators=1, not the multi-estimator default."""
+    forward_train, n_estimators=1, not the multi-estimator default."""
     rb = make_baseline("regret_tabpfn", CRPSLoss(99))
     assert rb.n_estimators == 1
 

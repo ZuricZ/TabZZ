@@ -1,4 +1,4 @@
-# Code audit — Section 5 "Reshaping the Generator" vs. `adversarial-post-training.tex`
+# Code audit: Section 5 "Reshaping the Generator" vs. `adversarial-post-training.tex`
 
 **Date:** 2026-07-15
 **Scope:** Does the D1 prior-reshaping code implement the Section 5 equations
@@ -6,7 +6,7 @@
 **Verdict:** The estimators (reward, score-function, pathwise) are faithful. The
 **trust-region penalty deviates from `shapingobj`** in coefficient and scale, and two
 lesser items (`enum` unimplemented; a reparam bias) remain. None is on the headline
-post-training path — reshaping is the optional Section 5 ablation — but they matter for
+post-training path, reshaping is the optional Section 5 ablation, but they matter for
 any run that turns the φ-player on.
 
 Files audited: `priors/shaping.py`, `priors/learnable_hp_prior.py`, `priors/hp_guards.py`,
@@ -18,10 +18,10 @@ Files audited: `priors/shaping.py`, `priors/learnable_hp_prior.py`, `priors/hp_g
 
 | Tex object | Meaning | Code | Status |
 |---|---|---|---|
-| `shapingobj` | $\max_\phi \mathbb E_{p_\phi}[g_\theta]-\tfrac1\beta\mathrm{KL}(p_\phi\|p_{\phi_0})$ | `alternating.py` assembles `phi_loss` | **Partial** — penalty coefficient wrong (§3.1, §3.2) |
+| `shapingobj` | $\max_\phi \mathbb E_{p_\phi}[g_\theta]-\tfrac1\beta\mathrm{KL}(p_\phi\|p_{\phi_0})$ | `alternating.py` assembles `phi_loss` | **Partial**, penalty coefficient wrong (§3.1, §3.2) |
 | `scorelatent` | $\nabla_\phi J=\mathbb E[g\,\nabla_\phi\log p_\phi(\psi)]$ on the joint/latent path | `LearnableHPPrior._sample_hp_values` builds `log_prob=Σ_j log p_φ(c_j)` | **Correct** |
 | `reinforce` | $\tfrac1N\sum_i (g_i-\bar g)\nabla_\phi\log p_\phi(\psi_i)$ | `shaping.reinforce_grad` | **Correct estimator; missing $1/N$** (§3.2) |
-| `enum` | exact categorical marginalization (Rao–Blackwell) | — | **Not implemented** (optional, §4.1) |
+| `enum` | exact categorical marginalization (Rao–Blackwell) |, | **Not implemented** (optional, §4.1) |
 | `reparam` | pathwise gradient for continuous knobs | `differentiable_scm.py` + reparam branch in `alternating.py` | **Correct but biased** (§4.2) |
 
 ---
@@ -41,7 +41,7 @@ variance-reduction are both covered by `tests/test_shaping.py`
 `test_variance_reduction_lowers_gradient_variance`).
 
 **Ascent direction.** `alternating.py` sets `phi_loss = -pseudo_loss.sum()`, so gradient
-*descent* by `phi_optimizer` ascends $\mathbb E_{p_\phi}[g_\theta]$ — moves the prior toward
+*descent* by `phi_optimizer` ascends $\mathbb E_{p_\phi}[g_\theta]$, moves the prior toward
 harder datasets, as intended. The reparam pathwise term uses the same `-mean` convention.
 
 **Pathwise wiring (`reparam`).** `generate_reparam_dataset` → `DifferentiableMLPSCM`
@@ -50,7 +50,7 @@ noise; `_REPARAM_HPS = (init_std, noise_std)` are drawn with `rsample` and **exc
 `log_prob`**, so there is no double-counting between the pathwise and score terms. This
 realizes "the two coexist: reparameterization for the continuous knobs, the score function
 for the discrete structure." (Note: the TODO at `learnable_hp_prior.py:112` claiming Phase B
-is "not wired" is **stale** — `sample()` does branch to `generate_reparam_dataset`.)
+is "not wired" is **stale**, `sample()` does branch to `generate_reparam_dataset`.)
 
 **KL formulas.** `hp_guards.kl_from_init` implements KL for Normal (log-space), Beta, and
 Categorical meta-distributions; all three are mathematically correct.
@@ -61,7 +61,7 @@ Categorical meta-distributions; all three are mathematically correct.
 
 ### 3.1 The KL coefficient is not $1/\beta$ (primary gap)
 
-`shapingobj` specifies the penalty coefficient as $1/\beta$ — the **same** $\beta$ as the
+`shapingobj` specifies the penalty coefficient as $1/\beta$, the **same** $\beta$ as the
 tilt/softmax temperature; this is the whole "ownership" point of Section 5 (the trust
 region survives as a penalty *at the same temperature*). The code instead uses an
 independent, fixed `guard_cfg.kl_weight = 0.1` (`config/base.py`), never bound to
@@ -74,7 +74,7 @@ track the temperature the equation ties it to.
 `reinforce_grad`'s docstring says $\tfrac1N\sum$, but the consumer does
 `-pseudo_loss.sum()` (no $1/N$), whereas the KL and entropy guards are $O(1)$. Relative to
 the normalized `shapingobj` gradient, the effective penalty coefficient is `kl_weight/N`
-— e.g. $0.1/64\approx1.6\text{e-}3$ against a nominal $1/\beta=1$. Combined with §3.1, the
+,  e.g. $0.1/64\approx1.6\text{e-}3$ against a nominal $1/\beta=1$. Combined with §3.1, the
 $-\tfrac1\beta\mathrm{KL}$ term is far weaker than written; in practice φ is held back
 mostly by the hard `clamp_phi` rails, not by the trust region.
 
@@ -83,15 +83,15 @@ mostly by the hard `clamp_phi` rails, not by the trust region.
 `kl_from_init` sums KLs of the HP meta-distributions, i.e.
 $\mathrm{KL}(p_\phi(\psi)\|p_{\phi_0}(\psi))$, which upper-bounds
 $\mathrm{KL}(p_\phi(D)\|p_{\phi_0}(D))$ by the data-processing inequality (the channel
-$p(D\mid\psi)$ is φ-independent). This is a **consistent, conservative surrogate** — same
-latent-path philosophy as the score estimator — not a bug. But `shapingobj` is written over
+$p(D\mid\psi)$ is φ-independent). This is a **consistent, conservative surrogate**, same
+latent-path philosophy as the score estimator, not a bug. But `shapingobj` is written over
 $p_\phi(D)$, so the substitution should be stated (in tex or code).
 
 ---
 
 ## 4. Not implemented / caveats
 
-### 4.1 `enum` (exact categorical marginalization) — absent, acceptable
+### 4.1 `enum` (exact categorical marginalization): absent, acceptable
 
 Discrete choices always use the score function; the exact-marginalization / Rao–Blackwell
 variant of `enum` is not implemented. The tex presents it as an *optional* variance-reducer
@@ -122,7 +122,7 @@ Ordered by fidelity impact. Items 1–2 are the ones that make the code match `s
    `batch_size`, or return a mean from `reinforce_grad`, so the data term and the $O(1)$
    guards live at the same scale (and match the `reinforce` equation). Update the
    `test_shaping.py` expectations (currently they assert the summed convention). Do this
-   **with** item 1 — changing one without the other just relocates the mismatch.
+   **with** item 1, changing one without the other just relocates the mismatch.
 
 3. **State the latent-path KL substitution.** One sentence in Section 5 (or a code
    docstring) noting the penalty uses $\mathrm{KL}(p_\phi(\psi)\|p_{\phi_0}(\psi))$, an

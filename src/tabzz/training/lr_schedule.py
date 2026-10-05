@@ -31,7 +31,7 @@ def lr_multiplier(
         warmup: Linear-warmup steps; ignored for "constant".
         schedule: "constant", "cosine" or "wsd".
         min_frac: Floor of the decay, as a fraction of the peak lr.
-        decay_frac: WSD only — fraction of ``total`` spent in the final decay.
+        decay_frac: WSD only, fraction of ``total`` spent in the final decay.
 
     Returns:
         A multiplier in ``[min_frac, 1.0]`` to scale the peak lr by. Steps at

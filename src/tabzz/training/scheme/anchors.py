@@ -2,7 +2,7 @@
 
 L2SP follows Real-TabPFN (penalize ‖θ − θ₀‖²). DistillAnchor penalizes the
 squared 2-Wasserstein distance between the model's and θ₀'s predictive
-quantile functions — a cheap, differentiable stand-in for the paper's Cramér
+quantile functions, a cheap, differentiable stand-in for the paper's Cramér
 distance with the same minimizer (identical predictive distributions).
 """
 

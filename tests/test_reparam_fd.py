@@ -88,7 +88,7 @@ def test_reparam_fd_check_init_std():
 
     fd_grad = (crps_val(1.0 + eps_fd) - crps_val(1.0 - eps_fd)) / (2 * eps_fd)
 
-    # Autograd gradient — same fixed seeds.
+    # Autograd gradient, same fixed seeds.
     _seed_all(0)
     scm_ag, phi_ag = _make_scm(1.0, requires_grad=True)
     _seed_all(42)

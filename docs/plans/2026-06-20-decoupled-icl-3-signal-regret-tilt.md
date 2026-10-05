@@ -1,10 +1,10 @@
-# Decoupled ICL — Plan 3: Signal-Regret Tilt Wiring Implementation Plan
+# Decoupled ICL: Plan 3: Signal-Regret Tilt Wiring Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Wire the decoupled signal channel into the adversarial tilt so D1's reward is **signal regret** — the model's CRPS of its signal head `Q^f` against the privileged `f_τ` — proving non-degenerate SNIS weights on the synthetic prior where GBDT-regret was degenerate.
+**Goal:** Wire the decoupled signal channel into the adversarial tilt so D1's reward is **signal regret**, the model's CRPS of its signal head `Q^f` against the privileged `f_τ`, proving non-degenerate SNIS weights on the synthetic prior where GBDT-regret was degenerate.
 
-**Architecture:** `TiltedPrior` stays **untouched** — signal mode is pure configuration: `TiltedPrior(loss_fn=SignalCRPS, baseline=SignalRegretBaseline)`. `SignalCRPS` scores the model's signal head (split from the decoupled `(B,T,2m)` output) against `batch.f_signal`, so `TiltedPrior`'s internal `ℓ_θ = CRPS(Q^f, f_τ)`; `SignalRegretBaseline` returns the signal floor `= 0` (accepted-bias decision), giving `excess = signal regret`. The θ-step training loss stays the separate `DecoupledLoss`. `I(D)` informativeness is computed and **logged only**. v1 is constrained to `stop_grad=True` + REINFORCE (φ reuses the cached signal-regret excess).
+**Architecture:** `TiltedPrior` stays **untouched**, signal mode is pure configuration: `TiltedPrior(loss_fn=SignalCRPS, baseline=SignalRegretBaseline)`. `SignalCRPS` scores the model's signal head (split from the decoupled `(B,T,2m)` output) against `batch.f_signal`, so `TiltedPrior`'s internal `ℓ_θ = CRPS(Q^f, f_τ)`; `SignalRegretBaseline` returns the signal floor `= 0` (accepted-bias decision), giving `excess = signal regret`. The θ-step training loss stays the separate `DecoupledLoss`. `I(D)` informativeness is computed and **logged only**. v1 is constrained to `stop_grad=True` + REINFORCE (φ reuses the cached signal-regret excess).
 
 **Tech Stack:** PyTorch 2.10, Python 3.13, pytest, conda env `tabzz`. Base branch `decoupled-icl` (Plans 1+2 merged: `batch.f_signal`, `DecoupledHead`/`decoupled_head` config, `DecoupledLoss`, `split_decoupled`).
 
@@ -19,7 +19,7 @@
 - The decoupled model (`ModelConfig.decoupled_head=True`) returns `forward_train → (B, test_size, 2·num_quantiles)`. `split_decoupled(pred, m)` (`src/tabzz/losses/decoupled.py`) → `(signal_q, noise_q)`.
 - `crps_from_quantiles(q, y, tau)` (`src/tabzz/losses/crps.py`); `tau = linspace(0,1,m+2)[1:-1]`.
 - `Baseline` ABC + `OracleBaseline` (returns zeros, `requires_proper_loss=True`) + `make_baseline(name, loss_fn)` live in `src/tabzz/priors/baselines.py`.
-- `AlternatingScheme` (`src/tabzz/training/scheme.py`): θ-step uses its own `self.loss_fn`; the tilt uses `TiltedPrior`'s `loss_fn`/`baseline` — they are independent. φ-step reuses `TiltedPrior`'s cached `excess` when `tilt_cfg.stop_grad=True` (the v1 constraint).
+- `AlternatingScheme` (`src/tabzz/training/scheme.py`): θ-step uses its own `self.loss_fn`; the tilt uses `TiltedPrior`'s `loss_fn`/`baseline`, they are independent. φ-step reuses `TiltedPrior`'s cached `excess` when `tilt_cfg.stop_grad=True` (the v1 constraint).
 - `LearnableHPPrior(prior_cfg=PriorConfig(privileged=True, task="regression", ...))` emits `batch.f_signal`.
 
 **Invariants:** only `adapters/` imports tabicl (these files don't import tabicl); `Loss`/`ScoringRule` return `(B,)`; `train_sizes.min()` split; no `third_party/` edits; `TiltedPrior` and `AlternatingScheme` unchanged (v1 = `stop_grad=True` + REINFORCE).
@@ -28,11 +28,11 @@
 
 ## File Structure
 
-- **Create** `src/tabzz/losses/signal_crps.py` — `SignalCRPS(Loss)`: signal-head CRPS vs `f_τ`.
-- **Modify** `src/tabzz/priors/baselines.py` — add `SignalRegretBaseline` + a `"signal_regret"` branch in `make_baseline`.
-- **Modify** `src/tabzz/losses/registry.py` — register `"signal_crps"`.
-- **Create** `src/tabzz/eval/informativeness.py` — `signal_informativeness(batch)`: per-dataset signal R² (logged diagnostic).
-- **Create** `experiments/local/signal_regret_gate.py` — runnable demonstration of the payoff.
+- **Create** `src/tabzz/losses/signal_crps.py`, `SignalCRPS(Loss)`: signal-head CRPS vs `f_τ`.
+- **Modify** `src/tabzz/priors/baselines.py`, add `SignalRegretBaseline` + a `"signal_regret"` branch in `make_baseline`.
+- **Modify** `src/tabzz/losses/registry.py`, register `"signal_crps"`.
+- **Create** `src/tabzz/eval/informativeness.py`, `signal_informativeness(batch)`: per-dataset signal R² (logged diagnostic).
+- **Create** `experiments/local/signal_regret_gate.py`, runnable demonstration of the payoff.
 - **Create** `tests/test_signal_crps.py`, `tests/test_signal_regret_baseline.py`, `tests/test_informativeness.py`, `tests/test_signal_regret_integration.py`.
 - **Modify** `tests/test_registry.py`.
 
@@ -115,7 +115,7 @@ def test_signal_crps_requires_f_signal():
 - [ ] **Step 2: Run to verify it fails**
 
 Run: `conda run -n tabzz python -m pytest tests/test_signal_crps.py -v`
-Expected: FAIL — `ModuleNotFoundError: tabzz.losses.signal_crps`.
+Expected: FAIL, `ModuleNotFoundError: tabzz.losses.signal_crps`.
 
 - [ ] **Step 3: Implement**
 
@@ -242,7 +242,7 @@ def test_make_baseline_signal_regret_rejects_improper_loss():
 - [ ] **Step 2: Run to verify it fails**
 
 Run: `conda run -n tabzz python -m pytest tests/test_signal_regret_baseline.py -v`
-Expected: FAIL — `ImportError: cannot import name 'SignalRegretBaseline'`.
+Expected: FAIL, `ImportError: cannot import name 'SignalRegretBaseline'`.
 
 - [ ] **Step 3: Implement**
 
@@ -343,7 +343,7 @@ def test_make_loss_signal_crps():
 - [ ] **Step 2: Run to verify it fails**
 
 Run: `conda run -n tabzz python -m pytest tests/test_registry.py::test_make_loss_signal_crps -v`
-Expected: FAIL — `ValueError: Unknown loss 'signal_crps'`.
+Expected: FAIL, `ValueError: Unknown loss 'signal_crps'`.
 
 - [ ] **Step 3: Implement**
 
@@ -427,7 +427,7 @@ def test_pure_noise_signal_has_low_R2():
 - [ ] **Step 2: Run to verify it fails**
 
 Run: `conda run -n tabzz python -m pytest tests/test_informativeness.py -v`
-Expected: FAIL — `ModuleNotFoundError: tabzz.eval.informativeness`.
+Expected: FAIL, `ModuleNotFoundError: tabzz.eval.informativeness`.
 
 - [ ] **Step 3: Implement**
 
@@ -550,7 +550,7 @@ def test_tilted_prior_accepts_signal_pair():
 
 def test_signal_regret_is_graded_and_positive():
     # The payoff: an untrained model has POSITIVE, NON-UNIFORM signal regret on the
-    # synthetic prior — unlike GBDT-regret, which was 0/uniform there.
+    # synthetic prior: unlike GBDT-regret, which was 0/uniform there.
     model, prior, loss, baseline = _build()
     tilted = TiltedPrior(prior, model, baseline, loss, beta=1.0)
     g = torch.Generator().manual_seed(0)
@@ -566,7 +566,7 @@ def test_signal_regret_is_graded_and_positive():
 - [ ] **Step 2: Run to verify it fails or passes**
 
 Run: `conda run -n tabzz python -m pytest tests/test_signal_regret_integration.py -v`
-Expected: PASS — all building blocks exist (Plans 1+2 + Tasks 1-2). If `test_signal_regret_is_graded_and_positive` FAILS with `excess.std() ≈ 0` or `excess.max() == 0`, that is a real signal — investigate (it would mean the signal head is degenerate or `f_signal` is constant), do NOT weaken the assertion. If it fails because `TiltedPrior.__init__` raised on the proper-loss guard, `SignalCRPS.is_strictly_proper`/`ScoringRule` conformance is wrong — fix that in Task 1's module.
+Expected: PASS, all building blocks exist (Plans 1+2 + Tasks 1-2). If `test_signal_regret_is_graded_and_positive` FAILS with `excess.std() ≈ 0` or `excess.max() == 0`, that is a real signal, investigate (it would mean the signal head is degenerate or `f_signal` is constant), do NOT weaken the assertion. If it fails because `TiltedPrior.__init__` raised on the proper-loss guard, `SignalCRPS.is_strictly_proper`/`ScoringRule` conformance is wrong, fix that in Task 1's module.
 
 - [ ] **Step 3: No new implementation expected**
 
@@ -630,7 +630,7 @@ def test_alternating_scheme_signal_regret_step_runs():
 - [ ] **Step 2: Run to verify it fails or passes**
 
 Run: `conda run -n tabzz python -m pytest tests/test_signal_regret_integration.py::test_alternating_scheme_signal_regret_step_runs -v`
-Expected: PASS. If it ERRORS inside the θ-step because `DecoupledLoss` can't find `f_signal` on the batch, confirm the prior is `privileged=True` (it is, via `_build`) and that `AlternatingScheme` passes the same batch to the θ-loss (it does — `theta_batch` is the tilt batch). If it ERRORS in the φ-step, confirm `stop_grad=True` (the v1 constraint) so φ reuses the cached signal-regret excess. Do NOT modify `AlternatingScheme` — if a change there seems required, STOP and report (it would mean the φ-consistency constraint needs the deferred `tilt_loss_fn`).
+Expected: PASS. If it ERRORS inside the θ-step because `DecoupledLoss` can't find `f_signal` on the batch, confirm the prior is `privileged=True` (it is, via `_build`) and that `AlternatingScheme` passes the same batch to the θ-loss (it does, `theta_batch` is the tilt batch). If it ERRORS in the φ-step, confirm `stop_grad=True` (the v1 constraint) so φ reuses the cached signal-regret excess. Do NOT modify `AlternatingScheme`, if a change there seems required, STOP and report (it would mean the φ-consistency constraint needs the deferred `tilt_loss_fn`).
 
 - [ ] **Step 3: No new implementation expected**
 
@@ -662,7 +662,7 @@ A thin, line-buffered demonstration for manual GPU runs that prints per-step `ex
 Create `experiments/local/signal_regret_gate.py`:
 
 ```python
-"""Signal-regret gate — does decoupled signal regret give a non-degenerate tilt?
+"""Signal-regret gate, does decoupled signal regret give a non-degenerate tilt?
 
 From-scratch decoupled model + privileged prior + signal-regret tilt. Unlike the
 GBDT-regret gate (degenerate on the synthetic prior: excess≈0, ESS≈1), signal
@@ -756,7 +756,7 @@ def main():
             log(f"step {s+1}/{args.steps}  loss={m['loss']:.4f}  excess={m['mean_excess']:.4f}  "
                 f"beta={m['beta']:.2f}  ess={m['ess_frac']:.3f}  I(D)~{iod_mean:.3f}")
         if time.perf_counter() - _T0 > args.max_seconds:
-            log("*** ABORTED — over budget ***"); sys.exit(2)
+            log("*** ABORTED, over budget ***"); sys.exit(2)
 
 
 if __name__ == "__main__":
@@ -812,6 +812,6 @@ git commit -m "fix: reconcile signal-regret modules with existing imports"
 
 **Deferred (out of Plan 3):** reparam/two-timescale signal regret (needs `AlternatingScheme.tilt_loss_fn`); Rao-Blackwell causal floor (SignalRegretBaseline stays zeros); Tree-SCM privileged labels (Plan 1 follow-up); real-data eval.
 
-**Placeholder scan:** none — every step has runnable code/commands and expected output.
+**Placeholder scan:** none, every step has runnable code/commands and expected output.
 
-**Type consistency:** `SignalCRPS(num_quantiles)` `__call__ -> (B,)`; `SignalRegretBaseline(scoring_rule)` `__call__(batch) -> (B,)` zeros, `requires_proper_loss=True`; `make_baseline("signal_regret", loss_fn)`; `make_loss("signal_crps", ...)`; `signal_informativeness(batch) -> (B,)` — names/signatures identical across Tasks 1-7 and match the existing `Baseline`/`ScoringRule`/`Loss` contracts.
+**Type consistency:** `SignalCRPS(num_quantiles)` `__call__ -> (B,)`; `SignalRegretBaseline(scoring_rule)` `__call__(batch) -> (B,)` zeros, `requires_proper_loss=True`; `make_baseline("signal_regret", loss_fn)`; `make_loss("signal_crps", ...)`; `signal_informativeness(batch) -> (B,)`, names/signatures identical across Tasks 1-7 and match the existing `Baseline`/`ScoringRule`/`Loss` contracts.

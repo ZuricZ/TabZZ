@@ -291,10 +291,10 @@ def test_reparam_grad_flows_through_crps_loss():
     X, y = scm()  # X: (seq_len, max_features), y: (seq_len,)
     m = 99
     tau = torch.linspace(0, 1, m + 2)[1:-1]
-    # Use X[:16, 0] as quantile base — X definitely flows through W=init_std*mask*eps.
+    # Use X[:16, 0] as quantile base, X definitely flows through W=init_std*mask*eps.
     # y may be derived from causes directly in handle_outputs depending on SCM topology.
     y_test = torch.randn(16)  # fixed targets, no grad
-    q = X[:16, 0].unsqueeze(-1).expand(-1, m)  # (16, m) — grad through X
+    q = X[:16, 0].unsqueeze(-1).expand(-1, m)  # (16, m), grad through X
     crps = crps_from_quantiles(q, y_test, tau)  # (16,)
     crps.sum().backward()
 

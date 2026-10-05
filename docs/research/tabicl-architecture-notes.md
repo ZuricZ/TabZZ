@@ -54,7 +54,7 @@ clf = TabICLClassifier(checkpoint_version="tabicl-classifier-v1-20250208.ckpt")
 
 ```python
 TabICLClassifier(
-    n_estimators=8,               # ensemble size — more = better but slower
+    n_estimators=8,               # ensemble size, more = better but slower
     feat_shuffle_method="latin",  # feature permutation strategy
     kv_cache=False,               # cache train KV projections for reuse
     device=None,                  # auto-selects CUDA/CPU; use "mps" for Apple Silicon
@@ -133,24 +133,24 @@ predict(X_test)
 
 #### `classifier.py` / `regressor.py`
 * `TabPFNClassifier(BaseEstimator, ClassifierMixin)`
-* `fit(X, y)` — zero-gradient; validates, preprocesses, caches `(X_train, y_train)` as the in-context support set.
-* `predict_proba(X_test)` — concatenates cached train data with `X_test` along the row dimension; runs a single forward pass.
-* `create_default_for_version(ModelVersion)` — classmethod to select v2.5, v2.6, or v3.
+* `fit(X, y)`, zero-gradient; validates, preprocesses, caches `(X_train, y_train)` as the in-context support set.
+* `predict_proba(X_test)`, concatenates cached train data with `X_test` along the row dimension; runs a single forward pass.
+* `create_default_for_version(ModelVersion)`, classmethod to select v2.5, v2.6, or v3.
 
-#### `architectures/tabpfn_v3.py` — `TabPFNV3Config`
+#### `architectures/tabpfn_v3.py`: `TabPFNV3Config`
 Pydantic dataclass controlling the v3 architecture. Key fields:
-* `embed_dim: int = 128` — base embedding dimension throughout the model.
-* `dist_embed_num_blocks: int = 3` — number of ISAB blocks in the distribution embedder.
+* `embed_dim: int = 128`, base embedding dimension throughout the model.
+* `dist_embed_num_blocks: int = 3`, number of ISAB blocks in the distribution embedder.
 * Shape convention: `B=batch, R=rows, C=columns, E=embed_dim, N=train_rows, M=test_rows`.
 
-#### `architectures/kv_cache.py` — `KVCache`
+#### `architectures/kv_cache.py`: `KVCache`
 Pre-computes and stores key/value projections for the training context. Supports quantized entries (`QuantizedKVCacheEntry`) to reduce VRAM.
 
 #### `architectures/base/thinking_tokens.py`
 Extra learnable tokens prepended to the sequence in v3, giving the model additional capacity before producing output logits.
 
 #### `preprocessing/ensemble.py`
-Runs the same input through multiple preprocessing configurations (different quantile transforms, feature shuffles) and averages predictions — the primary source of TabPFN's robustness without hyperparameter tuning.
+Runs the same input through multiple preprocessing configurations (different quantile transforms, feature shuffles) and averages predictions, the primary source of TabPFN's robustness without hyperparameter tuning.
 
 ---
 
@@ -167,10 +167,10 @@ src/tabicl/
 │   ├── base.py                     # Shared fit/predict logic
 │   └── preprocessing.py            # Outlier clipping, normalization, label encoding
 └── _model/
-    ├── tabicl.py                   # TabICL(nn.Module) — top-level PyTorch module
-    ├── embedding.py                # ColEmbedding — stage 1
-    ├── interaction.py              # RowInteraction — stage 2
-    ├── learning.py                 # ICLearning — stage 3
+    ├── tabicl.py                   # TabICL(nn.Module), top-level PyTorch module
+    ├── embedding.py                # ColEmbedding, stage 1
+    ├── interaction.py              # RowInteraction, stage 2
+    ├── learning.py                 # ICLearning, stage 3
     ├── encoders.py                 # TFcol, TFrow sub-modules
     ├── attention.py                # Attention implementations
     ├── rope.py                     # Rotary position embeddings (RoPE)
@@ -194,17 +194,17 @@ predict(X_test)
         └── feature shuffle ensemble (latin_square / n_estimators permutations)
             │
             ▼
-    Stage 1 — ColEmbedding (TFcol, per-column ISAB)
+    Stage 1, ColEmbedding (TFcol, per-column ISAB)
     Each column's value distribution is embedded independently via
     induced self-attention, producing distribution-aware feature maps.
             │
             ▼
-    Stage 2 — RowInteraction (TFrow)
+    Stage 2, RowInteraction (TFrow)
     Cross-feature self-attention compresses each row's feature vector
     into a fixed-size set of CLS tokens, neutralizing high dimensionality.
             │
             ▼
-    Stage 3 — ICLearning (TFicl)
+    Stage 3, ICLearning (TFicl)
     Seq2seq transformer over [train_tokens | test_tokens].
     Test tokens attend to train tokens via causal masking.
     Produces per-test-row logits (classification) or quantiles (regression).
@@ -215,28 +215,28 @@ predict(X_test)
 
 ### Core Classes
 
-#### `_sklearn/base.py` — `TabICLBase`
+#### `_sklearn/base.py`: `TabICLBase`
 Shared `fit` / `predict` logic. `fit` stores preprocessed training data and optionally builds the KV cache. `predict` runs the full ensemble pipeline and averages logits across permutations.
 
-#### `_model/tabicl.py` — `TabICL(nn.Module)`
+#### `_model/tabicl.py`: `TabICL(nn.Module)`
 Top-level PyTorch module. Wires `ColEmbedding → RowInteraction → ICLearning`. Takes raw tensors; all sklearn-level preprocessing happens upstream.
 * `max_classes=0` → regression mode (quantile output via `QuantileToDistribution`).
 * `max_classes>0` → classification mode; mixed-radix ensembling handles `n_classes > max_classes`.
 
-#### `_model/embedding.py` — `ColEmbedding`
+#### `_model/embedding.py`: `ColEmbedding`
 Wraps `TFcol` (induced set attention blocks). Operates column-by-column so column count doesn't affect sequence length in this stage. `col_ssmax` controls SSMax usage for scalability.
 
-#### `_model/interaction.py` — `RowInteraction`
-Wraps `TFrow`. Self-attention across all features of a row, then pools to a fixed number of CLS tokens — this is what allows TabICL to handle 2,000-feature datasets without quadratic cost in the ICL stage.
+#### `_model/interaction.py`: `RowInteraction`
+Wraps `TFrow`. Self-attention across all features of a row, then pools to a fixed number of CLS tokens, this is what allows TabICL to handle 2,000-feature datasets without quadratic cost in the ICL stage.
 
-#### `_model/learning.py` — `ICLearning`
+#### `_model/learning.py`: `ICLearning`
 The in-context learning transformer. Receives CLS-compressed row tokens from both train and test sets; test tokens attend into train tokens to produce final predictions.
 
-#### `_model/kv_cache.py` — `TabICLCache`
+#### `_model/kv_cache.py`: `TabICLCache`
 Stores projected K/V tensors for the training context. Built once during `fit(kv_cache=True)`, reused across `predict` calls. Trade-off: extra VRAM for significant speedup on repeated inference.
 
-#### `_model/ssmax.py` — SSMax (Scalable Softmax)
-Custom attention normalisation in `TFcol`. Prevents attention score collapse when sequence length (number of samples) varies widely — critical for TabICL's sample-count range (300 → 100K).
+#### `_model/ssmax.py`: SSMax (Scalable Softmax)
+Custom attention normalisation in `TFcol`. Prevents attention score collapse when sequence length (number of samples) varies widely, critical for TabICL's sample-count range (300 → 100K).
 
 ---
 
@@ -244,10 +244,10 @@ Custom attention normalisation in `TFcol`. Prevents attention score collapse whe
 
 | Concern | TabPFN (v3) | TabICL (v2) |
 |---|---|---|
-| **Column encoding** | Distribution embedder (ISAB per column) + learned column identity embeddings | `TFcol` ISAB — features optionally grouped before row stage |
+| **Column encoding** | Distribution embedder (ISAB per column) + learned column identity embeddings | `TFcol` ISAB, features optionally grouped before row stage |
 | **Row encoding** | Interleaved row + column attention over all rows simultaneously | `TFrow` compresses each row to fixed CLS tokens first |
 | **ICL attention** | Single unified attention stack over train+test rows | Dedicated `ICLearning` seq2seq block; explicit train/test separation |
 | **Ensembling** | Multi-config preprocessing ensemble | Feature shuffle permutations (`n_estimators`, latin square) |
 | **Regression output** | `BARDistribution` (bucket-based) | `QuantileToDistribution` (quantile-based) |
 | **Scaling mechanism** | Chunked evaluation, quantized KV cache | SSMax + CLS compression, CPU/disk offloading |
-| **Extra capacity (v3)** | Thinking tokens | — |
+| **Extra capacity (v3)** | Thinking tokens |, |

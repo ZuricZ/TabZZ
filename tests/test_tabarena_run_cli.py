@@ -2,7 +2,7 @@
 
 Actually running the benchmark needs a device, checkpoints and/or network data,
 so this only proves the module imports cleanly and the CLI surface (including
-the new --skip-overlap-check flag) is present — no network access.
+the new --skip-overlap-check flag) is present, no network access.
 """
 
 import importlib

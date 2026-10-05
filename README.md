@@ -2,20 +2,20 @@
 
 Research repository for regression upgrades over [TabICL v2](https://github.com/soda-inria/tabicl) (ICML 2026 SOTA tabular foundation model).
 
-## Motivation — we own the prior
+## Motivation: we own the prior
 
 The defining advantage of Prior-Data Fitted Networks over traditional LLMs is that **we own the data-generating process.** The model is trained entirely on synthetic datasets drawn from a prior we control.
 
-Today that prior is hand-built by trial and error. As models scale, that won't hold: prior design I believe that prior design could be **automated, and the natural way to automate it is adversarial** — let the data distribution chase the model's weaknesses. This matters first and foremost at **pre-training**, where the prior *is* the training data; post-training a released checkpoint is the same game run on a frozen model. The catch, familiar from GANs, is that adversarial training is fragile and finely balanced. This repository is a first step toward making adversarial prior generation **robust at both stages** — shaping the prior *during* pre-training, and as a stable post-training reduction.
+Today that prior is hand-built by trial and error. As models scale, that won't hold: prior design I believe that prior design could be **automated, and the natural way to automate it is adversarial**, let the data distribution chase the model's weaknesses. This matters first and foremost at **pre-training**, where the prior *is* the training data; post-training a released checkpoint is the same game run on a frozen model. The catch, familiar from GANs, is that adversarial training is fragile and finely balanced. This repository is a first step toward making adversarial prior generation **robust at both stages**, shaping the prior *during* pre-training, and as a stable post-training reduction.
 
-The key to that robustness is the **aleatoric (noise) floor.** A naive adversary maximizes raw loss; with no noise floor the "hardest" datasets are simply the noisiest, so e.g. the MLP-SCM prior collapses into pure noise — APT-style adversarial pre-training hits exactly this and has to *reinitialize the prior* whenever it degenerates. We instead reward **regret against a strong reference**: a proper scoring rule scored against a GBDT, or — during pre-training — against the prior's own noiseless signal (the `decoupled-icl` branch). The irreducible noise cancels in the subtraction, so the adversary targets *learnable* difficulty and collapse is ruled out by construction.
+The key to that robustness is the **aleatoric (noise) floor.** A naive adversary maximizes raw loss; with no noise floor the "hardest" datasets are simply the noisiest, so e.g. the MLP-SCM prior collapses into pure noise, APT-style adversarial pre-training hits exactly this and has to *reinitialize the prior* whenever it degenerates. We instead reward **regret against a strong reference**: a proper scoring rule scored against a GBDT, or, during pre-training, against the prior's own noiseless signal (the `decoupled-icl` branch). The irreducible noise cancels in the subtraction, so the adversary targets *learnable* difficulty and collapse is ruled out by construction.
 
 ---
 
 Two contributions, designed to compose:
 
-1. **Direction 1 — Adversarial prior refinement:** reshape the data the model trains on to concentrate on datasets where it underperforms its attainable optimum. Importance-tilted priors (DRO → IS → REINFORCE) at two levels: dataset-level SNIS reweighting and HP-level learnable prior parameters, with a gradient-boosted-tree **regret** reward.
-2. **Direction 2 — Better regression losses:** eliminate quantile crossing with CRPS over a **structurally monotone, non-crossing quantile head**.
+1. **Direction 1, Adversarial prior refinement:** reshape the data the model trains on to concentrate on datasets where it underperforms its attainable optimum. Importance-tilted priors (DRO → IS → REINFORCE) at two levels: dataset-level SNIS reweighting and HP-level learnable prior parameters, with a gradient-boosted-tree **regret** reward.
+2. **Direction 2, Better regression losses:** eliminate quantile crossing with CRPS over a **structurally monotone, non-crossing quantile head**.
 
 The two compose because the loss is a strictly proper scoring rule: see the shared `ScoringRule` seam (`interfaces/scoring.py`).
 
@@ -26,7 +26,7 @@ The two compose because the loss is a strictly proper scoring rule: see the shar
 ### [Adversarial Post-Training of Tabular Foundation Models](paper/adversarial-post-training.pdf)
 *From a Prior-Shaping Game to Reweighted Supervised Rounds*
 
-[<img src="paper/figs/thumbnail.png" width="300" align="right" alt="Paper — first page" />](paper/adversarial-post-training.pdf)
+[<img src="paper/figs/thumbnail.png" width="300" align="right" alt="Paper, first page" />](paper/adversarial-post-training.pdf)
 
 > Tabular foundation models are pretrained on synthetic datasets from a fixed, hand-designed prior, then frozen and released. That prior never adapts to the model: it keeps spending capacity on datasets the model has already mastered rather than the ones it fails. We make the data distribution respond to where the model is weak. In general this is a two-player game between the generator and the model, but as post-training of a released checkpoint it reduces to something far simpler. Within a KL ball of the prior, the worst-case data distribution is unique and has a closed form: the prior tilted exponentially by the model's regret against a reference predictor. Importance sampling recovers it from prior samples alone, and the KL trust region survives only as the temperature of a softmax over regrets. Freeze the generator, freeze the reward, and confine the update to low-rank adapters; the instabilities of the full game fall away, and what remains is ordinary reweighted fine-tuning with a guarantee that regret decreases every round. When the loss is a strictly proper scoring rule (CRPS over a structurally non-crossing quantile head), anti-collapse is exact, and the same DRO argument gives a robust loss variant. The loop runs entirely on synthetic data, and with a gradient-boosted-tree reference it trains the model directly against the metric it is evaluated on.
 
@@ -53,7 +53,7 @@ pip install -e ".[dev]"             # runtime + test/lint tooling
 
 Optional extras:
 
-- `pip install -e ".[regret]"` — CatBoost, the strong GBDT reference for the regret baseline. Without it, `RegretBaseline` falls back to a sklearn HistGBR Gaussian reference (no install needed).
+- `pip install -e ".[regret]"`, CatBoost, the strong GBDT reference for the regret baseline. Without it, `RegretBaseline` falls back to a sklearn HistGBR Gaussian reference (no install needed).
 
 PyTorch ≥ 2.2 is required. For local GPU work install a CUDA build matching your toolkit, e.g.:
 
@@ -72,7 +72,7 @@ conda run -n tabzz ruff check .                 # lint
 conda run -n tabzz ruff format --check .        # format
 ```
 
-Tests are CPU-only — the heavy TabICL forward pass is mocked where needed, so no GPU is required.
+Tests are CPU-only, the heavy TabICL forward pass is mocked where needed, so no GPU is required.
 
 ---
 
@@ -80,9 +80,9 @@ Tests are CPU-only — the heavy TabICL forward pass is mocked where needed, so 
 
 ```text
 TabZZ/
-├── third_party/tabicl/          # vendored TabICL v2 (git subtree) — PRISTINE, never edit
+├── third_party/tabicl/          # vendored TabICL v2 (git subtree), PRISTINE, never edit
 ├── src/tabzz/
-│   ├── interfaces/              # pure ABCs / protocols — the seams
+│   ├── interfaces/              # pure ABCs / protocols, the seams
 │   │   ├── dataset.py           #   SyntheticBatch
 │   │   ├── prior.py             #   Prior ABC: sample(), optional log_prob()
 │   │   ├── loss.py              #   Loss ABC: per-dataset (B,) unreduced loss
@@ -110,8 +110,8 @@ TabZZ/
 │   │   ├── shaping.py           #   REINFORCE estimator
 │   │   └── differentiable_scm.py#   DifferentiableMLPSCM (reparam, Phase B)
 │   ├── training/
-│   │   ├── loop.py              #   train_step — base loop (Facade)
-│   │   ├── reweight.py          #   reweight_loss — IS-weighted aggregation
+│   │   ├── loop.py              #   train_step, base loop (Facade)
+│   │   ├── reweight.py          #   reweight_loss, IS-weighted aggregation
 │   │   └── scheme/              #   alternating.py (saddle / D1) + round_based.py (post-train)
 │   ├── eval/                    # metrics, synthetic + real-data benchmarks, regret panel
 │   └── utils/                   # seed, device, checkpoint
@@ -136,11 +136,11 @@ BasePrior ──► TiltedPrior (Decorator) ──► AlternatingScheme / RoundB
 NLLLoss / CRPSLoss (Strategy, ScoringRule) ◄────────────────────────────────── loss_fn │
 ```
 
-Vendored TabICL is never imported outside `adapters/` — if upstream releases a new version, only `adapters/` breaks.
+Vendored TabICL is never imported outside `adapters/`, if upstream releases a new version, only `adapters/` breaks.
 
 ---
 
-## Direction 1 — Adversarial Prior Refinement
+## Direction 1: Adversarial Prior Refinement
 
 At each step, weight datasets by how much the model underperforms its attainable loss floor:
 
@@ -157,7 +157,7 @@ L̃(θ) = Σ_i ŵ_i · ℓ_θ(D_i)  # tilted objective
 | Baseline | Name | Cost | Notes |
 |---|---|---|---|
 | EMA progress | `progress` | Free | No model; universal fallback |
-| GBDT regret | `regret` | Medium | CatBoost MultiQuantile (or HistGBR fallback), scored with CRPS — the paper's reward |
+| GBDT regret | `regret` | Medium | CatBoost MultiQuantile (or HistGBR fallback), scored with CRPS, the paper's reward |
 | Oracle floor | `oracle` | Free | Zero floor for a normalized proper rule (regret = ℓ_θ) |
 | sklearn surrogate | `surrogate` | Low | kNN classifier baseline (classification era) |
 
@@ -191,11 +191,11 @@ for step in range(1000):
 
 ---
 
-## Direction 2 — Better Regression Losses
+## Direction 2: Better Regression Losses
 
-`CRPSLoss` (strictly proper) over `MonotoneQuantileHead` — softplus cumulative increments around a median anchor make quantile crossing impossible by construction (crossing rate ≡ 0). Enable via `ModelConfig(task="regression", monotone_head=True)`; the head is installed onto the vendored TabICL decoder through `adapters/tabicl_head.py`.
+`CRPSLoss` (strictly proper) over `MonotoneQuantileHead`, softplus cumulative increments around a median anchor make quantile crossing impossible by construction (crossing rate ≡ 0). Enable via `ModelConfig(task="regression", monotone_head=True)`; the head is installed onto the vendored TabICL decoder through `adapters/tabicl_head.py`.
 
-D1 × D2 compose because CRPS is a strictly proper scoring rule, so `g_θ` stays a valid regret — enforced at construction by the `ScoringRule` guard in `TiltedPrior`.
+D1 × D2 compose because CRPS is a strictly proper scoring rule, so `g_θ` stays a valid regret, enforced at construction by the `ScoringRule` guard in `TiltedPrior`.
 
 ---
 
@@ -226,7 +226,7 @@ pip install -e ".[bench]"   # tabarena (git) + openml fallback
 python -m experiments.tabarena.run --pool dev --mode in_context --splits-per-task 3 --device cuda
 # Real-data finetuning (LoRA-CRPS, early-stop on the native val split):
 python -m experiments.tabarena.run --pool dev --mode finetune --splits-per-task 3 --device cuda
-# Final numbers on the held-out pool (guarded — must opt in):
+# Final numbers on the held-out pool (guarded: must opt in):
 python -m experiments.tabarena.run --pool held_out --mode in_context --allow-held-out --device cuda
 ```
 
@@ -236,5 +236,5 @@ python -m experiments.tabarena.run --pool held_out --mode in_context --allow-hel
 
 ## Branches
 
-- **`master`** — D1 (adversarial prior + GBDT regret) and D2 (CRPS + monotone head), plus the post-training experiment harness.
-- **`decoupled-icl`** — pretraining extension: a *decoupled* signal/noise head defines the aleatoric floor during pretraining and tilts on **signal regret** (the model's signal head vs the noiseless privileged label).
+- **`master`**, D1 (adversarial prior + GBDT regret) and D2 (CRPS + monotone head), plus the post-training experiment harness.
+- **`decoupled-icl`**, pretraining extension: a *decoupled* signal/noise head defines the aleatoric floor during pretraining and tilts on **signal regret** (the model's signal head vs the noiseless privileged label).

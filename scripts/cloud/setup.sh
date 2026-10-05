@@ -46,4 +46,4 @@ if [[ "${SKIP_TESTS:-0}" != "1" ]]; then
   # CPU-only fast suite: proves the install, touches no GPU.
   CUDA_VISIBLE_DEVICES="" python -m pytest tests/ -q -p no:cacheprovider
 fi
-echo "setup OK — next: source .venv/bin/activate && python -m experiments.paper1.g2_sweep --timing g2_uniform_full,stage0_smoke"
+echo "setup OK, next: source .venv/bin/activate && python -m experiments.paper1.g2_sweep --timing g2_uniform_full,stage0_smoke"

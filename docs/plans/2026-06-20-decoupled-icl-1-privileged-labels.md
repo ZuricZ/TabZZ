@@ -1,10 +1,10 @@
-# Decoupled ICL — Plan 1: Privileged-Label Generation (MLP-SCM) Implementation Plan
+# Decoupled ICL: Plan 1: Privileged-Label Generation (MLP-SCM) Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Make the synthetic generator emit, per dataset, a `f_signal` channel — the noiseless signal `f_τ` per row, standardized into the same space as `y` — so the realized noise `ε* = y − f_signal` is available downstream for the decoupled signal/noise loss and signal regret.
+**Goal:** Make the synthetic generator emit, per dataset, a `f_signal` channel, the noiseless signal `f_τ` per row, standardized into the same space as `y`, so the realized noise `ε* = y − f_signal` is available downstream for the decoupled signal/noise loss and signal regret.
 
-**Architecture:** A new adapter `privileged_labels.py` replicates `MLPSCM`'s forward with **fixed causes + fixed output-indices**, Monte-Carlo-averaging the y-node over `M` fresh noise draws to get `f_τ` (raw space). `generate_scm_dataset(privileged=True)` runs this path, applies `Reg2Cls`'s per-dataset y-standardization to `f_τ` so it matches `y`, and returns a 4-tuple `(X, y, d, f_signal)`. `SyntheticBatch` gains an optional `f_signal` channel; `LearnableHPPrior` carries it when `PriorConfig.privileged` is set. **MLP-SCM only** — Tree-SCM privileged extraction is deferred (forced to MLP-SCM in privileged mode).
+**Architecture:** A new adapter `privileged_labels.py` replicates `MLPSCM`'s forward with **fixed causes + fixed output-indices**, Monte-Carlo-averaging the y-node over `M` fresh noise draws to get `f_τ` (raw space). `generate_scm_dataset(privileged=True)` runs this path, applies `Reg2Cls`'s per-dataset y-standardization to `f_τ` so it matches `y`, and returns a 4-tuple `(X, y, d, f_signal)`. `SyntheticBatch` gains an optional `f_signal` channel; `LearnableHPPrior` carries it when `PriorConfig.privileged` is set. **MLP-SCM only**, Tree-SCM privileged extraction is deferred (forced to MLP-SCM in privileged mode).
 
 **Tech Stack:** PyTorch 2.10, Python 3.13, pytest, conda env `tabzz`. Vendored TabICL (`MLPSCM`, `Reg2Cls`, `GaussianNoise`) reached only through `src/tabzz/adapters/` (Adapter seam).
 
@@ -14,16 +14,16 @@
 
 ## File Structure
 
-- **Create** `src/tabzz/adapters/privileged_labels.py` — `mlp_signal_labels(scm, M)` extractor + `standardize_like_y(f_raw, y_raw)` helper. Only responsibility: turn an `MLPSCM` instance into `(X_raw, y_raw, f_raw)` with fixed causes/indices, and map `f_raw` into `y`'s standardized space.
-- **Modify** `src/tabzz/interfaces/dataset.py` — add optional `f_signal: Tensor | None = None` to `SyntheticBatch`.
-- **Modify** `src/tabzz/config/base.py` — add `PriorConfig.privileged: bool = False` and `PriorConfig.privileged_mc_samples: int = 32`.
-- **Modify** `src/tabzz/adapters/scm_factory.py` — `generate_scm_dataset(..., privileged=False, mc_samples=32)`; when `privileged`, force MLP-SCM, use the extractor, return 4-tuple `(X, y, d, f_signal)`.
-- **Modify** `src/tabzz/priors/learnable_hp_prior.py` — when `cfg.privileged`, call the 4-tuple path and attach `f_signal` to the batch.
-- **Create** `tests/test_privileged_labels.py` — extractor unit tests.
-- **Modify** `tests/test_scm_factory.py` — `generate_scm_dataset(privileged=True)` returns a valid 4-tuple. (If the file does not exist, create it.)
-- **Modify** `tests/test_learnable_hp_prior.py` — privileged batch carries `f_signal` of shape `(B, T)`. (If the file does not exist, create it.)
+- **Create** `src/tabzz/adapters/privileged_labels.py`, `mlp_signal_labels(scm, M)` extractor + `standardize_like_y(f_raw, y_raw)` helper. Only responsibility: turn an `MLPSCM` instance into `(X_raw, y_raw, f_raw)` with fixed causes/indices, and map `f_raw` into `y`'s standardized space.
+- **Modify** `src/tabzz/interfaces/dataset.py`, add optional `f_signal: Tensor | None = None` to `SyntheticBatch`.
+- **Modify** `src/tabzz/config/base.py`, add `PriorConfig.privileged: bool = False` and `PriorConfig.privileged_mc_samples: int = 32`.
+- **Modify** `src/tabzz/adapters/scm_factory.py`, `generate_scm_dataset(..., privileged=False, mc_samples=32)`; when `privileged`, force MLP-SCM, use the extractor, return 4-tuple `(X, y, d, f_signal)`.
+- **Modify** `src/tabzz/priors/learnable_hp_prior.py`, when `cfg.privileged`, call the 4-tuple path and attach `f_signal` to the batch.
+- **Create** `tests/test_privileged_labels.py`, extractor unit tests.
+- **Modify** `tests/test_scm_factory.py`, `generate_scm_dataset(privileged=True)` returns a valid 4-tuple. (If the file does not exist, create it.)
+- **Modify** `tests/test_learnable_hp_prior.py`, privileged batch carries `f_signal` of shape `(B, T)`. (If the file does not exist, create it.)
 
-**Invariants honored:** only `adapters/` imports tabicl internals; `train_sizes.min()` split unaffected (this plan touches generation, not loss); no `third_party/` edits (the extractor *reads* `scm.layers` / `scm.xsampler` and replicates the public forward logic — it never edits vendored source).
+**Invariants honored:** only `adapters/` imports tabicl internals; `train_sizes.min()` split unaffected (this plan touches generation, not loss); no `third_party/` edits (the extractor *reads* `scm.layers` / `scm.xsampler` and replicates the public forward logic, it never edits vendored source).
 
 ---
 
@@ -32,7 +32,7 @@
 `MLPSCM.forward()` (`third_party/tabicl/src/tabicl/prior/_mlp_scm.py:245`) does:
 
 ```python
-causes = self.xsampler.sample()          # (T, num_causes) — fresh RNG draw
+causes = self.xsampler.sample()          # (T, num_causes), fresh RNG draw
 outputs = [causes]
 for layer in self.layers:                # layers[0] = Linear; layers[1:] = Sequential(act, Linear, GaussianNoise)
     outputs.append(layer(outputs[-1]))
@@ -94,7 +94,7 @@ def test_synthetic_batch_f_signal_set():
 - [ ] **Step 2: Run test to verify it fails**
 
 Run: `conda run -n tabzz python -m pytest tests/test_dataset.py -v`
-Expected: FAIL — `TypeError: __init__() got an unexpected keyword argument 'f_signal'`.
+Expected: FAIL, `TypeError: __init__() got an unexpected keyword argument 'f_signal'`.
 
 - [ ] **Step 3: Add the field**
 
@@ -149,7 +149,7 @@ def test_prior_config_privileged_override():
 - [ ] **Step 2: Run test to verify it fails**
 
 Run: `conda run -n tabzz python -m pytest tests/test_config.py -v`
-Expected: FAIL — `AttributeError: 'PriorConfig' object has no attribute 'privileged'`.
+Expected: FAIL, `AttributeError: 'PriorConfig' object has no attribute 'privileged'`.
 
 - [ ] **Step 3: Add the fields**
 
@@ -231,7 +231,7 @@ def test_noncausal_X_equals_causes():
 - [ ] **Step 2: Run test to verify it fails**
 
 Run: `conda run -n tabzz python -m pytest tests/test_privileged_labels.py -v`
-Expected: FAIL — `ModuleNotFoundError: No module named 'tabzz.adapters.privileged_labels'`.
+Expected: FAIL, `ModuleNotFoundError: No module named 'tabzz.adapters.privileged_labels'`.
 
 - [ ] **Step 3: Implement the extractor**
 
@@ -287,13 +287,13 @@ def mlp_signal_labels(scm: MLPSCM, M: int) -> tuple[Tensor, Tensor, Tensor]:
         y_raw: (seq_len,) target of the actual draw (one noise realization).
         f_raw: (seq_len,) MC-mean noiseless signal at the fixed causes.
     """
-    causes = scm.xsampler.sample()  # (T, num_causes) — fixed for all M draws
+    causes = scm.xsampler.sample()  # (T, num_causes), fixed for all M draws
 
     if scm.is_causal:
         outs0 = _run_layers(scm, causes)
         flat0 = torch.cat(outs0, dim=-1)
         width = flat0.shape[-1]
-        # Index selection — mirrors MLPSCM.handle_outputs, computed ONCE.
+        # Index selection: mirrors MLPSCM.handle_outputs, computed ONCE.
         if scm.in_clique:
             start = random.randint(0, width - scm.num_outputs - scm.num_features)
             random_perm = start + torch.randperm(
@@ -373,7 +373,7 @@ git commit -m "feat(adapters): MLP-SCM privileged-label extractor (fixed-cause n
 
 ---
 
-## Task 4: Extractor correctness — zero-noise and MC-stability
+## Task 4: Extractor correctness: zero-noise and MC-stability
 
 **Files:**
 - Modify: `tests/test_privileged_labels.py`
@@ -430,11 +430,11 @@ def test_standardize_like_y_matches_reg2cls_scale():
 - [ ] **Step 2: Run tests to verify they fail or pass**
 
 Run: `conda run -n tabzz python -m pytest tests/test_privileged_labels.py -v`
-Expected: `test_zero_noise_signal_equals_target` and `test_standardize_like_y_matches_reg2cls_scale` should PASS immediately (implementation already supports them). `test_mc_mean_stabilizes_with_more_samples` should PASS; if it is flaky, that signals a real isolation bug (causes not actually fixed) — investigate before proceeding.
+Expected: `test_zero_noise_signal_equals_target` and `test_standardize_like_y_matches_reg2cls_scale` should PASS immediately (implementation already supports them). `test_mc_mean_stabilizes_with_more_samples` should PASS; if it is flaky, that signals a real isolation bug (causes not actually fixed), investigate before proceeding.
 
 - [ ] **Step 3: No new implementation needed**
 
-These tests validate Task 3's implementation. If `test_mc_mean_stabilizes_with_more_samples` fails, the cause is that `manual_seed` is also reseeding the causes path; fix by building the SCM with the causes already materialized — confirm `scm.xsampler.sample()` is the only causes draw and that it is called before the per-M loop (it is, in `mlp_signal_labels`).
+These tests validate Task 3's implementation. If `test_mc_mean_stabilizes_with_more_samples` fails, the cause is that `manual_seed` is also reseeding the causes path; fix by building the SCM with the causes already materialized, confirm `scm.xsampler.sample()` is the only causes draw and that it is called before the per-M loop (it is, in `mlp_signal_labels`).
 
 - [ ] **Step 4: Run the full extractor test module**
 
@@ -499,7 +499,7 @@ def test_non_privileged_still_three_tuple():
 - [ ] **Step 2: Run test to verify it fails**
 
 Run: `conda run -n tabzz python -m pytest tests/test_scm_factory.py -v`
-Expected: FAIL — `generate_scm_dataset() got an unexpected keyword argument 'privileged'`.
+Expected: FAIL, `generate_scm_dataset() got an unexpected keyword argument 'privileged'`.
 
 - [ ] **Step 3: Implement the privileged branch**
 
@@ -634,7 +634,7 @@ def test_non_privileged_batch_has_no_f_signal():
 - [ ] **Step 2: Run test to verify it fails**
 
 Run: `conda run -n tabzz python -m pytest tests/test_learnable_hp_prior.py -v`
-Expected: FAIL — `assert batch.f_signal is not None` (currently always `None`).
+Expected: FAIL, `assert batch.f_signal is not None` (currently always `None`).
 
 - [ ] **Step 3: Implement the privileged generation branch**
 
@@ -731,7 +731,7 @@ git commit -m "feat(prior): LearnableHPPrior emits f_signal when PriorConfig.pri
 
 ---
 
-## Task 7: Guardrails — privileged requires regression, reparam unsupported
+## Task 7: Guardrails: privileged requires regression, reparam unsupported
 
 **Files:**
 - Modify: `tests/test_learnable_hp_prior.py`
@@ -774,7 +774,7 @@ def test_privileged_with_reparam_does_not_emit_f_signal():
 - [ ] **Step 2: Run tests to verify they fail/pass**
 
 Run: `conda run -n tabzz python -m pytest tests/test_learnable_hp_prior.py -v`
-Expected: `test_privileged_classification_raises` PASSES (the guard added in Task 5 raises). `test_privileged_with_reparam_does_not_emit_f_signal` PASSES (Task 6's `cfg.privileged and not self.reparam` guard keeps `f_signal=None`). If either fails, the guard wiring is wrong — fix before proceeding.
+Expected: `test_privileged_classification_raises` PASSES (the guard added in Task 5 raises). `test_privileged_with_reparam_does_not_emit_f_signal` PASSES (Task 6's `cfg.privileged and not self.reparam` guard keeps `f_signal=None`). If either fails, the guard wiring is wrong, fix before proceeding.
 
 - [ ] **Step 3: No new implementation expected**
 
@@ -805,7 +805,7 @@ Expected: all pre-existing tests plus the new ones PASS (~50+ tests). The new `f
 
 - [ ] **Step 2: If anything fails, fix before continuing**
 
-The most likely breakage is a positional-construction of `SyntheticBatch` somewhere that now collides with the new trailing field — but since `f_signal` has a default and is last, positional construction up to `task` is unaffected. Grep to confirm no caller passes a 7th positional arg:
+The most likely breakage is a positional-construction of `SyntheticBatch` somewhere that now collides with the new trailing field, but since `f_signal` has a default and is last, positional construction up to `task` is unaffected. Grep to confirm no caller passes a 7th positional arg:
 
 Run: `conda run -n tabzz python -m pytest tests/ -q 2>&1 | tail -20`
 
@@ -822,7 +822,7 @@ git commit -m "fix: reconcile f_signal field with existing SyntheticBatch caller
 
 **Spec coverage (Plan 1 slice):**
 - Privileged-label extractor (§4) → Tasks 3, 4. Noise-MC M=32 (§3) → config in Task 2, used in Tasks 5/6. ✓
-- `f_signal` channel on `SyntheticBatch` (§4 label-carrying batch) → Task 1; `ε* = y − f_signal` derived downstream (Plan 2/3 — not this plan). ✓
+- `f_signal` channel on `SyntheticBatch` (§4 label-carrying batch) → Task 1; `ε* = y − f_signal` derived downstream (Plan 2/3, not this plan). ✓
 - Label emission at generation, same mechanism as (X,y) (§4 label emission) → Task 5 (single coherent `mlp_signal_labels` call). ✓
 - `f_τ` mapped into y's standardized space → Task 3 `standardize_like_y` + Task 5 ordering (standardize before `Reg2Cls` mutates). ✓
 - Causal accept-bias decision (§3) → extractor handles both `is_causal` branches with `ℓ★`-agnostic raw labels (the bias lives in Plan 3's `ℓ★=0`, not here). ✓
@@ -830,6 +830,6 @@ git commit -m "fix: reconcile f_signal field with existing SyntheticBatch caller
 
 **Deferred to later plans (intentionally out of Plan 1):** two heads + convolution + decoupled loss (Plan 2); `SignalCRPS`, `SignalRegretBaseline`, `I(D)` logging, L3 cell, integration run (Plan 3); Tree-SCM privileged extraction (Plan 1.x follow-up); reparam privileged labels.
 
-**Placeholder scan:** none — every step has runnable code/commands.
+**Placeholder scan:** none, every step has runnable code/commands.
 
 **Type consistency:** `mlp_signal_labels(scm, M) -> (X_raw, y_raw, f_raw)` and `standardize_like_y(f_raw, y_raw) -> f_std` are referenced identically in Tasks 3/4/5; `generate_scm_dataset(..., privileged, mc_samples)` 4-tuple matches `LearnableHPPrior` unpacking in Task 6; `SyntheticBatch.f_signal` field name consistent across Tasks 1/6/7.

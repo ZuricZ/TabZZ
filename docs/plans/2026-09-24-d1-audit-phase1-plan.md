@@ -1,4 +1,4 @@
-# D1 Audit — Phase 1 (fix everything) Implementation Plan
+# D1 Audit: Phase 1 (fix everything) Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -109,7 +109,7 @@ Listed most likely first; each is pinned by a test in the task named.
 
 ---
 
-## Part 0 — Setup
+## Part 0: Setup
 
 ### Task 0: Branch and baseline
 
@@ -221,7 +221,7 @@ git commit -m "test: shared regression mock prior and tiny model helpers"
 
 ---
 
-## Part A — Unified training scheme (F0, F1, F3, F4, F8, F9, F10, F11, F13)
+## Part A: Unified training scheme (F0, F1, F3, F4, F8, F9, F10, F11, F13)
 
 ### Task 1: β solver reaches ESS targets (F4)
 
@@ -300,7 +300,7 @@ def solve_beta_for_ess(
 
     The upper bracket doubles from 1 until ESS drops below the target (or
     beta_max is hit), then bisects. The old fixed cap of 20 could not reach the
-    target when g is in CRPS units (~0.03) — audit F4. If the target is still
+    target when g is in CRPS units (~0.03), audit F4. If the target is still
     not reached at beta_max, beta_max is returned; callers log that as saturation.
 
     Args:
@@ -645,7 +645,7 @@ Expected: FAIL with `ModuleNotFoundError: tabzz.priors.rewards`.
 """Reward strategies for the D1 tilt (spec F0).
 
 A Reward scores a batch per dataset. `differentiable` declares whether a
-gradient can flow from the reward to the generated data — a pathwise adversary
+gradient can flow from the reward to the generated data, a pathwise adversary
 (APT-style) needs one. GBDT/TabPFN regret is not differentiable in the data.
 """
 
@@ -769,7 +769,7 @@ class RegretReward(Reward):
 
 
 class RawLossReward(Reward):
-    """g = ℓ_θ (no reference). Differentiable in the data — APT's reward.
+    """g = ℓ_θ (no reference). Differentiable in the data, APT's reward.
 
     Args:
         loss_fn: The scoring rule.
@@ -861,8 +861,8 @@ class TiltedPrior(Prior):
     Args:
         base: Base prior p_φ(D).
         model: ICL model providing ℓ_θ.
-        baseline: Legacy — reference floor (with ``loss_fn``).
-        loss_fn: Legacy — training scoring rule (with ``baseline``).
+        baseline: Legacy, reference floor (with ``loss_fn``).
+        loss_fn: Legacy, training scoring rule (with ``baseline``).
         beta: Fixed inverse temperature (used when beta_mode == "fixed").
         reward: The Reward strategy (preferred over baseline/loss_fn).
         beta_mode: "fixed" or "ess".
@@ -1110,7 +1110,7 @@ Expected: FAIL with `ModuleNotFoundError`.
 """Mixture over generator families, one family per batch (spec F0 reshape_family).
 
 Sampling a whole batch from one family keeps every batch shape-homogeneous
-(shared T, train size, feature padding) — mixing families inside a batch would
+(shared T, train size, feature padding), mixing families inside a batch would
 need cross-family padding. The FamilyMixtureAdversary sets ``logits``.
 """
 
@@ -1285,7 +1285,7 @@ class ReinforceHPAdversary(Adversary):
 
     Args:
         prior: A LearnableHPPrior-like object with ``phi``, ``phi_0``, ``reparam``.
-        phi_optimizer: Optimizer over ``prior.parameters()`` (Adam, weight_decay=0 — F11).
+        phi_optimizer: Optimizer over ``prior.parameters()`` (Adam, weight_decay=0, F11).
         guard_cfg: Trust-region settings.
     """
 
@@ -1483,7 +1483,7 @@ Expected: FAIL with `ModuleNotFoundError`.
 
 L2SP follows Real-TabPFN (penalize ‖θ − θ₀‖²). DistillAnchor penalizes the
 squared 2-Wasserstein distance between the model's and θ₀'s predictive
-quantile functions — a cheap, differentiable stand-in for the paper's Cramér
+quantile functions, a cheap, differentiable stand-in for the paper's Cramér
 distance with the same minimizer (identical predictive distributions).
 """
 
@@ -1610,7 +1610,7 @@ class SchemeConfig:
     """Unified training scheme settings (spec F0): three independent axes + loop knobs.
 
     Attributes:
-        init: "scratch" | "released" — starting weights.
+        init: "scratch" | "released", starting weights.
         data: "synthetic" | "real".
         adversary: "none" | "reweight" | "reshape_hp" | "reshape_family".
         reward_refresh_every: Fresh batches scored per refresh with a frozen θ
@@ -1810,8 +1810,8 @@ Expected: FAIL with `ModuleNotFoundError: tabzz.training.scheme.unified`.
 Per step: if the queue of pre-scored batches is empty, sample
 ``reward_refresh_every`` fresh batches, score each with the current θ
 (frozen snapshot) and run the adversary's refresh-time update. Then pop one
-batch, take one θ step on its (detached) loss rows, and — for a pathwise
-adversary — run the adversary on the graph-attached batch with θ frozen.
+batch, take one θ step on its (detached) loss rows, and, for a pathwise
+adversary, run the adversary on the graph-attached batch with θ frozen.
 Each batch trains exactly once (audit F1).
 """
 
@@ -2003,10 +2003,10 @@ Expected: PASS.
 
 ```bash
 git add src/tabzz/config/base.py src/tabzz/training/scheme/unified.py tests/test_unified_scheme.py
-git commit -m "feat(scheme): unified TrainingScheme — fresh batches, frozen scorer, per-batch beta (F0,F1,F9,F13)"
+git commit -m "feat(scheme): unified TrainingScheme, fresh batches, frozen scorer, per-batch beta (F0,F1,F9,F13)"
 ```
 
-### Task 7: Pathwise contract — APT-style insurance test (F0, F10)
+### Task 7: Pathwise contract: APT-style insurance test (F0, F10)
 
 **Files:**
 - Test: `tests/test_pathwise_contract.py`. No production code is expected; if a test fails, fix `unified.py` or `adversaries.py`.
@@ -2033,7 +2033,7 @@ from tests.helpers import tiny_regression_model
 
 
 class ToyLinearSCMPrior(nn.Module, Prior):
-    """y = X·w + noise with learnable w — a trainable generator (APT-style)."""
+    """y = X·w + noise with learnable w, a trainable generator (APT-style)."""
 
     def __init__(self, H=4, T=32, batch_size=2):
         nn.Module.__init__(self)
@@ -2128,7 +2128,7 @@ Expected: PASS. If `test_no_gradient_crosses_between_players` fails because `w.g
 
 ```bash
 git add tests/test_pathwise_contract.py
-git commit -m "test(scheme): pathwise contract — APT-style trainable-SCM adversary fits the loop (F0,F10)"
+git commit -m "test(scheme): pathwise contract, APT-style trainable-SCM adversary fits the loop (F0,F10)"
 ```
 
 ### Task 8: Builder, presets, runner migration and seeding order (F0, F11, F14 part 1)
@@ -2313,7 +2313,7 @@ Replace `src/tabzz/training/scheme/__init__.py` with:
 ```python
 """Training schemes for Direction 1.
 
-    unified      TrainingScheme — one loop for every arm (spec F0)
+    unified      TrainingScheme, one loop for every arm (spec F0)
     adversaries  Adversary strategies (none / reweight / reshape_hp / reshape_family)
     anchors      Anti-forgetting anchors (L2SP / quantile distillation)
     build        build_scheme(SchemeConfig, ...) -> TrainingScheme
@@ -2641,7 +2641,7 @@ Replace `src/tabzz/training/scheme/__init__.py` with:
 ```python
 """Training schemes for Direction 1.
 
-    unified      TrainingScheme — one loop for every arm (spec F0)
+    unified      TrainingScheme, one loop for every arm (spec F0)
     adversaries  Adversary strategies (none / reweight / reshape_hp / reshape_family)
     anchors      Anti-forgetting anchors (L2SP / quantile distillation)
     build        build_scheme(SchemeConfig, ...) -> TrainingScheme
@@ -2681,7 +2681,7 @@ git commit -m "refactor(scheme): delete AlternatingScheme/RoundBasedScheme and o
 
 ---
 
-## Part B — Model, prior and reference fixes
+## Part B: Model, prior and reference fixes
 
 ### Task 10: Honest trainable modes and LoRA on the released decoder (F2)
 
@@ -2712,7 +2712,7 @@ def _lora_numel(module):
 
 
 def test_lora_mode_trains_only_ab():
-    """F2: with LoRA, *only* A/B train — not in_proj, norms, y_encoder, decoder."""
+    """F2: with LoRA, *only* A/B train, not in_proj, norms, y_encoder, decoder."""
     model = tiny_regression_model(lora_rank=4)
     n_train = sum(p.numel() for p in model.trainable_parameters())
     assert n_train == _lora_numel(model.module)
@@ -2761,7 +2761,7 @@ Expected: FAIL with `ImportError: cannot import name 'set_trainable'`.
 In `src/tabzz/config/base.py`, add this to `ModelConfig` after `lora_stages`:
 
 ```python
-    trainable: str = "auto"  # "auto" | "lora" | "full" | "head" — auto = lora if lora_rank>0 else full
+    trainable: str = "auto"  # "auto" | "lora" | "full" | "head", auto = lora if lora_rank>0 else full
 ```
 
 In `src/tabzz/adapters/lora.py`, replace the `if "head" in target_stages:` block of `apply_lora` with:
@@ -2833,7 +2833,7 @@ git add src/tabzz/config/base.py src/tabzz/adapters/lora.py src/tabzz/adapters/t
 git commit -m "fix(lora): trainable modes; LoRA means only A/B train; wrap released decoder (F2)"
 ```
 
-### Task 11: Learnable prior — log_std init, truncation, masking and rejection (F5, F7, F12)
+### Task 11: Learnable prior: log_std init, truncation, masking and rejection (F5, F7, F12)
 
 **Files:**
 - Create: `src/tabzz/priors/degenerate.py`
@@ -3150,7 +3150,7 @@ import warnings
 
 import torch
 
-# vendored TabICL import — only adapters/ may import from third_party
+# vendored TabICL import: only adapters/ may import from third_party
 from tabicl.prior._hp_sampling import HpSamplerList
 from tabicl.prior._prior_config import DEFAULT_FIXED_HP, DEFAULT_SAMPLED_HP
 
@@ -3564,7 +3564,7 @@ git commit -m "fix(prior): standardize synthetic targets with train-row statisti
 
 ---
 
-## Part C — Evaluation hygiene
+## Part C: Evaluation hygiene
 
 ### Task 16: Task-level paired statistics (F16)
 
@@ -3822,7 +3822,7 @@ Expected: FAIL with `ModuleNotFoundError`.
 
 The "tilted region" slice must be fixed before any arm is evaluated, from the
 *released* model's regret on folds that are then excluded from the arm
-comparison — selecting it from an arm's own test CRPS is outcome-dependent
+comparison, selecting it from an arm's own test CRPS is outcome-dependent
 selection (regression to the mean).
 """
 
@@ -3858,7 +3858,7 @@ def freeze_tilted_slice(
     """
     path = Path(path)
     if path.exists() and not overwrite:
-        raise FileExistsError(f"{path} exists; slices are pre-registered — pass overwrite=True deliberately")
+        raise FileExistsError(f"{path} exists; slices are pre-registered, pass overwrite=True deliberately")
     sel = released[released["fold"].isin(folds)]
     gap = (sel["crps"] - sel["ref_score"]).groupby(sel["task_id"]).mean()
     ids = sorted(int(t) for t in gap[gap > threshold].index)
@@ -4089,7 +4089,7 @@ git commit -m "feat(eval): dev/eval overlap guard by content fingerprint and nam
 
 ---
 
-## Part D — Non-code corrections and the exit gate
+## Part D: Non-code corrections and the exit gate
 
 ### Task 19: RESULTS.md, paper and docs corrections (D1, D2, D3)
 
@@ -4102,7 +4102,7 @@ git commit -m "feat(eval): dev/eval overlap guard by content fingerprint and nam
 - [ ] **Step 1 (D1): Annotate RESULTS.md.** Insert at the top of `experiments/paper1/RESULTS.md`, right under the title:
 
 ```markdown
-> **⚠ 2026-09-24 audit — the results below are invalidated.** None of them tested the method.
+> **⚠ 2026-09-24 audit, the results below are invalidated.** None of them tested the method.
 > See `docs/design/2026-09-24-d1-audit-and-reset-design.md` §2.
 >
 > | Result | Why it is invalid |
@@ -4167,7 +4167,7 @@ git add paper/adversarial-post-training.tex paper/adversarial-post-training.pdf
 git commit -m "docs(paper): fix Mitra citation, add missing related work, soften exact/guarantee claims (D2)"
 ```
 
-### Task 20: Phase-1 exit — local smoke, then the GPU gates
+### Task 20: Phase-1 exit: local smoke, then the GPU gates
 
 **Files:**
 - Create: `experiments/local/phase1_smoke.py`

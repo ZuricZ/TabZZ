@@ -1,5 +1,5 @@
 """M9: a mismatched pair (e.g. differing task_id sets between CSVs) must not
-crash the whole comparison — it should be skipped with a printed message,
+crash the whole comparison, it should be skipped with a printed message,
 and the remaining pairs still get processed."""
 
 import sys

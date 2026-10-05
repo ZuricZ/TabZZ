@@ -11,7 +11,7 @@ import warnings
 
 import torch
 
-# vendored TabICL import — only adapters/ may import from third_party
+# vendored TabICL import, only adapters/ may import from third_party
 from tabicl.prior._hp_sampling import HpSamplerList
 from tabicl.prior._prior_config import DEFAULT_FIXED_HP, DEFAULT_SAMPLED_HP
 

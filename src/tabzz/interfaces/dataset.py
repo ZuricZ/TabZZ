@@ -8,12 +8,12 @@ class SyntheticBatch:
     """One batch of synthetic datasets from the prior.
 
     Shapes:
-        X:           (B, T, H)  — full sequence (train + test rows)
-        y:           (B, T)     — labels for all rows
-        d:           (B,)       — number of active features per dataset
-        seq_lens:    (B,)       — actual sequence length per dataset
-        train_sizes: (B,)       — number of train rows per dataset
-        y_oracle:    (B, T, M)  — optional oracle draws of y (synthetic prior only)
+        X:           (B, T, H) , full sequence (train + test rows)
+        y:           (B, T)    , labels for all rows
+        d:           (B,)      , number of active features per dataset
+        seq_lens:    (B,)      , actual sequence length per dataset
+        train_sizes: (B,)      , number of train rows per dataset
+        y_oracle:    (B, T, M) , optional oracle draws of y (synthetic prior only)
     """
 
     X: Tensor  # (B, T, H)

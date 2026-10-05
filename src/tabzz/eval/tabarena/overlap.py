@@ -7,7 +7,7 @@ overlap is detected two ways, each with a strict (hard error) and a soft
 * **Content.** :func:`fingerprint` is a strict, high-resolution signature (a
   101-point quantile grid of the z-scored target, at 3 decimals, plus n) that
   only matches an exact duplicate or an affine-rescaled/shifted duplicate of
-  the SAME row count — it is deliberately precise enough to almost never
+  the SAME row count, it is deliberately precise enough to almost never
   collide between unrelated datasets, so a match raises.
   :func:`coarse_fingerprint` is a soft, 7-quantile, 1-decimal summary of the
   same z-scored target, without n and without the extremes. Two datasets
@@ -19,7 +19,7 @@ overlap is detected two ways, each with a strict (hard error) and a soft
   low-cardinality or zero-variance targets, since those collide across
   unrelated datasets almost by construction (e.g. two random binary vectors)
   rather than indicating a real duplicate.
-* **Name.** :func:`normalize_name` — lower-cased, punctuation stripped,
+* **Name.** :func:`normalize_name`, lower-cased, punctuation stripped,
   common source prefixes (``openml``, ``uci``) and version/trailing numeric
   suffixes (``v2``, a trailing ``_2``) removed. An exact match raises; a
   fuzzy match (high string similarity, or one name contained in the other)
@@ -27,8 +27,8 @@ overlap is detected two ways, each with a strict (hard error) and a soft
 
 Net effect for the cases the review found:
 
-* An exact or affine-rescaled/shifted duplicate — same row count, same
-  content up to a unit change or shift — is caught by the strict fingerprint
+* An exact or affine-rescaled/shifted duplicate, same row count, same
+  content up to a unit change or shift, is caught by the strict fingerprint
   and raises, regardless of naming.
 * A **subsampled** duplicate (e.g. 2000 -> 1800 rows) has a different row
   count, so it is never a strict-fingerprint match. It is caught as a hard
@@ -100,7 +100,7 @@ def fingerprint(data: TaskData) -> str | None:
     It is deliberately NOT robust to subsampling: a subsampled duplicate has
     a different n, so it can never match here by construction, and even
     at equal n, quantile-estimation noise from resampling would usually
-    break a match at this resolution anyway. That is intentional — this
+    break a match at this resolution anyway. That is intentional, this
     tier is meant to raise, and 3-decimal/101-point/plus-n precision is
     chosen to make an unrelated-dataset collision practically impossible, at
     the cost of being narrow rather than broad. Subsampled duplicates are
@@ -133,7 +133,7 @@ def _coarse_quantiles(data: TaskData) -> np.ndarray | None:
 def coarse_fingerprint(data: TaskData) -> str | None:
     """Soft signature for a "possible overlap" warning, not a hard match.
 
-    Reports 7 inner quantiles (.05, .1, .25, .5, .75, .9, .95 — no extremes,
+    Reports 7 inner quantiles (.05, .1, .25, .5, .75, .9, .95, no extremes,
     no n) of the z-scored target, at 1 decimal. This is intentionally coarser
     and narrower than :func:`fingerprint`, to give subsampled duplicates a
     much better chance of a "close enough" match despite resampling noise.
@@ -141,7 +141,7 @@ def coarse_fingerprint(data: TaskData) -> str | None:
     The tradeoff: at this resolution, two unrelated datasets of a similar
     shape (e.g. two independent roughly-normal targets) also collide often
     enough that :func:`assert_disjoint` does not treat a coarse match as a
-    hard error, only a warning — see its docstring for why the comparison it
+    hard error, only a warning, see its docstring for why the comparison it
     actually performs is a numeric tolerance on the underlying quantiles
     rather than exact equality of this rounded string.
 
@@ -197,7 +197,7 @@ def assert_disjoint(
 ) -> list[str]:
     """Check the dev pool and an eval set for shared datasets.
 
-    Three hard-error signals, checked first — any match raises:
+    Three hard-error signals, checked first, any match raises:
 
     * an exact :func:`fingerprint` match (same content, up to an affine
       rescale/shift, at the same row count);
@@ -219,14 +219,14 @@ def assert_disjoint(
       equality of its rounded output. Exact-string equality at 1 decimal
       only reproduces on ~60% of genuine 90%-row subsamples of a 2000-row
       continuous target regardless of distribution shape or rounding scheme
-      (verified empirically over hundreds of seeded trials — the
+      (verified empirically over hundreds of seeded trials, the
       quantile-estimation noise from resampling routinely straddles a 0.1
       rounding boundary), while a rounding coarse enough to close that gap
       (roughly 0.5-1.0 z-units) makes unrelated, differently-shaped datasets
       collide 40-95% of the time. A numeric tolerance of 0.08 keeps ~95%
       recall on a genuine subsample (verified: 19/20 on a 20-seed
       lognormal/90%-subsample check) while keeping the unrelated-pair
-      collision rate near ~10% — high enough that this must stay a
+      collision rate near ~10%, high enough that this must stay a
       human-reviewed warning, not a hard error, but far better separated
       than any fixed-rounding string match achieves;
     * a **fuzzy-name** match: `difflib.SequenceMatcher` ratio >= 0.85, or one

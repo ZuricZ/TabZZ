@@ -3,7 +3,7 @@
 Loads the real pretrained tabicl-regressor-v2 checkpoint (downloaded from HF on
 first run) and, across a sweep of synthetic dataset sizes, compares its CRPS to
 the CatBoost reference. Positive regret (real_v2 - catboost > 0) marks the tilted
-region — datasets where the SOTA model loses to a GBDT and the tilt should focus.
+region, datasets where the SOTA model loses to a GBDT and the tilt should focus.
 
 Run:
     conda run -n tabzz python -m experiments.local.real_checkpoint_eval \

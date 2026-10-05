@@ -1,6 +1,6 @@
 import torch
 
-# vendored TabICL import — only adapters/ may import from third_party
+# vendored TabICL import, only adapters/ may import from third_party
 from tabicl._model.tabicl import TabICL
 from torch import Tensor
 
@@ -63,7 +63,7 @@ class TabICLModel(Model):
             # Post-train the real model: build from the released checkpoint's own
             # config (grouped col-embedder, native decoder head) and load its
             # weights exactly. The arch fields on cfg and monotone_head are ignored
-            # here — the released architecture wins, and its feature grouping is
+            # here, the released architecture wins, and its feature grouping is
             # baked into the weights (so col_feature_group cannot be overridden).
             self.module = _load_pretrained_module(self.device)
         else:
@@ -115,9 +115,9 @@ class TabICLModel(Model):
         correct path for gradient-based training.
 
         TabICL._train_forward() expects:
-            X:       (B, T, H) — full sequence (train + test)
-            y_train: (B, N)    — train labels only
-            d:       (B,)      — active features (None when all rows use H
+            X:       (B, T, H), full sequence (train + test)
+            y_train: (B, N)   , train labels only
+            d:       (B,)     , active features (None when all rows use H
                                   features, i.e., uniform feature count)
 
         Uses the minimum train_size across the batch to avoid any test-set
@@ -146,7 +146,7 @@ class TabICLModel(Model):
                 # The released model groups columns and rejects the per-dataset d
                 # tensor. Datasets in a batch have different real feature counts
                 # (padded to a common H), so forward each on its own real features
-                # (d=None) and stack — a B-way loop, but B is small.
+                # (d=None) and stack, a B-way loop, but B is small.
                 outs = [
                     self.module._train_forward(
                         X[i : i + 1, :, : int(d[i].item())], y_train[i : i + 1], d=None
@@ -177,7 +177,7 @@ class TabICLModel(Model):
         leaving only the LoRA A/B matrices trainable. Use this for the optimizer
         in the unified training scheme.
 
-        Always use this to build the optimizer — it correctly handles both cases:
+        Always use this to build the optimizer, it correctly handles both cases:
         - LoRA applied (lora_rank > 0): returns only A/B matrices; base weights frozen.
         - No LoRA (lora_rank == 0): returns all params with requires_grad=True (any
           TabICL-internal frozen params are automatically excluded).

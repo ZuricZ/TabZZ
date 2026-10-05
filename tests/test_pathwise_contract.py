@@ -14,7 +14,7 @@ from tests.helpers import tiny_regression_model
 
 
 class ToyLinearSCMPrior(nn.Module, Prior):
-    """y = X·w + noise with learnable w — a trainable generator (APT-style)."""
+    """y = X·w + noise with learnable w, a trainable generator (APT-style)."""
 
     def __init__(self, H=4, T=32, batch_size=2):
         nn.Module.__init__(self)

@@ -1,4 +1,4 @@
-# TabPFN-Regret Tilt Method Test — Implementation Plan
+# TabPFN-Regret Tilt Method Test: Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -16,14 +16,14 @@
 - Only `src/tabzz/adapters/` may `import tabicl`.
 - `SyntheticBatch.train_sizes` split uses `train_sizes.min()`.
 - `TabICLModel` is **not** an `nn.Module`; its `nn.Module` is `model.module`. Use `model.module.state_dict()` / `model.trainable_parameters()`.
-- `col_feature_group=False` in `TabICLModel` — required for the per-dataset active-feature `d` tensor.
+- `col_feature_group=False` in `TabICLModel`, required for the per-dataset active-feature `d` tensor.
 - `TiltedPrior.sample` toggles `self.model.module.training` (not `self.model.training`).
 - Tests: fast unit tests mock/avoid the heavy TabICL forward; heavyweight tests get `@pytest.mark.slow` (deselected by default). Run `conda run -n tabzz python -m pytest tests/ -q`.
 - Never commit `kaggle/**` (git-excluded) or `.docs/**` (git-ignored); TabPFN weights ride the private Kaggle dataset `killerzax1/tabpfn-v3-weights`, never a token in a command.
 
 ---
 
-### Task 1: `RealDataPrior` — stream dev-pool datasets as `SyntheticBatch`
+### Task 1: `RealDataPrior`: stream dev-pool datasets as `SyntheticBatch`
 
 **Files:**
 - Create: `src/tabzz/priors/real_data_prior.py`
@@ -33,7 +33,7 @@
 - Consumes: `tabzz.interfaces.prior.Prior`, `tabzz.interfaces.dataset.SyntheticBatch`, `tabzz.eval.tabarena.loader` (`TabArenaSource` protocol: `list_regression_tasks`, `load_task`, `load_splits`), `tabzz.eval.tabarena.pipeline.preprocess_split`.
 - Produces: `RealDataPrior(source, task_ids, *, total_rows=256, train_frac=0.7, device="cpu")` with `sample(batch_size, *, generator) -> SyntheticBatch` (task="regression"). All datasets in a batch share `T = total_rows`; features are zero-padded to the batch-max `H` with per-dataset `d`.
 
-- [ ] **Step 1: Write the failing test** (uses a fake source — no network, no TabICL)
+- [ ] **Step 1: Write the failing test** (uses a fake source, no network, no TabICL)
 
 ```python
 # tests/test_real_data_prior.py
@@ -92,7 +92,7 @@ def test_sample_is_deterministic_given_generator():
 - [ ] **Step 2: Run test to verify it fails**
 
 Run: `conda run -n tabzz python -m pytest tests/test_real_data_prior.py -q`
-Expected: FAIL — `ModuleNotFoundError: No module named 'tabzz.priors.real_data_prior'`.
+Expected: FAIL, `ModuleNotFoundError: No module named 'tabzz.priors.real_data_prior'`.
 
 - [ ] **Step 3: Write the implementation**
 
@@ -104,7 +104,7 @@ Lets the D1 tilt / RoundBasedScheme post-train on real data (the dev task pool)
 instead of the synthetic TabICL prior. Satisfies the Prior seam, so TiltedPrior
 and the training schemes consume it unchanged. Each batch fixes a common row
 count T (datasets with fewer rows are skipped) and zero-pads features to the
-batch-max width H, emitting the per-dataset active-feature count d — the layout
+batch-max width H, emitting the per-dataset active-feature count d, the layout
 TabICLModel expects (col_feature_group=False).
 """
 
@@ -121,7 +121,7 @@ class RealDataPrior(Prior):
 
     Args:
         source: A TabArenaSource (list_regression_tasks / load_task).
-        task_ids: Task ids to draw from (the dev pool — never held-out).
+        task_ids: Task ids to draw from (the dev pool, never held-out).
         total_rows: Rows per dataset in the batch (T); datasets with fewer usable
             rows are skipped when drawn.
         train_frac: Fraction of the T rows used as in-context train rows.
@@ -203,7 +203,7 @@ Expected: PASS (2 passed).
 
 ```bash
 git add src/tabzz/priors/real_data_prior.py tests/test_real_data_prior.py
-git commit -m "feat(priors): RealDataPrior — stream real datasets as SyntheticBatches"
+git commit -m "feat(priors): RealDataPrior, stream real datasets as SyntheticBatches"
 ```
 
 ---
@@ -350,7 +350,7 @@ git commit -m "feat(paper1): save post-trained checkpoint (--out) + real-data pr
 
 ```python
     # -----------------------------------------------------------------
-    # TabPFN-regret method test — tilt vs uniform on synthetic vs real
+    # TabPFN-regret method test: tilt vs uniform on synthetic vs real
     # -----------------------------------------------------------------
     dict(name="tabpfn_synth_tilt", prior="tabicl", reward="regret_tabpfn",
          loss="crps", update="round", anchor=0.0, seeds=[0, 1, 2]),
@@ -426,7 +426,7 @@ git commit -m "feat(paper1): tabpfn-regret tilt/uniform configs (synthetic + rea
 - Consumes: `TabICLModel(model_cfg, device)`, `model.module.load_state_dict`, `model.forward_train(batch) -> (1, n_test, m)`, the `Predictor` protocol.
 - Produces: `LoadedCheckpointPredictor(model_cfg, ckpt_path, device="cpu")` with `.predict(X_num, y_std, split, test_batch) -> np.ndarray (n_test, m)`. `run.py` gains `--loaded-checkpoint PATH`; when set, the in-context predictor is this instead of `InContextPredictor(RealTabICLRegressor)`.
 
-- [ ] **Step 1: Write the failing test** (mock the model — no real TabICL)
+- [ ] **Step 1: Write the failing test** (mock the model, no real TabICL)
 
 ```python
 # tests/test_loaded_checkpoint_predictor.py
@@ -463,7 +463,7 @@ def test_loaded_checkpoint_predictor_predicts(monkeypatch, tmp_path):
 - [ ] **Step 2: Run test to verify it fails**
 
 Run: `conda run -n tabzz python -m pytest tests/test_loaded_checkpoint_predictor.py -q`
-Expected: FAIL — `ImportError: cannot import name 'LoadedCheckpointPredictor'`.
+Expected: FAIL, `ImportError: cannot import name 'LoadedCheckpointPredictor'`.
 
 - [ ] **Step 3: Implement the predictor** (append to `pipeline.py`)
 
@@ -473,7 +473,7 @@ class LoadedCheckpointPredictor:
 
     Rebuilds a TabICLModel from the given config (must match training, including
     lora_rank), loads the saved module state_dict, and predicts test quantiles
-    via forward_train — the same path FinetunePredictor uses after finetuning.
+    via forward_train, the same path FinetunePredictor uses after finetuning.
     This avoids converting to TabICL's native checkpoint format.
 
     Args:
@@ -569,7 +569,7 @@ git commit -m "feat(eval): LoadedCheckpointPredictor + --loaded-checkpoint for p
 # experiments/local/tabpfn_tilt_smoke.py
 """Local wire-check: train tiny tilt + uniform on real data, save, load, eval.
 
-Not a credible result — proves RealDataPrior -> TiltedPrior -> RoundBasedScheme
+Not a credible result, proves RealDataPrior -> TiltedPrior -> RoundBasedScheme
 -> save_checkpoint -> LoadedCheckpointPredictor -> held-out eval runs end to end.
 Requires the local TabPFN weights cache (see kaggle-tabpfn-weights-dataset memory)
 so the regret_tabpfn reference loads.
@@ -627,7 +627,7 @@ git commit -m "test(local): end-to-end tabpfn-tilt smoke (train->save->load->eva
 ### Task 6: Kaggle 5-checkpoint run + comparison
 
 **Files:**
-- Create: `kaggle/run_tabpfn_tilt.sh` (LOCAL-ONLY, never committed — under git-excluded `kaggle/`)
+- Create: `kaggle/run_tabpfn_tilt.sh` (LOCAL-ONLY, never committed, under git-excluded `kaggle/`)
 - Create: `experiments/local/compare_tilt_uniform.py` (analysis of the pulled CSVs)
 
 **Interfaces:**
@@ -727,7 +727,7 @@ git commit -m "feat(analysis): tilt-vs-uniform held-out CRPS comparison"
 
 **Spec coverage:**
 - RealDataPrior (spec §Design/new component) → Task 1. ✓
-- `regret_tabpfn` reward + `data`/prior axis + 4 configs (spec §Wiring, §Matrix) → Task 3. ✓ (realized as `prior="real"`, the natural fit for the existing `prior` field, rather than a separate `data` field — same behavior, less surface.)
+- `regret_tabpfn` reward + `data`/prior axis + 4 configs (spec §Wiring, §Matrix) → Task 3. ✓ (realized as `prior="real"`, the natural fit for the existing `prior` field, rather than a separate `data` field, same behavior, less surface.)
 - Checkpoint save (spec §Wiring) → Task 2. ✓
 - Held-out eval reuse (spec §Evaluation) → Task 4 (`LoadedCheckpointPredictor` + `--loaded-checkpoint`), because `run.py --checkpoint` feeds TabICL-native format which our `state_dict` save is not. ✓
 - Success criteria A + B (spec §Success) → Task 6 comparison script. ✓

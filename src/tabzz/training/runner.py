@@ -197,7 +197,7 @@ def run_loop(
     if validate and best_weights is not None:
         scheme.model.module.load_state_dict(best_weights)
         print(f"  restored best weights from step {stopper.best_step} "
-              f"(val_loss={stopper.best:.5f}){' — early stop' if stopped_early else ''}",
+              f"(val_loss={stopper.best:.5f}){', early stop' if stopped_early else ''}",
               flush=True)
     return LoopResult(
         True, stopped_early, done, stopper.best_step if validate else None, metrics["loss"]
