@@ -13,8 +13,14 @@ from tabzz.utils.seed import seed_all
 def _gen(**kw):
     seed_all(0)
     return generate_scm_dataset_with_oracle(
-        hp_dict={"noise_std": 0.0}, seq_len=64, num_features=4, train_size=32,
-        max_features=6, device="cpu", n_oracle=6, **kw,
+        hp_dict={"noise_std": 0.0},
+        seq_len=64,
+        num_features=4,
+        train_size=32,
+        max_features=6,
+        device="cpu",
+        n_oracle=6,
+        **kw,
     )
 
 
@@ -42,8 +48,12 @@ def test_prior_attaches_oracle_draws_only_when_asked():
 def _batch_with_oracle() -> SyntheticBatch:
     y = torch.rand(2, 20)
     return SyntheticBatch(
-        X=torch.rand(2, 20, 3), y=y, d=torch.full((2,), 3), seq_lens=torch.full((2,), 20),
-        train_sizes=torch.full((2,), 8), task="regression",
+        X=torch.rand(2, 20, 3),
+        y=y,
+        d=torch.full((2,), 3),
+        seq_lens=torch.full((2,), 20),
+        train_sizes=torch.full((2,), 8),
+        task="regression",
         y_oracle=y.unsqueeze(-1).expand(2, 20, 5).clone(),
     )
 

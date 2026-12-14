@@ -1,4 +1,4 @@
-"""Regret-vs-reference panel for the post-training evaluation (paper, "Experiments": the regret panel)."""
+"""Regret-vs-reference panel for the post-training evaluation."""
 
 from torch import Tensor
 

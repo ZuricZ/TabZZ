@@ -19,8 +19,11 @@ def _wb(g, valid=None, log_prob=None, family=None):
     b = RegressionMockPrior(batch_size=len(g)).sample(len(g), generator=gen)
     g = torch.tensor(g, dtype=torch.float32)
     return WeightedBatch(
-        batch=b, weights=torch.full_like(g, 1 / len(g)), excess=g,
-        valid=None if valid is None else torch.tensor(valid), log_prob=log_prob,
+        batch=b,
+        weights=torch.full_like(g, 1 / len(g)),
+        excess=g,
+        valid=None if valid is None else torch.tensor(valid),
+        log_prob=log_prob,
         meta={"family": family},
     )
 

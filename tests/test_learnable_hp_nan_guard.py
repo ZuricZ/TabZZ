@@ -1,4 +1,3 @@
-import numpy as np
 import torch
 
 from tabzz.config.base import LearnableHPConfig, PriorConfig

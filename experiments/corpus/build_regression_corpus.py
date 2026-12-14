@@ -64,8 +64,11 @@ def main() -> None:
     )
     cols = ["tid", "did", "name", "NumberOfInstances", "NumberOfFeatures", "target_feature"]
     out = out[cols].rename(columns={"NumberOfInstances": "n_rows", "NumberOfFeatures": "n_cols"})
-    print(f"{len(tasks)} regression tasks -> {len(out)} candidates "
-          f"(excluded {len(val_names)} val + {len(test_names)} test names)", flush=True)
+    print(
+        f"{len(tasks)} regression tasks -> {len(out)} candidates "
+        f"(excluded {len(val_names)} val + {len(test_names)} test names)",
+        flush=True,
+    )
 
     if args.verify:
         from tabzz.eval.tabarena.corpus import OpenMLTaskListSource

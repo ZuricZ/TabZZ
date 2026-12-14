@@ -111,5 +111,6 @@ def main() -> None:
             else:
                 print(f"    {name:<16} n=0", flush=True)
 
+
 if __name__ == "__main__":
     main()

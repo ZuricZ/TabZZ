@@ -26,6 +26,8 @@ class PairedResult:
         mde80: Minimum detectable effect at 80% power; (t_975 + t_80) * se_task.
         ci95: T-interval CI; mean ± t_{0.975, df} * se_task.
         ci95_boot: Bootstrap percentile 95% CI (for comparison only).
+        wilcoxon_p: Two-sided Wilcoxon signed-rank p-value on the per-task
+            differences, a check of the t-test that does not assume normality.
         n_tasks: Number of tasks.
         n_splits: Number of paired splits.
         frac_tasks_favoring_a: Fraction of tasks with mean difference < 0.
@@ -42,6 +44,7 @@ class PairedResult:
     mde80: float
     ci95: tuple[float, float]
     ci95_boot: tuple[float, float]
+    wilcoxon_p: float
     n_tasks: int
     n_splits: int
     frac_tasks_favoring_a: float
@@ -166,6 +169,9 @@ def paired_task_level(
     boots = rng.choice(per_task, size=(n_boot, n_t), replace=True).mean(axis=1)
     ci95_boot = (float(np.quantile(boots, 0.025)), float(np.quantile(boots, 0.975)))
 
+    # Wilcoxon is undefined when every per-task difference is zero.
+    wilcoxon_p = float(stats.wilcoxon(per_task).pvalue) if np.any(per_task != 0) else 1.0
+
     seed_sds_list = []
     for key_tuple in a_seed_sd:
         if key_tuple in a_seed_sd and not np.isnan(a_seed_sd[key_tuple]):
@@ -188,8 +194,28 @@ def paired_task_level(
         mde80=mde80,
         ci95=(ci_lo, ci_hi),
         ci95_boot=ci95_boot,
+        wilcoxon_p=wilcoxon_p,
         n_tasks=n_t,
         n_splits=n_s,
         frac_tasks_favoring_a=float((per_task < 0).mean()),
         seed_sd=seed_sd,
     )
+
+
+def holm(p_values: list[float]) -> list[float]:
+    """Holm step-down adjustment of a family of p-values.
+
+    Args:
+        p_values: Raw p-values of one family of comparisons, in any order.
+
+    Returns:
+        Adjusted p-values in the input order, capped at 1 and monotone in the raw p-values.
+    """
+    m = len(p_values)
+    order = sorted(range(m), key=lambda i: p_values[i])
+    adjusted = [0.0] * m
+    running = 0.0
+    for rank, i in enumerate(order):
+        running = max(running, min(1.0, (m - rank) * p_values[i]))
+        adjusted[i] = running
+    return adjusted

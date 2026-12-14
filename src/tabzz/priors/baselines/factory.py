@@ -59,10 +59,12 @@ def make_baseline(name: str, loss_fn=None) -> Baseline:
         if name == "regret_best":
             from .best_of import BestOfBaseline
 
-            return BestOfBaseline([
-                RegretBaseline(loss_fn, backend="catboost"),
-                RegretBaseline(loss_fn, backend="histgbr"),
-            ])
+            return BestOfBaseline(
+                [
+                    RegretBaseline(loss_fn, backend="catboost"),
+                    RegretBaseline(loss_fn, backend="histgbr"),
+                ]
+            )
         # regret_rmse: heuristic RMSE reference (cheap MSE GBDT); the training
         # loss stays proper (CRPS), only the reward metric collapses to RMSE.
         return RegretBaseline(loss_fn, metric="rmse" if name == "regret_rmse" else "crps")

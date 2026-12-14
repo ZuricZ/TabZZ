@@ -116,8 +116,9 @@ def test_guard_penalty_kl_scales_as_inverse_beta():
     from tabzz.priors.learnable_hp_prior import LearnableHPPrior
     from tabzz.training.scheme.adversaries import guard_penalty
 
-    prior = LearnableHPPrior(cfg=LearnableHPConfig(), prior_cfg=PriorConfig(task="regression"),
-                             device="cpu")
+    prior = LearnableHPPrior(
+        cfg=LearnableHPConfig(), prior_cfg=PriorConfig(task="regression"), device="cpu"
+    )
     # Nudge phi off phi_0 so KL>0; zero the entropy term so only KL contributes.
     guard = LearnableHPConfig(kl_scale=1.0, entropy_weight=0.0)
     key = next(iter(prior.phi))
@@ -145,8 +146,9 @@ def test_guard_penalty_clamps_effective_beta_at_guard_beta_max():
     from tabzz.priors.learnable_hp_prior import LearnableHPPrior
     from tabzz.training.scheme.adversaries import guard_penalty
 
-    prior = LearnableHPPrior(cfg=LearnableHPConfig(), prior_cfg=PriorConfig(task="regression"),
-                             device="cpu")
+    prior = LearnableHPPrior(
+        cfg=LearnableHPConfig(), prior_cfg=PriorConfig(task="regression"), device="cpu"
+    )
     key = next(iter(prior.phi))
     with torch.no_grad():
         prior.phi[key] += 0.5

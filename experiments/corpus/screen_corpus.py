@@ -38,15 +38,16 @@ def main() -> None:
             continue
         loaded[r.name] = data
         rows.append({"tid": r.tid, "did": r.did, "name": r.name, **s, "error": ""})
-        print(f"[{i + 1}/{len(man)}] {r.name}: n={int(s['n_rows'])} lin={s['lin_r2']:.2f} "
-              f"gbdt={s['gbdt_r2']:.2f} {screen_flags(s)}", flush=True)
+        print(
+            f"[{i + 1}/{len(man)}] {r.name}: n={int(s['n_rows'])} lin={s['lin_r2']:.2f} "
+            f"gbdt={s['gbdt_r2']:.2f} {screen_flags(s)}",
+            flush=True,
+        )
     out = pd.DataFrame(rows)
     dups = find_duplicates(loaded)
     out["dup_of"] = out["name"].map(dups)
     recs = out.to_dict("records")
-    out["flags"] = [
-        "unparseable" if r["error"] else ",".join(screen_flags(r)) for r in recs
-    ]
+    out["flags"] = ["unparseable" if r["error"] else ",".join(screen_flags(r)) for r in recs]
     out["flags_1k"] = [
         "unparseable" if r["error"] else ",".join(screen_flags(r, min_rows=1024)) for r in recs
     ]
@@ -57,8 +58,10 @@ def main() -> None:
     reasons = out["flags"].str.split(",").explode().replace("", pd.NA).dropna()
     print("\ndrop reasons (>=10k rows cut):", reasons.value_counts().to_dict())
     print("within-corpus duplicates:", len(dups))
-    print(f"keep (>=10k rows): {int(out['keep'].sum())}   "
-          f"keep (>=1024 rows): {int(out['keep_1k'].sum())}")
+    print(
+        f"keep (>=10k rows): {int(out['keep'].sum())}   "
+        f"keep (>=1024 rows): {int(out['keep_1k'].sum())}"
+    )
 
 
 if __name__ == "__main__":

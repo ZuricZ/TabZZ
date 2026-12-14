@@ -66,14 +66,18 @@ def make_cell_priors(
     cells = {}
     for ni in range(3):
         for ii in range(3):
+
             def keep_mlp(hp: dict, ni: int = ni, ii: int = ii) -> bool:
-                return (_bin(float(hp["noise_std"]), edges["noise_std"]) == ni
-                         and _bin(float(hp["init_std"]), edges["init_std"]) == ii)
+                return (
+                    _bin(float(hp["noise_std"]), edges["noise_std"]) == ni
+                    and _bin(float(hp["init_std"]), edges["init_std"]) == ii
+                )
 
             cells[f"mlp_n{ni}_i{ii}"] = TabICLPrior(
                 prior_cfg, device=device, hp_filter=keep_mlp, mix_probas=(1.0, 0.0)
             )
     for ni in range(3):
+
         def keep_tree(hp: dict, ni: int = ni) -> bool:
             return _bin(float(hp["noise_std"]), edges["noise_std"]) == ni
 

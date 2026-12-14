@@ -202,8 +202,13 @@ def _reg2cls_params(
 
 
 def _postprocess(
-    X_raw: Tensor, y_raw: Tensor, params: dict, num_features: int, train_size: int,
-    device: str, task: str,
+    X_raw: Tensor,
+    y_raw: Tensor,
+    params: dict,
+    num_features: int,
+    train_size: int,
+    device: str,
+    task: str,
 ) -> tuple[Tensor, Tensor, Tensor] | None:
     """Reg2Cls, drop constant features, sanity-check and restandardize one raw draw.
 

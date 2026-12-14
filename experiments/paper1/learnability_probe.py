@@ -1,4 +1,6 @@
-"""Probe: are hard synthetic instances learnable, i.e. does their regret shrink with context? (not a test)
+"""Probe: are hard synthetic instances learnable? (not a test)
+
+That is, does their regret shrink as the context grows?
 
 Follow-up to ``difficulty_probe`` (difficulty is an instance property, ICC 0.96). Replaying hard
 instances only helps if they are hard-but-learnable. For each SCM instance one dataset of
@@ -36,7 +38,11 @@ def main() -> None:
     from experiments.paper1.difficulty_probe import _draw
     from tabzz.adapters.oracle_samples import oracle_to_target_space, wrap_trees_fit_once
     from tabzz.adapters.scm_factory import (
-        _build_scm, _force_serial_tree_fits, _postprocess, _reg2cls_params, _sample_prior_type,
+        _build_scm,
+        _force_serial_tree_fits,
+        _postprocess,
+        _reg2cls_params,
+        _sample_prior_type,
     )
     from tabzz.adapters.tabicl_model import TabICLModel
     from tabzz.adapters.upstream_hp import sample_upstream_hp_dicts
@@ -65,7 +71,8 @@ def main() -> None:
         nf = int(np.random.randint(pc.min_features, pc.max_features + 1))
         ptype = _sample_prior_type(True, False, (0.7, 0.3))
 
-        def gen(dev: str):
+        # Bind the loop variables explicitly; gen() is only called within this iteration.
+        def gen(dev: str, hp=hp, base=base, nf=nf, ptype=ptype):
             params = _reg2cls_params(T, nf, pc.max_features, 0, n_max, dev, hp)
             with torch.no_grad(), joblib.parallel_config(backend="threading"):
                 seed_all(base)
@@ -130,7 +137,8 @@ def main() -> None:
     G, grp = gap[ok], np.array(groups)[ok]
     j512 = ctxs.index(512) if 512 in ctxs else 0
     head = "  ".join(f"n={n:<5}" for n in ctxs)
-    print(f"\nvalid {ok.sum()}/{k}.  mean gap by context:\n  {'':<22}{head}   shrink n={ctxs[0]}->{ctxs[-1]}")
+    print(f"\nvalid {ok.sum()}/{k}.  mean gap by context:")
+    print(f"  {'':<22}{head}   shrink n={ctxs[0]}->{ctxs[-1]}")
 
     def row(name: str, sel: np.ndarray) -> None:
         g = G[sel].mean(0)
@@ -147,9 +155,14 @@ def main() -> None:
         row(name, grp == name)
     top = G[:, j512] >= q[2]
     frac_flat = float((G[top, -1] > 0.8 * G[top, j512]).mean())
-    print(f"\nhardest quartile: {frac_flat:.0%} keep >80% of their 512-gap at n={ctxs[-1]} (hard at any n)")
-    print(f"spearman(gap@512, absolute drop 512->{ctxs[-1]}): "
-          f"{np.corrcoef(np.argsort(np.argsort(G[:, j512])), np.argsort(np.argsort(G[:, j512] - G[:, -1])))[0, 1]:.2f}")
+    print(
+        f"\nhardest quartile: {frac_flat:.0%} keep >80% of their 512-gap "
+        f"at n={ctxs[-1]} (hard at any n)"
+    )
+    rank_gap = np.argsort(np.argsort(G[:, j512]))
+    rank_drop = np.argsort(np.argsort(G[:, j512] - G[:, -1]))
+    rho = np.corrcoef(rank_gap, rank_drop)[0, 1]
+    print(f"spearman(gap@512, absolute drop 512->{ctxs[-1]}): {rho:.2f}")
 
 
 if __name__ == "__main__":

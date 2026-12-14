@@ -250,4 +250,4 @@ Custom attention normalisation in `TFcol`. Prevents attention score collapse whe
 | **Ensembling** | Multi-config preprocessing ensemble | Feature shuffle permutations (`n_estimators`, latin square) |
 | **Regression output** | `BARDistribution` (bucket-based) | `QuantileToDistribution` (quantile-based) |
 | **Scaling mechanism** | Chunked evaluation, quantized KV cache | SSMax + CLS compression, CPU/disk offloading |
-| **Extra capacity (v3)** | Thinking tokens |, |
+| **Extra capacity (v3)** | Thinking tokens | n/a |

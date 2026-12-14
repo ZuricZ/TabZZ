@@ -111,9 +111,7 @@ class RealDataPrior(Prior):
     def sample(self, batch_size: int, *, generator: torch.Generator) -> SyntheticBatch:
         """Sample a batch of real datasets (see class docstring)."""
         if self._eligible is None:
-            self._eligible = [
-                t for t in self.task_ids if self._load(t).X.shape[0] >= self.min_rows
-            ]
+            self._eligible = [t for t in self.task_ids if self._load(t).X.shape[0] >= self.min_rows]
         eligible = self._eligible
         if not eligible:
             raise ValueError("No eligible tasks meet min_rows for RealDataPrior.")

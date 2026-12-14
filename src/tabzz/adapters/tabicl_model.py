@@ -101,8 +101,10 @@ class TabICLModel(Model):
 
         from tabzz.adapters.lora import set_trainable
 
-        mode = cfg.trainable if getattr(cfg, "trainable", "auto") != "auto" else (
-            "lora" if cfg.lora_rank > 0 else "full"
+        mode = (
+            cfg.trainable
+            if getattr(cfg, "trainable", "auto") != "auto"
+            else ("lora" if cfg.lora_rank > 0 else "full")
         )
         set_trainable(self.module, mode)
 

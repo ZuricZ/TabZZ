@@ -53,8 +53,17 @@ def freeze_tilted_slice(
     gap = (sel["crps"] - sel["ref_score"]).groupby(sel["task_id"]).mean()
     ids = sorted(int(t) for t in gap[gap > threshold].index)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"task_ids": ids, "folds": list(folds), "threshold": threshold,
-                                "created": datetime.now(UTC).isoformat()}, indent=2))
+    path.write_text(
+        json.dumps(
+            {
+                "task_ids": ids,
+                "folds": list(folds),
+                "threshold": threshold,
+                "created": datetime.now(UTC).isoformat(),
+            },
+            indent=2,
+        )
+    )
     return ids
 
 

@@ -65,10 +65,14 @@ def test_bootstrap_ci_different_from_t_interval():
 
 def test_log_ratio_on_known_values():
     """Test log_ratio=True computes log(a/b) instead of a - b."""
-    rows_a = [dict(task_id=0, repeat=0, fold=0, crps=2.0),
-              dict(task_id=1, repeat=0, fold=0, crps=3.0)]
-    rows_b = [dict(task_id=0, repeat=0, fold=0, crps=1.0),
-              dict(task_id=1, repeat=0, fold=0, crps=1.0)]
+    rows_a = [
+        dict(task_id=0, repeat=0, fold=0, crps=2.0),
+        dict(task_id=1, repeat=0, fold=0, crps=3.0),
+    ]
+    rows_b = [
+        dict(task_id=0, repeat=0, fold=0, crps=1.0),
+        dict(task_id=1, repeat=0, fold=0, crps=1.0),
+    ]
     a, b = pd.DataFrame(rows_a), pd.DataFrame(rows_b)
     r = paired_task_level(a, b, log_ratio=True, n_boot=100)
     # Per-task: log(2/1) = 0.693, log(3/1) = 1.099; mean = 0.896
@@ -106,8 +110,7 @@ def test_bootstrap_determinism():
 def test_identical_arms_t_zero_no_warning():
     """When arms are identical, t should be 0.0 with no RuntimeWarning."""
     # Create truly identical arms
-    rows = [dict(task_id=t, repeat=0, fold=f, crps=0.5)
-            for t in range(7) for f in range(3)]
+    rows = [dict(task_id=t, repeat=0, fold=f, crps=0.5) for t in range(7) for f in range(3)]
     a = pd.DataFrame(rows)
     b = pd.DataFrame(rows)
     with warnings.catch_warnings(record=True) as w:
@@ -121,8 +124,10 @@ def test_identical_arms_t_zero_no_warning():
 
 def test_key_sets_differ():
     """Raises ValueError when key sets differ after seed-average."""
-    rows_a = [dict(task_id=0, repeat=0, fold=0, crps=0.5),
-              dict(task_id=1, repeat=0, fold=0, crps=0.5)]
+    rows_a = [
+        dict(task_id=0, repeat=0, fold=0, crps=0.5),
+        dict(task_id=1, repeat=0, fold=0, crps=0.5),
+    ]
     rows_b = [dict(task_id=0, repeat=0, fold=0, crps=0.5)]
     a, b = pd.DataFrame(rows_a), pd.DataFrame(rows_b)
     with pytest.raises(ValueError, match="unmatched"):
@@ -131,11 +136,15 @@ def test_key_sets_differ():
 
 def test_duplicate_keys_after_seed_average():
     """Raises ValueError when duplicate keys remain after seed-average."""
-    rows_a = [dict(task_id=0, repeat=0, fold=0, crps=0.5),
-              dict(task_id=0, repeat=0, fold=0, crps=0.6),
-              dict(task_id=1, repeat=0, fold=0, crps=0.5)]
-    rows_b = [dict(task_id=0, repeat=0, fold=0, crps=0.5),
-              dict(task_id=1, repeat=0, fold=0, crps=0.5)]
+    rows_a = [
+        dict(task_id=0, repeat=0, fold=0, crps=0.5),
+        dict(task_id=0, repeat=0, fold=0, crps=0.6),
+        dict(task_id=1, repeat=0, fold=0, crps=0.5),
+    ]
+    rows_b = [
+        dict(task_id=0, repeat=0, fold=0, crps=0.5),
+        dict(task_id=1, repeat=0, fold=0, crps=0.5),
+    ]
     a, b = pd.DataFrame(rows_a), pd.DataFrame(rows_b)
     with pytest.raises(ValueError, match="Duplicate keys remain"):
         paired_task_level(a, b)
@@ -170,18 +179,22 @@ def test_p_value_two_sided():
 
 def test_seed_sd_only_from_splits_with_multiple_seeds():
     """seed_sd averages only over splits with >= 2 seeds, pooled across arms."""
-    rows_a = [dict(task_id=0, repeat=0, fold=0, seed=0, crps=0.5),
-              dict(task_id=0, repeat=0, fold=0, seed=1, crps=0.51),
-              dict(task_id=0, repeat=0, fold=1, seed=0, crps=0.52),  # fold=1 has only 1 seed
-              dict(task_id=1, repeat=0, fold=0, seed=0, crps=0.5),
-              dict(task_id=1, repeat=0, fold=0, seed=1, crps=0.51),
-              dict(task_id=1, repeat=0, fold=1, seed=0, crps=0.52)]
-    rows_b = [dict(task_id=0, repeat=0, fold=0, seed=0, crps=0.5),
-              dict(task_id=0, repeat=0, fold=0, seed=1, crps=0.50),
-              dict(task_id=0, repeat=0, fold=1, seed=0, crps=0.50),
-              dict(task_id=1, repeat=0, fold=0, seed=0, crps=0.5),
-              dict(task_id=1, repeat=0, fold=0, seed=1, crps=0.50),
-              dict(task_id=1, repeat=0, fold=1, seed=0, crps=0.50)]
+    rows_a = [
+        dict(task_id=0, repeat=0, fold=0, seed=0, crps=0.5),
+        dict(task_id=0, repeat=0, fold=0, seed=1, crps=0.51),
+        dict(task_id=0, repeat=0, fold=1, seed=0, crps=0.52),  # fold=1 has only 1 seed
+        dict(task_id=1, repeat=0, fold=0, seed=0, crps=0.5),
+        dict(task_id=1, repeat=0, fold=0, seed=1, crps=0.51),
+        dict(task_id=1, repeat=0, fold=1, seed=0, crps=0.52),
+    ]
+    rows_b = [
+        dict(task_id=0, repeat=0, fold=0, seed=0, crps=0.5),
+        dict(task_id=0, repeat=0, fold=0, seed=1, crps=0.50),
+        dict(task_id=0, repeat=0, fold=1, seed=0, crps=0.50),
+        dict(task_id=1, repeat=0, fold=0, seed=0, crps=0.5),
+        dict(task_id=1, repeat=0, fold=0, seed=1, crps=0.50),
+        dict(task_id=1, repeat=0, fold=1, seed=0, crps=0.50),
+    ]
     a, b = pd.DataFrame(rows_a), pd.DataFrame(rows_b)
     r = paired_task_level(a, b)
     # Only folds with >=2 seeds are counted: fold=0 in both tasks
@@ -191,3 +204,23 @@ def test_seed_sd_only_from_splits_with_multiple_seeds():
     # SD across seeds in b at (t=1, fold=0): std([0.5, 0.50]) = 0.0
     # Average should be nonzero
     assert r.seed_sd > 0
+
+
+def test_wilcoxon_p_matches_scipy_on_per_task_diffs():
+    a, b = _frames(task_effect_sd=0.02, n_tasks=10, delta=-0.01, seed=3)
+    r = paired_task_level(a, b)
+    per_task = (
+        a.groupby("task_id")["crps"].mean() - b.groupby("task_id")["crps"].mean()
+    ).to_numpy()
+    assert r.wilcoxon_p == pytest.approx(stats.wilcoxon(per_task).pvalue)
+
+
+def test_holm_adjustment():
+    from tabzz.eval.stats import holm
+
+    adj = holm([0.019, 0.793, 0.942, 0.819, 0.758])
+    assert adj[0] == pytest.approx(0.095)
+    assert adj[1:] == [1.0, 1.0, 1.0, 1.0]
+    # Monotone: a larger raw p never gets a smaller adjusted p.
+    assert holm([0.024, 0.040, 0.034]) == pytest.approx([0.072, 0.072, 0.072])
+    assert holm([]) == []

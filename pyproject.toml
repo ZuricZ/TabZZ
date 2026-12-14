@@ -34,10 +34,10 @@ dev = [
     "catboost>=1.2",
     "pandas>=2.0",
     "xgboost>=2.0",
+    # The BeyondArena loader tests read parquet through the hub without pyarrow.
+    "fastparquet>=2024.2",
+    "huggingface_hub>=0.20",
 ]
-
-[project.scripts]
-tabzz-train = "train:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -52,7 +52,8 @@ markers = [
 [tool.ruff]
 target-version = "py311"
 line-length = 100
-extend-exclude = ["third_party"]
+# docs/ holds historical plans whose code blocks are records, not code to reformat.
+extend-exclude = ["third_party", "docs"]
 
 [tool.ruff.lint]
 # E/F: pyflakes + pycodestyle, I: import sorting, UP: pyupgrade, B: bugbear.

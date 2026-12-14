@@ -1,25 +1,19 @@
-# TabZZ docs
+# TabZZ documentation
 
-**Project status in one read:** [`reports/2026-10-05-wrapup-results.md`](reports/2026-10-05-wrapup-results.md).
-The D1 line (regret-tilted post-training of TabICL-v2) is closed out. Continued training gives a
-small real gain (about −0.45% CRPS, real or synthetic data); no tilt beats its uniform control
-(5 seeds, 16 tasks), and on real data the tilt is slightly worse. The report gives the numbers,
-the diagnostics and why.
+Design documents, experiment reports and background notes for the project. The main results are in
+the papers; the documents here give the details behind them.
 
-**The deliverable:** `paper/adversarial-post-training.tex` (and `.pdf`), rewritten 2026-10-05 as an
-analysis paper ("Regret-tilted post-training does not help TabICL-v2 regression, and why").
-It was built from [`design/2026-10-04-wrapup-analysis-paper-design.md`](design/2026-10-04-wrapup-analysis-paper-design.md).
+**Start here**
 
-**Background:** [`design/2026-09-24-d1-audit-and-reset-design.md`](design/2026-09-24-d1-audit-and-reset-design.md)
-records the 2026-09-24 audit and the bug-fix list. **It supersedes every earlier D1 result.**
-
-**Separate follow-up:** [`reports/2026-10-02-martingale-gap-report.md`](reports/2026-10-02-martingale-gap-report.md)
-(TabICL-v2 is not a martingale under predictive resampling).
-
-Other places that hold docs:
-- `paper/adversarial-post-training.tex` is the paper (analysis paper, current).
-- `experiments/paper1/RESULTS.md` is the experiment log.
-- `paper/archive/2026-10-04-v1/` is the pre-wrap-up draft (method/theory paper, no experiments), frozen before the analysis-paper rewrite.
+- [Regret-based data reweighting for post-training](../paper/adversarial-post-training.pdf) is the
+  main paper. Further training of TabICL-v2 lowers CRPS by about 0.45%, and concentrating it on
+  high-regret datasets adds nothing to that gain.
+- [The predictive distribution of TabICL-v2 is not a martingale](../paper/martingale-gap/martingale-gap.pdf)
+  is a short companion paper.
+- [Results report](reports/2026-10-05-wrapup-results.md): every number and diagnostic behind the
+  main paper.
+- [Experiment log](../experiments/paper1/RESULTS.md): the full history of runs. Results from before
+  the [September 2026 audit](design/2026-09-24-d1-audit-and-reset-design.md) are superseded.
 
 ## Layout
 
@@ -91,7 +85,7 @@ The full 2026-09-24 audit lives in the current design doc, not here.
 
 | Doc | Status | Notes |
 |---|---|---|
-| [2026-10-05-wrapup-results](reports/2026-10-05-wrapup-results.md) | **current** | 5-seed confirmation: corpus and synthetic uniform both ~−0.45%; no tilt (real-data regret, E2 running-normalizer oracle, E3 RTFM-style GBDT/oracle cells) beats its uniform control; GBDT regret ≈0 and oracle regret rewards learnable, not hard, cells. 16 tasks (task 31 excluded) |
+| [2026-10-05-wrapup-results](reports/2026-10-05-wrapup-results.md) | **current** | 5-seed confirmation: corpus and synthetic uniform both ~−0.45%; no tilt (real-data regret, E2 running-normalizer oracle, E3 RTFM-style GBDT/oracle cells) beats its uniform control; GBDT regret ≈0; oracle regret favours the lowest-noise MLP cells (whether these are learnable or unlearnable was not measured per cell; see the paper, Section 6.3). 16 tasks (task 31 excluded) |
 | [2026-10-02-martingale-gap-report](reports/2026-10-02-martingale-gap-report.md) | **current** | TabICL-v2 regression is not a martingale (gap > null on every task, grows with steps); costs ~1% CRPS only at n=64; n=1024 gap is mostly AMP rounding |
 | [2026-09-27-post-training-report](reports/2026-09-27-post-training-report.md) | historical (superseded by the wrap-up report) | D1 conclusions: corpus post-training −0.49%; regret tilt null at ESS 0.5/0.8/0.9; next is the synthetic tilt |
 

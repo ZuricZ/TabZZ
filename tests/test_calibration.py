@@ -30,9 +30,23 @@ def test_overconfident_quantiles_undercover():
 
 def test_split_record_csv_has_calibration_columns(tmp_path):
     rec = SplitRecord(
-        task_id=1, repeat=0, fold=0, split_type="iid", n_train=10, n_val=0, n_test=5,
-        metric="crps", crps=0.1, rmse=0.2, ref_score=0.1, regret=0.0, crossing_rate=0.0,
-        cov50=0.5, cov80=0.8, cov95=0.95, pit_hist="0.1;0.1",
+        task_id=1,
+        repeat=0,
+        fold=0,
+        split_type="iid",
+        n_train=10,
+        n_val=0,
+        n_test=5,
+        metric="crps",
+        crps=0.1,
+        rmse=0.2,
+        ref_score=0.1,
+        regret=0.0,
+        crossing_rate=0.0,
+        cov50=0.5,
+        cov80=0.8,
+        cov95=0.95,
+        pit_hist="0.1;0.1",
     )
     path = tmp_path / "r.csv"
     to_csv(RunResult(pool="all", mode="in_context", records=[rec]), str(path))

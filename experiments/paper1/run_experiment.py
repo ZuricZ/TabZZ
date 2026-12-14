@@ -169,16 +169,23 @@ def _make_validator(cfg, loss_fn, device: str):
     specs = source.list_regression_tasks()
     val_ids = build_partition([s.task_id for s in specs], held_out_frac=0.4, seed=0)["held_out"]
     val_prior = RealDataPrior(
-        source, val_ids, total_rows=tc.val_seq_len or cfg.prior_cfg.max_seq_len,
+        source,
+        val_ids,
+        total_rows=tc.val_seq_len or cfg.prior_cfg.max_seq_len,
         # Fixed at 4 datasets per batch so every preset scores the same val batches.
-        train_frac=0.7, device=device, batch_size=_VAL_BATCH,
+        train_frac=0.7,
+        device=device,
+        batch_size=_VAL_BATCH,
         n_workers=_data_workers(device),
         fast_draw=cfg.prior_cfg.fast_draw,
     )
     g = torch.Generator().manual_seed(12345)
     batches = [val_prior.sample(val_prior.batch_size, generator=g) for _ in range(tc.val_batches)]
-    print(f"  validation: {len(batches)} fixed batches from {len(val_ids)} OpenML held-out "
-          f"tasks, {val_prior.total_rows} rows each", flush=True)
+    print(
+        f"  validation: {len(batches)} fixed batches from {len(val_ids)} OpenML held-out "
+        f"tasks, {val_prior.total_rows} rows each",
+        flush=True,
+    )
     return Validator(loss_fn, batches)
 
 
@@ -204,8 +211,11 @@ class _StopFlag:
             print(f"  signal {signum} again: exiting now", flush=True)
             os._exit(143)
             return
-        print(f"  signal {signum}: checkpointing at the next refresh boundary, then exiting "
-              f"(force exit in {self.grace_s:.0f}s)", flush=True)
+        print(
+            f"  signal {signum}: checkpointing at the next refresh boundary, then exiting "
+            f"(force exit in {self.grace_s:.0f}s)",
+            flush=True,
+        )
         self.set = True
         self._timer = threading.Timer(self.grace_s, os._exit, args=(143,))
         self._timer.daemon = True
@@ -282,11 +292,23 @@ def _run(
         tilt_stats["ess_sum"] += metrics["ess_frac"]
         if step % tc.eval_every == 0 or step == tc.max_steps or metrics.get("refreshed"):
             extra = "".join(
-                f"  {k}={v:.4f}" for k, v in metrics.items()
-                if k.startswith((
-                    "kl_phi", "pi_", "family_beta", "ref_", "g_w",
-                    "log_z", "cap_frac", "khat", "w_max", "gbar_", "grad_norm",
-                ))
+                f"  {k}={v:.4f}"
+                for k, v in metrics.items()
+                if k.startswith(
+                    (
+                        "kl_phi",
+                        "pi_",
+                        "family_beta",
+                        "ref_",
+                        "g_w",
+                        "log_z",
+                        "cap_frac",
+                        "khat",
+                        "w_max",
+                        "gbar_",
+                        "grad_norm",
+                    )
+                )
             )
             print(
                 f"  step={step:5d}  loss={metrics['loss']:.4f}  excess={metrics['mean_excess']:.4f}"
@@ -297,9 +319,16 @@ def _run(
             )
 
     out = run_loop(
-        scheme, g, tc.max_steps,
-        validator=validator, val_every=tc.val_every, stopper=EarlyStopper(tc.patience),
-        state_path=state_path, ckpt_every=ckpt_every, stop=stop, log_every=tc.log_every,
+        scheme,
+        g,
+        tc.max_steps,
+        validator=validator,
+        val_every=tc.val_every,
+        stopper=EarlyStopper(tc.patience),
+        state_path=state_path,
+        ckpt_every=ckpt_every,
+        stop=stop,
+        log_every=tc.log_every,
         on_metrics=log_metrics,
     )
     if tilt_stats["steps"]:
@@ -437,8 +466,15 @@ def main() -> None:
     stop = _StopFlag()
     signal.signal(signal.SIGTERM, stop)
     optimizer, last_loss, finished = _run(
-        cfg, model, prior, loss_fn, baseline, seed,
-        state_path=state_path, ckpt_every=args.ckpt_every, stop=stop,
+        cfg,
+        model,
+        prior,
+        loss_fn,
+        baseline,
+        seed,
+        state_path=state_path,
+        ckpt_every=args.ckpt_every,
+        stop=stop,
     )
     if not finished:
         sys.exit(143)  # 128 + SIGTERM: the sweep driver reruns this and resumes

@@ -21,7 +21,7 @@ Files audited: `priors/shaping.py`, `priors/learnable_hp_prior.py`, `priors/hp_g
 | `shapingobj` | $\max_\phi \mathbb E_{p_\phi}[g_\theta]-\tfrac1\beta\mathrm{KL}(p_\phi\|p_{\phi_0})$ | `alternating.py` assembles `phi_loss` | **Partial**, penalty coefficient wrong (§3.1, §3.2) |
 | `scorelatent` | $\nabla_\phi J=\mathbb E[g\,\nabla_\phi\log p_\phi(\psi)]$ on the joint/latent path | `LearnableHPPrior._sample_hp_values` builds `log_prob=Σ_j log p_φ(c_j)` | **Correct** |
 | `reinforce` | $\tfrac1N\sum_i (g_i-\bar g)\nabla_\phi\log p_\phi(\psi_i)$ | `shaping.reinforce_grad` | **Correct estimator; missing $1/N$** (§3.2) |
-| `enum` | exact categorical marginalization (Rao–Blackwell) |, | **Not implemented** (optional, §4.1) |
+| `enum` | exact categorical marginalization (Rao–Blackwell) | n/a | **Not implemented** (optional, §4.1) |
 | `reparam` | pathwise gradient for continuous knobs | `differentiable_scm.py` + reparam branch in `alternating.py` | **Correct but biased** (§4.2) |
 
 ---

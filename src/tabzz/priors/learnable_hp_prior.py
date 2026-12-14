@@ -28,8 +28,13 @@ _REPARAM_HPS = ("init_std", "noise_std")
 # HPs a TreeSCM never reads, and HPs regression never reads (audit F12).
 _MLP_ONLY_HPS = frozenset(
     {
-        "mlp_activations", "block_wise_dropout", "mlp_dropout_prob", "num_layers",
-        "hidden_dim", "init_std", "is_causal",
+        "mlp_activations",
+        "block_wise_dropout",
+        "mlp_dropout_prob",
+        "num_layers",
+        "hidden_dim",
+        "init_std",
+        "is_causal",
     }
 )
 _CLASSIFICATION_ONLY_HPS = frozenset({"multiclass_type"})

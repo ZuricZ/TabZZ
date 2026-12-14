@@ -55,8 +55,14 @@ def test_resample_weighting_runs():
 def test_scheme_reports_beta_saturation():
     m = _scheme().step(torch.Generator().manual_seed(0))
     keys = (
-        "loss", "mean_excess", "beta", "beta_saturated", "ess_frac", "ess_frac_valid",
-        "valid_frac", "refreshed",
+        "loss",
+        "mean_excess",
+        "beta",
+        "beta_saturated",
+        "ess_frac",
+        "ess_frac_valid",
+        "valid_frac",
+        "refreshed",
     )
     for k in keys:
         assert k in m
@@ -185,8 +191,11 @@ def test_theta_frozen_during_refresh_adversary_step():
             seen["frozen"] = all(not p.requires_grad for p in ctx.model.trainable_parameters_all())
             return super().step(ctx)
 
-    s = _scheme(adversary_cls=lambda p: Spy(p, opt_phi, LearnableHPConfig(entropy_weight=0.0)),
-                prior=prior, cross_fit=False)
+    s = _scheme(
+        adversary_cls=lambda p: Spy(p, opt_phi, LearnableHPConfig(entropy_weight=0.0)),
+        prior=prior,
+        cross_fit=False,
+    )
     s.model.trainable_parameters_all = lambda: list(s._theta_params)
     s.step(torch.Generator().manual_seed(0))
     assert seen["frozen"] is True

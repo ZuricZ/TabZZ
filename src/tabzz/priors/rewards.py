@@ -127,9 +127,7 @@ class RegretReward(Reward):
         if self.clamp:
             g = g.clamp(min=0.0)
         valid = getattr(self.baseline, "last_valid", None)
-        valid = (
-            torch.ones_like(g, dtype=torch.bool) if valid is None else valid.to(g.device).bool()
-        )
+        valid = torch.ones_like(g, dtype=torch.bool) if valid is None else valid.to(g.device).bool()
         g = torch.where(valid, g, torch.zeros_like(g))
         return RewardOut(g=g.detach(), valid=valid, ref=ref.detach())
 

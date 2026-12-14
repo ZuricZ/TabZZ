@@ -162,16 +162,27 @@ class TabICLPrior(Prior):
                     if cfg.oracle_samples:
                         info: dict = {}
                         X, y, d, y_orc = generate_scm_dataset_with_oracle(
-                            hp_dict=hps[i], seq_len=seq_len, num_features=nf,
-                            train_size=train_size, max_features=cfg.max_features,
-                            device=self.device, n_oracle=cfg.oracle_samples, info=info,
+                            hp_dict=hps[i],
+                            seq_len=seq_len,
+                            num_features=nf,
+                            train_size=train_size,
+                            max_features=cfg.max_features,
+                            device=self.device,
+                            n_oracle=cfg.oracle_samples,
+                            info=info,
                             mix_probas=self.mix_probas,
                         )
                     else:
                         X, y, d = generate_scm_dataset(
-                            hp_dict=hps[i], seq_len=seq_len, num_features=nf, train_size=train_size,
-                            max_features=cfg.max_features, max_classes=cfg.max_classes,
-                            device=self.device, task="regression", allow_tree=True,
+                            hp_dict=hps[i],
+                            seq_len=seq_len,
+                            num_features=nf,
+                            train_size=train_size,
+                            max_features=cfg.max_features,
+                            max_classes=cfg.max_classes,
+                            device=self.device,
+                            task="regression",
+                            allow_tree=True,
                             mix_probas=self.mix_probas,
                         )
                     if not is_degenerate(X, y, train_size, cfg.min_target_std, "regression"):

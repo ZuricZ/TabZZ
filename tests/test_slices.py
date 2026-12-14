@@ -7,11 +7,13 @@ from tabzz.eval.slices import freeze_tilted_slice, load_slice
 
 
 def _released():
-    return pd.DataFrame([
-        dict(task_id=1, repeat=0, fold=0, crps=0.5, ref_score=0.4),  # reference wins -> tilted
-        dict(task_id=2, repeat=0, fold=0, crps=0.3, ref_score=0.4),
-        dict(task_id=1, repeat=0, fold=1, crps=0.1, ref_score=0.9),  # other fold ignored
-    ])
+    return pd.DataFrame(
+        [
+            dict(task_id=1, repeat=0, fold=0, crps=0.5, ref_score=0.4),  # reference wins -> tilted
+            dict(task_id=2, repeat=0, fold=0, crps=0.3, ref_score=0.4),
+            dict(task_id=1, repeat=0, fold=1, crps=0.1, ref_score=0.9),  # other fold ignored
+        ]
+    )
 
 
 def test_slice_from_released_dev_folds_only(tmp_path):

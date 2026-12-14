@@ -151,8 +151,11 @@ class TiltedPrior(Prior):
                 self._calibrate()
             weights = self._normalizer.weights(out.g)
             beta = self._normalizer.beta
-            diag = {"log_z": self._normalizer.log_z, "cap_frac": self._normalizer.last_cap_frac,
-                    "khat": self._normalizer.khat()}
+            diag = {
+                "log_z": self._normalizer.log_z,
+                "cap_frac": self._normalizer.last_cap_frac,
+                "khat": self._normalizer.khat(),
+            }
         else:
             if self.beta_mode == "ess":
                 g_valid = out.g[out.valid]
@@ -216,8 +219,9 @@ class TiltedPrior(Prior):
         if g_pool.numel() < 2:
             g_pool = torch.zeros(2)
         beta, log_z = calibrate_beta(g_pool, self.ess_target_frac, beta_max=self.beta_max)
-        self._normalizer = RunningNormalizer(beta, log_z, window=self.running_window,
-                                             cap=self.weight_cap)
+        self._normalizer = RunningNormalizer(
+            beta, log_z, window=self.running_window, cap=self.weight_cap
+        )
 
     def state_dict(self) -> dict:
         """β and, in running mode, the normalizer."""
