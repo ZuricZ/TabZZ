@@ -462,8 +462,10 @@ Table~\ref{tab:helps} and the upper panel of Figure~\ref{fig:forest} compare the
 controls with the released model. Both regimes yield the same small gain, 0.43\% for
 post-training on real data and 0.47\% for continued pre-training, and each improves on 75\% of
 the tasks. Each comparison is significant at the 5\% level on its own, but after the Holm
-adjustment for the three comparisons all adjusted $p$-values equal 0.072. Every uniform seed improves on validation; the best steps of the five seeds on real
-data are 200, 700, 100, 100 and 200.
+adjustment for the three comparisons all adjusted $p$-values equal 0.071.
+A Wilcoxon signed-rank test gives adjusted $p$-values of 0.039 (Appendix~\ref{app:robust}), so the
+conclusion depends on the test. Every uniform seed improves on validation; the best steps of the
+five seeds on real data are 200, 700, 100, 100 and 200.
 % src: docs/reports/2026-10-05-wrapup-results.md, E1 diagnostics bullets
 In continued pre-training, drawing one cell per batch instead of sampling datasets directly has
 no measurable effect: the uniform control over cells differs from the plain uniform control by
@@ -481,9 +483,9 @@ $+0.00008$ (CI $[-0.00010,+0.00026]$, $p=0.355$).
 \toprule
 Uniform control & Diff. & \% & 95\% CI & $p$ & $p_{\mathrm{Holm}}$ & Tasks better \\
 \midrule
-real data & $-0.00153$ & $-0.43\%$ & $[-0.00283,-0.00023]$ & 0.024 & 0.072 & 75\% \\
-synthetic prior & $-0.00164$ & $-0.47\%$ & $[-0.00321,-0.00008]$ & 0.040 & 0.072 & 75\% \\
-\quad uniform over cells & $-0.00156$ & $-0.44\%$ & $[-0.00300,-0.00013]$ & 0.034 & 0.072 & 75\% \\
+real data & $-0.00153$ & $-0.43\%$ & $[-0.00283,-0.00023]$ & 0.024 & 0.071 & 75\% \\
+synthetic prior & $-0.00164$ & $-0.47\%$ & $[-0.00321,-0.00008]$ & 0.040 & 0.071 & 75\% \\
+\quad uniform over cells & $-0.00156$ & $-0.44\%$ & $[-0.00300,-0.00013]$ & 0.034 & 0.071 & 75\% \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -516,7 +518,7 @@ the interval from real data does not.}
 
 Table~\ref{tab:tilts} compares every reweighted configuration with its uniform control. None of
 them improves on the control. On real data the reweighting is worse ($p=0.019$), but not
-significantly so after the Holm adjustment over the five comparisons ($p_{\mathrm{Holm}}=0.095$).
+significantly so after the Holm adjustment over the five comparisons ($p_{\mathrm{Holm}}=0.096$).
 In continued pre-training every difference is below $10^{-4}$ CRPS and every confidence interval
 is at most $7\times10^{-4}$ wide. Interpreted as equivalence bounds, these intervals have
 half-widths of at most $3.3\times10^{-4}$ and lie within $\pm3.7\times10^{-4}$ CRPS, that is,
@@ -546,7 +548,7 @@ comparisons of the upper block; the lower block is descriptive.}
 \toprule
 Comparison & Diff. & \% & 95\% CI & $p$ & $p_{\mathrm{Holm}}$ & Tasks better \\
 \midrule
-real data: GBDT regret weights vs uniform & $+0.00091$ & $+0.26\%$ & $[+0.00017,+0.00165]$ & 0.019 & 0.095 & 38\% \\
+real data: GBDT regret weights vs uniform & $+0.00091$ & $+0.26\%$ & $[+0.00017,+0.00165]$ & 0.019 & 0.096 & 38\% \\
 oracle dataset weights, running $\hat Z$, vs uniform & $+0.00004$ & $+0.01\%$ & $[-0.00029,+0.00037]$ & 0.793 & 1.000 & 62\% \\
 oracle dataset weights, per batch, vs uniform & $+0.00001$ & $+0.00\%$ & $[-0.00030,+0.00032]$ & 0.942 & 1.000 & 62\% \\
 oracle cell weights vs uniform over cells & $-0.00002$ & $-0.01\%$ & $[-0.00021,+0.00017]$ & 0.819 & 1.000 & 56\% \\
@@ -562,7 +564,7 @@ oracle regret: dataset weights vs cell weights & $-0.00002$ & n/a & $[-0.00024,+
 
 \paragraph{Post-training on real data.} The regret reweighting still improves on the released
 model, but by less than uniform training ($-0.18\%$, $p=0.034$), and it is worse than its
-uniform control by 0.26\% ($p=0.019$, $p_{\mathrm{Holm}}=0.095$), improving on only 38\% of the
+uniform control by 0.26\% ($p=0.019$, $p_{\mathrm{Holm}}=0.096$), improving on only 38\% of the
 tasks.
 % src: docs/reports/2026-10-05-wrapup-results.md (E1 table)
 The weights are the only difference between the two configurations, and they are rarely active:
@@ -857,9 +859,9 @@ The effects are small. The uniform gain is about 0.45\%, with confidence interva
 close to zero and $p$-values that exceed 0.05 after the Holm adjustment, so the gain rests on the
 consistent sign of three correlated comparisons rather than on any single significant test. The
 results of continued pre-training exclude reweighting effects larger than $3.7\times10^{-4}$ CRPS
-on this test set only. The $p$-values are from $t$-tests over 16 tasks; the comparison script
-also reports a Wilcoxon signed-rank test and bootstrap intervals as checks that do not assume
-normality, which we have not yet included here. The account in Section~\ref{sec:analysis} is the explanation best supported by our data, not
+on this test set only. The $p$-values are from $t$-tests over 16 tasks; Appendix~\ref{app:robust}
+repeats the comparisons with a Wilcoxon signed-rank test and bootstrap intervals, which do not
+assume normality and lead to the same conclusions about the reweighting. The account in Section~\ref{sec:analysis} is the explanation best supported by our data, not
 a demonstrated cause: the effect of the weights may fade in short runs with low learning rates,
 and no positive control shows that any reweighting changed a measurable quantity such as the
 held-out loss per cell. Several diagnostics are also incomplete, owing to partial logging, heavy
@@ -1481,6 +1483,42 @@ unaffected by it. They have three further limitations: the non-IID pools contain
 tasks, so the exact shares are noisy although the direction is consistent across the four real
 pools; the temporal and grouped splits are reconstructed to avoid leakage and are not identical
 to the official BeyondArena folds; and the regret is measured in RMSE rather than in CRPS.
+
+\section{Checks that do not assume normality}\label{app:robust}
+
+Table~\ref{tab:robust} repeats the comparisons of Tables~\ref{tab:helps} and~\ref{tab:tilts} with a
+Wilcoxon signed-rank test on the 16 task differences and with a percentile bootstrap over tasks
+(2,000 resamples). The $t$-tests of the main text remain the primary analysis. The two approaches
+agree on every reweighted configuration: none improves on its control, and the disadvantage on
+real data is significant alone but not after the Holm adjustment. They disagree on the uniform
+gain, which stays below 0.05 after the adjustment with the signed-rank test and does not with the
+$t$-test. The signed-rank test gives less influence to the few tasks with large differences, and a
+percentile bootstrap over only 16 tasks tends to give intervals that are too narrow, so we do not
+read these checks as stronger evidence for the gain.
+
+\begin{table}[h]
+\centering\small
+\caption{Wilcoxon signed-rank tests and bootstrap intervals for the comparisons of the main text
+(16 tasks). The Holm adjustment is applied to the Wilcoxon $p$-values within each block.}
+\label{tab:robust}
+% src: experiments/paper1/compare_arms.py --exclude-tasks 31 on runs/wrapup/ (ci_*_boot, p_wilcoxon);
+%      Holm: tabzz.eval.stats.holm. Computed 2026-12-14.
+\begin{tabular}{lrcrr}
+\toprule
+Comparison & Diff. & 95\% bootstrap CI & $p_{\mathrm{W}}$ & $p_{\mathrm{W,Holm}}$ \\
+\midrule
+real data, uniform vs released & $-0.00153$ & $[-0.00273,-0.00053]$ & 0.039 & 0.039 \\
+synthetic prior, uniform vs released & $-0.00164$ & $[-0.00314,-0.00045]$ & 0.013 & 0.039 \\
+uniform over cells vs released & $-0.00156$ & $[-0.00290,-0.00045]$ & 0.016 & 0.039 \\
+\midrule
+real data: GBDT regret weights vs uniform & $+0.00091$ & $[+0.00034,+0.00159]$ & 0.034 & 0.168 \\
+oracle dataset weights, running $\hat Z$, vs uniform & $+0.00004$ & $[-0.00023,+0.00035]$ & 0.669 & 1.000 \\
+oracle dataset weights, per batch, vs uniform & $+0.00001$ & $[-0.00026,+0.00029]$ & 0.744 & 1.000 \\
+oracle cell weights vs uniform over cells & $-0.00002$ & $[-0.00019,+0.00014]$ & 0.860 & 1.000 \\
+GBDT cell weights vs uniform over cells & $-0.00002$ & $[-0.00016,+0.00010]$ & 0.860 & 1.000 \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \section{Caveats on the diagnostics}\label{app:caveats}
 

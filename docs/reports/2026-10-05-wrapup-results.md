@@ -36,11 +36,13 @@ which computes the same statistic (`paired_task_level`) one pair at a time. Raw 
 
 **Note on multiple comparisons (added 2026-12).** The p-values in this report are unadjusted.
 With a Holm adjustment within each family, the three uniform-vs-G1 comparisons all become
-p = 0.072, and the five tilt-vs-control comparisons become 0.095 (E1) and 1.000 (the rest). So
+p = 0.071, and the five tilt-vs-control comparisons become 0.096 (E1) and 1.000 (the rest). So
 the E1 tilt is not significantly worse than uniform after correction, and the uniform gain rests
 on three correlated comparisons of the same sign rather than on a single significant test. The
 paper reports both columns. `tabzz.eval.stats.holm` computes the adjustment, and
-`compare_arms.py` now also prints a Wilcoxon p-value and bootstrap CI.
+`compare_arms.py` now also prints a Wilcoxon p-value and bootstrap CI. Under the Wilcoxon test the
+uniform gains have p = 0.039, 0.013 and 0.016 (all 0.039 after Holm), and the E1 tilt has p = 0.034
+(0.168 after Holm). The t-test stays the primary analysis; the paper lists both.
 
 ## Setup
 

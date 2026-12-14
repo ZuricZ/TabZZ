@@ -64,11 +64,12 @@ the clean measurement, from `runs/martingale_ampoff/`.
 - TabICL's TV exceeds the null on every task at every n. Wilcoxon p = 1e-4 at n = 64 (14 tasks)
   and 5e-4 at n = 256 (12 tasks); at n = 1024, 5 of 5 tasks.
 - At n = 64 and 256 the gap grows 4–5× over 10 steps, so the errors accumulate along the chain.
-- Per query, the mean moves significantly (|t| > 2.64) on 40–65% of queries, against about 1% for
-  the null. Averaged over queries the drift is about 0: each query's mean moves its own way, with
+- Per query, the mean has moved significantly (|t| > 2.64) after ten steps on 66% of queries at
+  n = 64, 46% at n = 256 and 27% at n = 1024 with AMP off (medians over tasks), against about 1%
+  for the null. Averaged over queries the drift is about 0: each query's mean moves its own way, with
   no overall bias.
 - The worst tasks have skewed or near-discrete targets: wine_quality, forest_fires and
-  healthcare_insurance_expenses, with TV 0.10–0.15 at step 10.
+  healthcare_insurance_expenses, with TV 0.13–0.15 at step 10 for n = 64 and 0.07–0.13 for n = 256.
 
 ## Run 2: does the gap matter for prediction?
 
@@ -83,8 +84,8 @@ where negative means the average is better:
 | 256 | 0.0% | +0.2% | 5 of 12 | 0.08 |
 | 1024 | about 0 | about 0 | 2 of 5 | 1 |
 
-The null is about 0 throughout. At n = 64 the most incoherent tasks gain most, up to about −2.4%;
-the Spearman correlation between a task's TV and its CRPS change is −0.37.
+The null is about 0 throughout. At n = 64 the gain reaches −2.4%. Tasks with a larger gap tend to
+gain more, but only weakly: the Spearman correlation between a task's TV and its CRPS change is −0.37.
 
 **(b) Are the queries where the forecast drifts the badly predicted ones?** No. Within each context,
 the Spearman correlation between a query's gap and its error is about ±0.05, the same as the null's.

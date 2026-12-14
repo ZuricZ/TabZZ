@@ -5,6 +5,7 @@
 \usepackage{lmodern}
 \usepackage{amssymb,amsmath}
 \usepackage{booktabs}
+\usepackage{graphicx}
 \usepackage{url}
 \usepackage[round,authoryear]{natbib}
 \usepackage{microtype}
@@ -40,7 +41,7 @@ small: averaging over resampled contexts improves CRPS by about 1\% at 64 rows a
 256 rows upwards, and the per-query departure does not indicate which queries are predicted
 poorly. With the default settings, most of the measured departure at 1,024 rows is caused by
 rounding in mixed-precision arithmetic; with full precision it decreases with the context size but
-remains 10 to 25 times above the control. Methods that chain the model's own predictions over many
+its median is still 18 times that of the control after one resampling step and 40 times after ten. Methods that chain the model's own predictions over many
 steps, such as martingale posteriors and autoregressive generation of rows, should therefore not
 assume coherence, and at large contexts they should disable mixed precision.
 \end{abstract}
@@ -113,24 +114,41 @@ are excluded because repeated refitting on them is limited by the CPU
 (\texttt{qsar\_tid\_11} and \texttt{santander\_transaction\_value}). Contexts have
 $n\in\{64,256,1024\}$ rows, with three random contexts for each $n$ and 128 held-out query rows.
 The model is the released \texttt{TabICLRegressor} with an ensemble of eight members, a fixed seed
-and deterministic inference, predicting 999 quantiles. Not every task enters at every context size:
-the Wilcoxon tests below use 14 tasks at $n=64$, 12 at $n=256$ and 5 at $n=1024$.
+and deterministic inference, predicting 999 quantiles. A task enters at a context size only if it has enough
+rows for the context and the queries, which leaves 14 tasks at $n=64$, 12 at $n=256$ and 5 at
+$n=1024$.
 % src: docs/reports/2026-10-02-martingale-gap-report.md (Setup; Run 1 bullets)
 
 \section{Results}
 
 \subsection{TabICL-v2 has a martingale gap}
 
-Table~\ref{tab:tv} reports the median gap over tasks. TabICL-v2 exceeds the control on every task
+Table~\ref{tab:tv} reports the median gap over tasks, and Figure~\ref{fig:gap} shows its growth
+over resampling steps and its value on each task. TabICL-v2 exceeds the control on every task
 and at every context size (Wilcoxon signed-rank test, $p=10^{-4}$ at $n=64$ over 14 tasks and
 $p=5\cdot10^{-4}$ at $n=256$ over 12 tasks; at $n=1024$, five of five tasks). At 64 and 256 rows the
 gap grows by a factor of four to five over ten steps, so the departures accumulate along a chain
-rather than averaging out. For a single query, the mean of the predictive moves significantly on
-40 to 65\% of queries, compared with about 1\% for the control. Averaged over queries the shift is
+rather than averaging out. After ten steps the mean of the predictive has moved significantly on
+66\% of queries at 64 rows, 46\% at 256 and 27\% at 1,024 with mixed precision disabled (medians
+over tasks), compared with about 1\% for the control. Averaged over queries the shift is
 about zero: each query drifts in its own direction, without an overall bias. The largest gaps occur
 on tasks with skewed or nearly discrete targets (\texttt{wine\_quality}, \texttt{forest\_fires} and
-\texttt{healthcare\_insurance\_expenses}), with a total variation of 0.10 to 0.15 after ten steps.
-% src: docs/reports/2026-10-02-martingale-gap-report.md (Run 1 table and bullets)
+\texttt{healthcare\_insurance\_expenses}), with a total variation of 0.13 to 0.15 after ten steps at 64 rows and
+0.07 to 0.13 at 256.
+% src: docs/reports/2026-10-02-martingale-gap-report.md (Run 1 table and bullets); frac_t and tv per
+%      task from martingale_probe.py --report on runs/martingale2 and runs/martingale_ampoff
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figs/martingale_gap.pdf}
+\caption{Martingale gap of TabICL-v2 and of the exactly coherent control. Left: median over tasks
+against the resampling step, for three context sizes. Solid lines are TabICL-v2 without mixed
+precision, the dashed line is TabICL-v2 at 1,024 rows with its default mixed precision, and dotted
+lines are the control at the context size of the same color. Right: the gap on each task after ten
+steps at 64 rows. The gap axes are logarithmic.}
+\label{fig:gap}
+% src: paper/martingale-gap/figs/make_figs.py (runs/martingale2, runs/martingale_ampoff)
+\end{figure}
 
 \begin{table}[t]
 \centering\small
@@ -157,8 +175,8 @@ $n=1024$, mixed precision disabled & 0.0025 & 0.0135 & 0.0001 & 0.0003 \\
 
 Table~\ref{tab:crps} compares the CRPS of the averaged predictive with that of $F_n$. At 64 rows
 averaging over ten resampling steps lowers CRPS by a median of 1.1\% and helps on 13 of 14 tasks,
-with gains of up to about 2.4\% on the least coherent tasks; across tasks, the gap and the change in
-CRPS have a Spearman correlation of $-0.37$. From 256 rows upwards there is no consistent effect.
+with gains of up to 2.4\%. Tasks with a larger gap tend to gain more, but the relation is weak
+(Spearman correlation $-0.37$ over 14 tasks). From 256 rows upwards there is no consistent effect.
 The control shows no change at any size.
 % src: docs/reports/2026-10-02-martingale-gap-report.md (Run 2 (a) table and text)
 
