@@ -86,8 +86,12 @@ def test_tilted_prior_cross_fit_ess_and_logprob_capture():
     model = tiny_regression_model()
     prior = RegressionMockPrior(batch_size=8)
     tp = TiltedPrior(
-        prior, model, reward=RegretReward(loss_fn, OracleBaseline(loss_fn)),
-        beta_mode="ess", ess_target_frac=0.5, cross_fit=True,
+        prior,
+        model,
+        reward=RegretReward(loss_fn, OracleBaseline(loss_fn)),
+        beta_mode="ess",
+        ess_target_frac=0.5,
+        cross_fit=True,
     )
     model.train()
     wb = tp.sample(8, generator=torch.Generator().manual_seed(0))

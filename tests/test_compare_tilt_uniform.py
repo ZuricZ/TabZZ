@@ -26,9 +26,7 @@ def test_main_skips_mismatched_pair_and_continues(monkeypatch, capsys):
     }
 
     monkeypatch.setattr(ctu, "_load", lambda tag: frames[tag])
-    monkeypatch.setattr(
-        "tabzz.eval.slices.load_slice", lambda path: {"folds": [], "task_ids": []}
-    )
+    monkeypatch.setattr("tabzz.eval.slices.load_slice", lambda path: {"folds": [], "task_ids": []})
     monkeypatch.setattr(sys, "argv", ["compare_tilt_uniform.py", "--slice", "dummy.json"])
 
     ctu.main()  # must not raise, despite the first pair's mismatch

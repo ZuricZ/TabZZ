@@ -65,7 +65,12 @@ def test_run_loop_restores_best_and_stops_early():
         snaps[step] = _snapshot(scheme)
 
     out = run_loop(
-        scheme, g, 12, validator=val, val_every=2, stopper=EarlyStopper(patience=2),
+        scheme,
+        g,
+        12,
+        validator=val,
+        val_every=2,
+        stopper=EarlyStopper(patience=2),
         on_val=on_val,
     )
     assert out.stopped_early and out.last_step == 8
@@ -78,8 +83,12 @@ def test_run_loop_keeps_released_weights_when_training_only_hurts():
     scheme = _build()
     before = _snapshot(scheme)
     out = run_loop(
-        scheme, torch.Generator().manual_seed(0), 4,
-        validator=_Scripted([0.5, 0.6, 0.7]), val_every=2, stopper=EarlyStopper(patience=0),
+        scheme,
+        torch.Generator().manual_seed(0),
+        4,
+        validator=_Scripted([0.5, 0.6, 0.7]),
+        val_every=2,
+        stopper=EarlyStopper(patience=0),
     )
     assert out.best_step == 0 and not out.stopped_early
     for a, b in zip(before, _snapshot(scheme), strict=True):
@@ -90,8 +99,12 @@ def test_resume_carries_validation_state(tmp_path: Path):
     vals = [1.0, 0.8, 0.9, 0.95, 0.7, 0.6]  # steps 0,2,4,6,8,10 (one stream)
     straight = _build()
     out_a = run_loop(
-        straight, torch.Generator().manual_seed(0), 10, validator=_Scripted(vals),
-        val_every=2, stopper=EarlyStopper(patience=3),
+        straight,
+        torch.Generator().manual_seed(0),
+        10,
+        validator=_Scripted(vals),
+        val_every=2,
+        stopper=EarlyStopper(patience=3),
     )
 
     state = tmp_path / "s.pt"
@@ -110,15 +123,27 @@ def test_resume_carries_validation_state(tmp_path: Path):
             stop.set = True
 
     out_1 = run_loop(
-        first, torch.Generator().manual_seed(0), 10, validator=v1, val_every=2,
-        stopper=EarlyStopper(patience=3), state_path=str(state), stop=stop, on_val=on_val,
+        first,
+        torch.Generator().manual_seed(0),
+        10,
+        validator=v1,
+        val_every=2,
+        stopper=EarlyStopper(patience=3),
+        state_path=str(state),
+        stop=stop,
+        on_val=on_val,
     )
     assert not out_1.finished and state.exists()
 
     resumed = _build()
     out_b = run_loop(
-        resumed, torch.Generator().manual_seed(999), 10, validator=_Scripted(v1.values),
-        val_every=2, stopper=EarlyStopper(patience=3), state_path=str(state),
+        resumed,
+        torch.Generator().manual_seed(999),
+        10,
+        validator=_Scripted(v1.values),
+        val_every=2,
+        stopper=EarlyStopper(patience=3),
+        state_path=str(state),
     )
     assert out_b.finished and out_b.best_step == out_a.best_step == 10
     for a, b in zip(_snapshot(straight), _snapshot(resumed), strict=True):
@@ -139,8 +164,12 @@ def test_run_loop_without_validation_matches_plain_steps():
 @pytest.mark.parametrize("val_every", [0, 3])
 def test_run_loop_logs_running_mean(capsys, val_every):
     run_loop(
-        _build(), torch.Generator().manual_seed(0), 4, log_every=2,
-        validator=_Scripted([1.0, 0.9, 0.8]) if val_every else None, val_every=val_every,
+        _build(),
+        torch.Generator().manual_seed(0),
+        4,
+        log_every=2,
+        validator=_Scripted([1.0, 0.9, 0.8]) if val_every else None,
+        val_every=val_every,
     )
     out = capsys.readouterr().out
     assert "train_loss(mean of 2)" in out

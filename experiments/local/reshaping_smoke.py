@@ -21,7 +21,8 @@ PY = sys.executable
 def _train(name: str, out: Path) -> float:
     r = subprocess.run(
         [PY, "-m", "experiments.paper1.run_experiment", name, "--device", "cpu", "--out", str(out)],
-        capture_output=True, text=True,
+        capture_output=True,
+        text=True,
     )
     if r.returncode != 0:
         raise SystemExit(f"{name} failed:\n{r.stderr[-2000:]}")
@@ -31,14 +32,20 @@ def _train(name: str, out: Path) -> float:
 
 def _forward(name: str, ckpt: Path) -> None:
     from experiments.paper1.configs import CONFIGS
-    from tabzz.eval.tabarena import (LoadedCheckpointPredictor, batch_from_split,
-                                     build_partition, default_source, preprocess_split)
+    from tabzz.eval.tabarena import (
+        LoadedCheckpointPredictor,
+        batch_from_split,
+        build_partition,
+        default_source,
+        preprocess_split,
+    )
 
     cfg = CONFIGS[name].model_cfg
     pred = LoadedCheckpointPredictor(cfg, str(ckpt), device="cpu")
     src = default_source()
-    held = build_partition([s.task_id for s in src.list_regression_tasks()],
-                           held_out_frac=0.4, seed=0)["held_out"]
+    held = build_partition(
+        [s.task_id for s in src.list_regression_tasks()], held_out_frac=0.4, seed=0
+    )["held_out"]
     data = src.load_task(held[0])
     idx = np.random.default_rng(0).permutation(data.X.shape[0])[:200]
     tr, te = np.sort(idx[:150]), np.sort(idx[150:])

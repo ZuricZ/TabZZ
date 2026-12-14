@@ -14,8 +14,11 @@ def _build(adversary, prior=None, **kw):
     loss_fn = make_loss("crps", num_quantiles=999)
     return build_scheme(
         SchemeConfig(init="scratch", adversary=adversary, **kw),
-        model=tiny_regression_model(), prior=prior or RegressionMockPrior(batch_size=4),
-        loss_fn=loss_fn, baseline=OracleBaseline(loss_fn), lr=1e-3,
+        model=tiny_regression_model(),
+        prior=prior or RegressionMockPrior(batch_size=4),
+        loss_fn=loss_fn,
+        baseline=OracleBaseline(loss_fn),
+        lr=1e-3,
         learnable_hp_cfg=LearnableHPConfig(),
     )
 
@@ -119,8 +122,11 @@ def test_reshape_hp_rejects_missing_learnable_hp_cfg():
     with pytest.raises(ValueError):
         build_scheme(
             SchemeConfig(init="scratch", adversary="reshape_hp"),
-            model=tiny_regression_model(), prior=prior,
-            loss_fn=loss_fn, baseline=OracleBaseline(loss_fn), lr=1e-3,
+            model=tiny_regression_model(),
+            prior=prior,
+            loss_fn=loss_fn,
+            baseline=OracleBaseline(loss_fn),
+            lr=1e-3,
             learnable_hp_cfg=None,
         )
 
@@ -144,8 +150,11 @@ def test_baseline_none_uses_raw_loss_reward():
     loss_fn = make_loss("crps", num_quantiles=999)
     s = build_scheme(
         SchemeConfig(init="scratch", adversary="none"),
-        model=tiny_regression_model(), prior=RegressionMockPrior(batch_size=4),
-        loss_fn=loss_fn, baseline=None, lr=1e-3,
+        model=tiny_regression_model(),
+        prior=RegressionMockPrior(batch_size=4),
+        loss_fn=loss_fn,
+        baseline=None,
+        lr=1e-3,
     )
     assert isinstance(s.reward, RawLossReward)
 
@@ -166,8 +175,13 @@ def test_headline_rmse_reward_scores_model_side_with_rmse_metric():
     baseline = make_baseline(cfg.reward, loss_fn)
     assert baseline.metric == "rmse"
     s = build_scheme(
-        cfg.scheme_cfg, model=tiny_regression_model(), prior=RegressionMockPrior(batch_size=4),
-        loss_fn=loss_fn, baseline=baseline, lr=1e-3, learnable_hp_cfg=cfg.learnable_hp_cfg,
+        cfg.scheme_cfg,
+        model=tiny_regression_model(),
+        prior=RegressionMockPrior(batch_size=4),
+        loss_fn=loss_fn,
+        baseline=baseline,
+        lr=1e-3,
+        learnable_hp_cfg=cfg.learnable_hp_cfg,
     )
     assert isinstance(s.reward, RegretReward)
     assert isinstance(s.reward.loss_fn, RMSEMetric)
@@ -224,7 +238,8 @@ def test_tilt_arm_differs_from_uniform_arm_only_in_weighting():
     assert on.model_cfg == off.model_cfg and on.prior_cfg == off.prior_cfg
     assert on.training_cfg == off.training_cfg and on.prior == off.prior
     diff = {
-        f.name for f in dataclasses.fields(on.scheme_cfg)
+        f.name
+        for f in dataclasses.fields(on.scheme_cfg)
         if getattr(on.scheme_cfg, f.name) != getattr(off.scheme_cfg, f.name)
     }
     assert diff == {"adversary"}
@@ -242,11 +257,14 @@ def test_milder_tilt_arms_differ_from_tilt_arm_only_in_ess_target():
         arm = CONFIGS[name]
         assert arm.scheme_cfg.ess_target_frac == frac
         assert (arm.model_cfg, arm.prior_cfg, arm.training_cfg) == (
-            base.model_cfg, base.prior_cfg, base.training_cfg
+            base.model_cfg,
+            base.prior_cfg,
+            base.training_cfg,
         )
         assert (arm.prior, arm.reward) == (base.prior, base.reward)
         diff = {
-            f.name for f in dataclasses.fields(arm.scheme_cfg)
+            f.name
+            for f in dataclasses.fields(arm.scheme_cfg)
             if getattr(arm.scheme_cfg, f.name) != getattr(base.scheme_cfg, f.name)
         }
         assert diff == {"ess_target_frac"}
@@ -267,7 +285,8 @@ def test_synthetic_arms_differ_only_in_reward_and_adversary():
     assert on.training_cfg == off.training_cfg
     assert (on.scheme_cfg.anchor, on.scheme_cfg.gamma) == ("l2sp", 0.003)
     diff = {
-        f.name for f in dataclasses.fields(on.scheme_cfg)
+        f.name
+        for f in dataclasses.fields(on.scheme_cfg)
         if getattr(on.scheme_cfg, f.name) != getattr(off.scheme_cfg, f.name)
     }
     assert diff == {"adversary"}

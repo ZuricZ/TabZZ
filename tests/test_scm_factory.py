@@ -103,8 +103,16 @@ def test_reparam_regression_runs_mlp_only():
 def test_regression_targets_standardized_on_train_rows():
     """F15: train rows have mean 0 / sd 1; test rows don't enter the statistics."""
     torch.manual_seed(0)
-    X, y, d = generate_scm_dataset(hp_dict={}, seq_len=64, num_features=4, train_size=40,
-                                   max_features=5, max_classes=2, device="cpu", task="regression")
+    X, y, d = generate_scm_dataset(
+        hp_dict={},
+        seq_len=64,
+        num_features=4,
+        train_size=40,
+        max_features=5,
+        max_classes=2,
+        device="cpu",
+        task="regression",
+    )
     ytr = y[:40]
     assert abs(float(ytr.mean())) < 1e-4 and abs(float(ytr.std(unbiased=False)) - 1.0) < 1e-3
 

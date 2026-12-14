@@ -28,8 +28,12 @@ def main() -> None:
     prior = LearnableHPPrior(LearnableHPConfig(), prior_cfg)
     s = build_scheme(
         SchemeConfig(init="scratch", adversary="reweight", reward_refresh_every=4),
-        model=model, prior=prior, loss_fn=loss_fn, baseline=make_baseline("regret", loss_fn),
-        lr=1e-3, learnable_hp_cfg=LearnableHPConfig(),
+        model=model,
+        prior=prior,
+        loss_fn=loss_fn,
+        baseline=make_baseline("regret", loss_fn),
+        lr=1e-3,
+        learnable_hp_cfg=LearnableHPConfig(),
     )
     g = torch.Generator().manual_seed(0)
     ess, spread, rej = [], [], []

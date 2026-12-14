@@ -154,8 +154,11 @@ def run_loop(
         value = validator(scheme.model)
         if stopper.update(value, step):
             best_weights = _weights(scheme.model)
-        print(f"  val step={step:5d}  val_loss={value:.5f}  best={stopper.best:.5f}"
-              f"@{stopper.best_step}", flush=True)
+        print(
+            f"  val step={step:5d}  val_loss={value:.5f}  best={stopper.best:.5f}"
+            f"@{stopper.best_step}",
+            flush=True,
+        )
         if on_val is not None:
             on_val(step, value)
 
@@ -172,8 +175,11 @@ def run_loop(
         if on_metrics is not None:
             on_metrics(done, metrics)
         if log_every and done % log_every == 0:
-            print(f"  step={done:5d}  train_loss(mean of {len(window)})="
-                  f"{sum(window) / len(window):.5f}  lr={metrics['lr']:.3g}", flush=True)
+            print(
+                f"  step={done:5d}  train_loss(mean of {len(window)})="
+                f"{sum(window) / len(window):.5f}  lr={metrics['lr']:.3g}",
+                flush=True,
+            )
             window = []
         if validate and (done % val_every == 0 or done == max_steps):
             check(done)
@@ -186,7 +192,8 @@ def run_loop(
             if scheme.at_refresh_boundary:
                 extra = (
                     {"stopper": stopper.state_dict(), "best_weights": best_weights}
-                    if validate else None
+                    if validate
+                    else None
                 )
                 save_training_state(state_path, scheme, generator, extra=extra)
                 last_saved = done
@@ -196,9 +203,11 @@ def run_loop(
 
     if validate and best_weights is not None:
         scheme.model.module.load_state_dict(best_weights)
-        print(f"  restored best weights from step {stopper.best_step} "
-              f"(val_loss={stopper.best:.5f}){', early stop' if stopped_early else ''}",
-              flush=True)
+        print(
+            f"  restored best weights from step {stopper.best_step} "
+            f"(val_loss={stopper.best:.5f}){', early stop' if stopped_early else ''}",
+            flush=True,
+        )
     return LoopResult(
         True, stopped_early, done, stopper.best_step if validate else None, metrics["loss"]
     )

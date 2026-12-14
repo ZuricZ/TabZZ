@@ -53,8 +53,16 @@ def _pool() -> list[dict]:
             task = openml.tasks.get_task(tid, download_splits=False)
             ds = task.get_dataset()
             X, y, _, _ = ds.get_data(target=task.target_name)
-            out.append({"tid": tid, "name": ds.name, "n": len(y), "d": X.shape[1],
-                        "cols": _norm_cols(X.columns), "y": _y_values(y)})
+            out.append(
+                {
+                    "tid": tid,
+                    "name": ds.name,
+                    "n": len(y),
+                    "d": X.shape[1],
+                    "cols": _norm_cols(X.columns),
+                    "y": _y_values(y),
+                }
+            )
         except Exception as e:
             print(f"pool skip {tid}: {type(e).__name__}", flush=True)
             continue
@@ -82,18 +90,27 @@ def main() -> None:
             yo = float(np.isin(yb, p["y"]).mean()) if len(yb) else 0.0
             cj = len(cols & p["cols"]) / max(1, len(cols | p["cols"]))
             if yo >= Y_OVERLAP or cj >= COL_JACCARD:
-                rows.append({
-                    "beyondarena": name, "ba_rows": len(df), "ba_unique_y": len(yb),
-                    "pool_tid": p["tid"], "pool_name": p["name"], "pool_rows": p["n"],
-                    "y_overlap": round(yo, 3), "col_jaccard": round(cj, 3),
-                    "name_sim": round(_sim(name, p["name"]), 2),
-                })
+                rows.append(
+                    {
+                        "beyondarena": name,
+                        "ba_rows": len(df),
+                        "ba_unique_y": len(yb),
+                        "pool_tid": p["tid"],
+                        "pool_name": p["name"],
+                        "pool_rows": p["n"],
+                        "y_overlap": round(yo, 3),
+                        "col_jaccard": round(cj, 3),
+                        "name_sim": round(_sim(name, p["name"]), 2),
+                    }
+                )
         n_hit = sum(1 for x in rows if x["beyondarena"] == name)
         print(f"{name}: {n_hit} flagged pairs", flush=True)
     out = pd.DataFrame(rows).sort_values(["beyondarena", "y_overlap"], ascending=[True, False])
     out.to_csv(HERE / "leakage_audit.csv", index=False)
-    print(f"\n{out['beyondarena'].nunique()} of {len(load_metadata())} BeyondArena datasets "
-          f"have at least one flagged pool match; {len(out)} pairs")
+    print(
+        f"\n{out['beyondarena'].nunique()} of {len(load_metadata())} BeyondArena datasets "
+        f"have at least one flagged pool match; {len(out)} pairs"
+    )
 
 
 if __name__ == "__main__":

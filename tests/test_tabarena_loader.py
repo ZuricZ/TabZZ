@@ -48,13 +48,15 @@ def test_sanitize_features_handles_text_columns_openml_marks_numeric():
     from tabzz.eval.tabarena.loader import sanitize_features
 
     n = 400
-    df = pd.DataFrame({
-        "num": np.arange(n, dtype=float),
-        "num_as_text": [str(i / 2) for i in range(n)],
-        "ethnicity": ["Hispanic", "White", "Black", "Asian"] * (n // 4),
-        "review": [f"free text number {i}" for i in range(n)],
-        "nominal": pd.Categorical(["a", "b"] * (n // 2)),
-    })
+    df = pd.DataFrame(
+        {
+            "num": np.arange(n, dtype=float),
+            "num_as_text": [str(i / 2) for i in range(n)],
+            "ethnicity": ["Hispanic", "White", "Black", "Asian"] * (n // 4),
+            "review": [f"free text number {i}" for i in range(n)],
+            "nominal": pd.Categorical(["a", "b"] * (n // 2)),
+        }
+    )
     X, cat, names = sanitize_features(df, [False, False, False, False, True])
     assert names == ["num", "num_as_text", "ethnicity", "nominal"]
     assert cat.tolist() == [False, False, True, True]

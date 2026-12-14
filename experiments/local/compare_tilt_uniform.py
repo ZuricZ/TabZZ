@@ -36,13 +36,17 @@ def main() -> None:
             t, u = _load(tilt_tag), _load(unif_tag)
             t, u = t[~t["fold"].isin(sl["folds"])], u[~u["fold"].isin(sl["folds"])]
             a = paired_task_level(t, u)
-            print(f"[A] {tilt_tag} - {unif_tag}: {a.mean:+.4f} task-SE {a.se_task:.4f} "
-                  f"CI {a.ci95[0]:+.4f}..{a.ci95[1]:+.4f} (tasks={a.n_tasks})")
+            print(
+                f"[A] {tilt_tag} - {unif_tag}: {a.mean:+.4f} task-SE {a.se_task:.4f} "
+                f"CI {a.ci95[0]:+.4f}..{a.ci95[1]:+.4f} (tasks={a.n_tasks})"
+            )
             ts, us = t[t["task_id"].isin(sl["task_ids"])], u[u["task_id"].isin(sl["task_ids"])]
             if ts["task_id"].nunique() >= 2:
                 b = paired_task_level(ts, us)
-                print(f"[B] pre-registered tilted slice: {b.mean:+.4f} "
-                      f"task-SE {b.se_task:.4f} (tasks={b.n_tasks})")
+                print(
+                    f"[B] pre-registered tilted slice: {b.mean:+.4f} "
+                    f"task-SE {b.se_task:.4f} (tasks={b.n_tasks})"
+                )
             else:
                 print("[B] pre-registered tilted slice has < 2 tasks; not reported")
         except ValueError as e:

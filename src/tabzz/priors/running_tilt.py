@@ -93,9 +93,7 @@ class RunningNormalizer:
             self.log_z = log_m
         else:
             a = 1.0 / self.window
-            self.log_z = float(
-                np.logaddexp(math.log1p(-a) + log_z_prev, math.log(a) + log_m)
-            )
+            self.log_z = float(np.logaddexp(math.log1p(-a) + log_z_prev, math.log(a) + log_m))
         w = torch.exp(lu_c - self.log_z) / b
         if self.cap > 0:
             w = torch.clamp(w, max=self.cap / b)

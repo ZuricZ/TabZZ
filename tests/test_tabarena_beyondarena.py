@@ -110,11 +110,13 @@ def test_hub_parquet_categoricals_match_hf_datasets_dtypes(tmp_path, monkeypatch
 
     d = tmp_path / "toy" / "1"
     d.mkdir(parents=True)
-    df = pd.DataFrame({
-        "angle": pd.Categorical([0.0, 12.3, 4.0]),
-        "drug": pd.Categorical(["a", "b", "a"]),
-        "y": [1.0, 2.0, 3.0],
-    })
+    df = pd.DataFrame(
+        {
+            "angle": pd.Categorical([0.0, 12.3, 4.0]),
+            "drug": pd.Categorical(["a", "b", "a"]),
+            "y": [1.0, 2.0, 3.0],
+        }
+    )
     df.to_parquet(d / "dataset.parquet", engine="fastparquet")
     monkeypatch.setattr(beyondarena, "_USE_HF_DATASETS", False)
     monkeypatch.setattr("huggingface_hub.snapshot_download", lambda **_: str(tmp_path))

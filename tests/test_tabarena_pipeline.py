@@ -178,8 +178,14 @@ def test_chunked_test_prediction_equals_single_pass():
     n_tr, n_te, H = 40, 25, 5
     X = torch.randn(1, n_tr + n_te, H)
     y = torch.randn(1, n_tr + n_te)
-    b = SyntheticBatch(X=X, y=y, d=torch.tensor([H]), seq_lens=torch.tensor([n_tr + n_te]),
-                       train_sizes=torch.tensor([n_tr]), task="regression")
+    b = SyntheticBatch(
+        X=X,
+        y=y,
+        d=torch.tensor([H]),
+        seq_lens=torch.tensor([n_tr + n_te]),
+        train_sizes=torch.tensor([n_tr]),
+        task="regression",
+    )
     with torch.no_grad():
         full = model.forward_train(b)
         chunked = predict_in_chunks(model, b, max_test=7)

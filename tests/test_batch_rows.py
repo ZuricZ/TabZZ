@@ -17,9 +17,11 @@ def test_split_query_rows_disjoint_and_keeps_context():
     score, loss = split_query_rows(b, g)
     # Context rows identical and first in both.
     assert torch.equal(score.X[:, :n], b.X[:, :n]) and torch.equal(loss.X[:, :n], b.X[:, :n])
+
     # Query rows partition the original query rows (match by row content).
     def rows(x):
         return {tuple(r.tolist()) for r in x[0, n:]}
+
     s, l_ = rows(score.X), rows(loss.X)
     assert s.isdisjoint(l_)
     assert s | l_ == rows(b.X)

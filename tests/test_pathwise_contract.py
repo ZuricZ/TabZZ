@@ -26,8 +26,14 @@ class ToyLinearSCMPrior(nn.Module, Prior):
         X = torch.randn(batch_size, self.T, self.H, generator=generator)
         y = X @ self.w + 0.1 * torch.randn(batch_size, self.T, generator=generator)
         B, T = batch_size, self.T
-        return SyntheticBatch(X=X, y=y, d=torch.full((B,), self.H), seq_lens=torch.full((B,), T),
-                              train_sizes=torch.full((B,), T // 2), task="regression")
+        return SyntheticBatch(
+            X=X,
+            y=y,
+            d=torch.full((B,), self.H),
+            seq_lens=torch.full((B,), T),
+            train_sizes=torch.full((B,), T // 2),
+            task="regression",
+        )
 
 
 class ToyPathwiseAdversary(Adversary):

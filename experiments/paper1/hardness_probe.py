@@ -1,6 +1,7 @@
 """Probe: what makes a synthetic dataset hard for the released model? (not a test)
 
-Follow-up to ``difficulty_probe`` (difficulty is an SCM-instance property, HPs explain R² ≈ 0.1-0.2).
+Follow-up to ``difficulty_probe`` (difficulty is an SCM-instance property, and HPs explain
+R² ≈ 0.1-0.2 of it).
 For each instance one T=512 dataset is drawn and the regret gap = ℓ_θ − ℓ_orc is related to
 properties computed from the realized data and its oracle ensemble:
 
@@ -35,8 +36,15 @@ def _skew(v: np.ndarray, axis: int = 0) -> np.ndarray:
     return (c**3).mean(axis) / np.maximum(c.std(axis) ** 3, 1e-12)
 
 
-def _props(X: np.ndarray, y: np.ndarray, orc: np.ndarray, d: int, n: int, icl_med: np.ndarray,
-           orc_crps: float) -> dict[str, float]:
+def _props(
+    X: np.ndarray,
+    y: np.ndarray,
+    orc: np.ndarray,
+    d: int,
+    n: int,
+    icl_med: np.ndarray,
+    orc_crps: float,
+) -> dict[str, float]:
     """Data-derived properties of one dataset (test rows are ``n:``)."""
     from sklearn.ensemble import RandomForestRegressor
     from sklearn.linear_model import RidgeCV
@@ -91,7 +99,11 @@ def main() -> None:
     from experiments.paper1.difficulty_probe import _draw
     from tabzz.adapters.oracle_samples import oracle_to_target_space, wrap_trees_fit_once
     from tabzz.adapters.scm_factory import (
-        _build_scm, _force_serial_tree_fits, _postprocess, _reg2cls_params, _sample_prior_type,
+        _build_scm,
+        _force_serial_tree_fits,
+        _postprocess,
+        _reg2cls_params,
+        _sample_prior_type,
     )
     from tabzz.adapters.tabicl_model import TabICLModel
     from tabzz.adapters.upstream_hp import sample_upstream_hp_dicts
@@ -119,7 +131,8 @@ def main() -> None:
         nf = int(np.random.randint(pc.min_features, pc.max_features + 1))
         ptype = _sample_prior_type(True, False, (0.7, 0.3))
 
-        def gen(dev: str):
+        # Bind the loop variables explicitly; gen() is only called within this iteration.
+        def gen(dev: str, hp=hp, base=base, nf=nf, ptype=ptype):
             params = _reg2cls_params(T, nf, pc.max_features, 0, n, dev, hp)
             with torch.no_grad(), joblib.parallel_config(backend="threading"):
                 seed_all(base)
@@ -145,8 +158,11 @@ def main() -> None:
         if dd is None:
             continue
         data.append(dd)
-        groups.append("tree" if ptype == "tree_scm" else
-                      ("mlp causal" if hp["is_causal"] else "mlp non-causal"))
+        groups.append(
+            "tree"
+            if ptype == "tree_scm"
+            else ("mlp causal" if hp["is_causal"] else "mlp non-causal")
+        )
     k = len(data)
     print(f"generated {k} instances in {time.perf_counter() - t0:.0f}s", flush=True)
 
@@ -187,23 +203,32 @@ def main() -> None:
     order = sorted(range(len(names)), key=lambda j: -abs(spearmanr(P[:, j], g)[0]))
     for j in order:
         rho = spearmanr(P[:, j], g)[0]
-        print(f"{names[j]:<14}{rho:>9.2f}{np.median(P[g <= q1, j]):>12.3f}"
-              f"{np.median(P[g >= q3, j]):>12.3f}")
+        print(
+            f"{names[j]:<14}{rho:>9.2f}{np.median(P[g <= q1, j]):>12.3f}"
+            f"{np.median(P[g >= q3, j]):>12.3f}"
+        )
     print("\ngroup share in hardest quartile vs overall:")
     for name in sorted(set(grp)):
         print(f"  {name:<16}{(grp[g >= q3] == name).mean():>6.0%}  vs {(grp == name).mean():>5.0%}")
 
-    gbr = GradientBoostingRegressor(n_estimators=200, max_depth=3, learning_rate=0.05,
-                                    subsample=0.8, random_state=0)
+    gbr = GradientBoostingRegressor(
+        n_estimators=200, max_depth=3, learning_rate=0.05, subsample=0.8, random_state=0
+    )
     pre = [j for j, nm in enumerate(names) if nm not in ("icl_r2", "rf_minus_icl")]
-    for label, cols in (("all properties", list(range(len(names)))),
-                        ("without TabICL-derived", pre)):
+    for label, cols in (
+        ("all properties", list(range(len(names)))),
+        ("without TabICL-derived", pre),
+    ):
         r2 = cross_val_score(gbr, P[:, cols], g, cv=5, scoring="r2").mean()
         print(f"CV R² gap <- {label:<24}{r2:.3f}")
     gbr.fit(P[:, pre], g)
-    top = sorted(zip(gbr.feature_importances_, [names[j] for j in pre]), reverse=True)[:6]
-    print("top (boosting importance, no TabICL-derived): "
-          + ", ".join(f"{nm} {v:.2f}" for v, nm in top))
+    top = sorted(zip(gbr.feature_importances_, [names[j] for j in pre], strict=True), reverse=True)[
+        :6
+    ]
+    print(
+        "top (boosting importance, no TabICL-derived): "
+        + ", ".join(f"{nm} {v:.2f}" for v, nm in top)
+    )
 
 
 if __name__ == "__main__":

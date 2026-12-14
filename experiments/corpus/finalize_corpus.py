@@ -55,13 +55,25 @@ def main() -> None:
         reasons.append("; ".join(why))
     scr["reason"] = reasons
     scr["keep"] = scr["reason"] == ""
-    cols = ["tid", "did", "name", "n_rows", "n_features", "n_unique_y", "lin_r2", "gbdt_r2",
-            "keep", "reason"]
+    cols = [
+        "tid",
+        "did",
+        "name",
+        "n_rows",
+        "n_features",
+        "n_unique_y",
+        "lin_r2",
+        "gbdt_r2",
+        "keep",
+        "reason",
+    ]
     scr[cols].to_csv(HERE / "train_corpus.csv", index=False)
 
     k = scr[scr.keep]
-    print(f"keep: {len(k)} (>=1024 rows: {int((k.n_rows >= 1024).sum())}, "
-          f">=10k rows: {int((k.n_rows >= 10_000).sum())})")
+    print(
+        f"keep: {len(k)} (>=1024 rows: {int((k.n_rows >= 1024).sum())}, "
+        f">=10k rows: {int((k.n_rows >= 10_000).sum())})"
+    )
     print("leaking datasets dropped:")
     print(scr[scr.tid.isin(leak.index)][["name", "reason"]].to_string(index=False))
 

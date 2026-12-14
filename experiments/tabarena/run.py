@@ -57,8 +57,9 @@ def select_eval_specs(
         ids = set(part[pool])
         keep = [s for s in all_specs if s.task_id in ids]
     return [
-        TaskSpec(task_id=s.task_id, name=s.name, n_rows=s.n_rows, n_features=s.n_features,
-                 pool=pool)
+        TaskSpec(
+            task_id=s.task_id, name=s.name, n_rows=s.n_rows, n_features=s.n_features, pool=pool
+        )
         for s in keep
     ]
 
@@ -254,8 +255,10 @@ def main() -> None:
             else:
                 # Fallback: the post-training arch (grouped pretrained + LoRA-16).
                 model_cfg = ModelConfig(
-                    task="regression", num_quantiles=args.num_quantiles,
-                    lora_rank=16, pretrained=True,
+                    task="regression",
+                    num_quantiles=args.num_quantiles,
+                    lora_rank=16,
+                    pretrained=True,
                 )
             predictor = LoadedCheckpointPredictor(
                 model_cfg, args.loaded_checkpoint, device=args.device

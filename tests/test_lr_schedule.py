@@ -136,7 +136,12 @@ def test_other_presets_stay_constant():
         if name.startswith("g1_") or name == "g1_released_lr0_tiny":
             assert cfg.training_cfg.lr_schedule == "constant", name
         scheduled = (
-            "g2_uniform_full", "g2_long", "g2_replay_lora", "g2_corpus", "g3_corpus", "s_synth"
+            "g2_uniform_full",
+            "g2_long",
+            "g2_replay_lora",
+            "g2_corpus",
+            "g3_corpus",
+            "s_synth",
         )
         if not name.startswith(scheduled):
             assert cfg.training_cfg.lr_schedule == "constant", name

@@ -24,8 +24,15 @@ import numpy as np
 import torch
 
 _NUM_HPS = ("mlp_dropout_prob", "num_causes", "num_layers", "hidden_dim", "init_std", "noise_std")
-_BOOL_HPS = ("block_wise_dropout", "is_causal", "y_is_effect", "in_clique", "sort_features",
-             "pre_sample_cause_stats", "pre_sample_noise_std")
+_BOOL_HPS = (
+    "block_wise_dropout",
+    "is_causal",
+    "y_is_effect",
+    "in_clique",
+    "sort_features",
+    "pre_sample_cause_stats",
+    "pre_sample_noise_std",
+)
 
 
 def _draw(scm, row_seed: int, col_seed: int, n_oracle: int):
@@ -58,8 +65,13 @@ def _draw(scm, row_seed: int, col_seed: int, n_oracle: int):
     X, y, col_y = _choose_columns(scm, causes, outputs[2:])
     torch.set_rng_state(torch_state)
     random.setstate(py_state)
-    y_orc = torch.cat([_redraw_target(scm, h0, col_y, min(ORACLE_CHUNK, n_oracle - k))
-                       for k in range(0, n_oracle, ORACLE_CHUNK)], dim=-1)
+    y_orc = torch.cat(
+        [
+            _redraw_target(scm, h0, col_y, min(ORACLE_CHUNK, n_oracle - k))
+            for k in range(0, n_oracle, ORACLE_CHUNK)
+        ],
+        dim=-1,
+    )
     y_orc = torch.where(torch.isfinite(y_orc), y_orc, float("nan"))
     if torch.isnan(X).any() or torch.isnan(y).any():
         return None
@@ -104,7 +116,11 @@ def main() -> None:
     from experiments.paper1.configs import CONFIGS
     from tabzz.adapters.oracle_samples import oracle_to_target_space, wrap_trees_fit_once
     from tabzz.adapters.scm_factory import (
-        _build_scm, _force_serial_tree_fits, _postprocess, _reg2cls_params, _sample_prior_type,
+        _build_scm,
+        _force_serial_tree_fits,
+        _postprocess,
+        _reg2cls_params,
+        _sample_prior_type,
     )
     from tabzz.adapters.tabicl_model import TabICLModel
     from tabzz.adapters.upstream_hp import sample_upstream_hp_dicts
@@ -134,7 +150,9 @@ def main() -> None:
         seed_all(base)
         nf = int(np.random.randint(pc.min_features, pc.max_features + 1))
         ptype = _sample_prior_type(True, False, (0.7, 0.3))
-        def gen(dev: str) -> list:
+
+        # Bind the loop variables explicitly; gen() is only called within this iteration.
+        def gen(dev: str, hp=hp, base=base, nf=nf, ptype=ptype) -> list:
             params = _reg2cls_params(T, nf, pc.max_features, 0, train_size, dev, hp)
             draws = []
             with torch.no_grad(), joblib.parallel_config(backend="threading"):
@@ -148,8 +166,9 @@ def main() -> None:
                     X_raw, y_raw, y_orc_raw = raw
                     seed_all(base + 7)  # Reg2Cls randomness (feature perm, categoricals) fixed
                     out = _postprocess(X_raw, y_raw, params, nf, train_size, dev, "regression")
-                    if out is None or is_degenerate(*out[:2], train_size, pc.min_target_std,
-                                                    "regression"):
+                    if out is None or is_degenerate(
+                        *out[:2], train_size, pc.min_target_std, "regression"
+                    ):
                         break
                     y_orc = oracle_to_target_space(y_orc_raw, y_raw, train_size).float()
                     if not torch.isfinite(y_orc).all():
@@ -173,7 +192,9 @@ def main() -> None:
         if k % 50 == 0:
             print(f"  {k} instances, {time.perf_counter() - t0:.0f}s", flush=True)
     gen_s = time.perf_counter() - t0
-    print(f"generated {k} instances x {args.reps} reps in {gen_s:.0f}s ({n_cpu} on cpu)", flush=True)
+    print(
+        f"generated {k} instances x {args.reps} reps in {gen_s:.0f}s ({n_cpu} on cpu)", flush=True
+    )
 
     torch.cuda.empty_cache()
     model = TabICLModel(cfg.model_cfg, device=args.device)
@@ -202,19 +223,24 @@ def main() -> None:
     print(f"valid instances {ok.sum()}/{k}; total {time.perf_counter() - t0:.0f}s", flush=True)
 
     within_sd = G.std(1, ddof=1).mean()
-    print(f"gap mean {G.mean():.4f}  between-instance sd {G.mean(1).std(ddof=1):.4f}  "
-          f"within-instance sd {within_sd:.4f}  clamped g mean {np.clip(G, 0, None).mean():.4f}")
+    print(
+        f"gap mean {G.mean():.4f}  between-instance sd {G.mean(1).std(ddof=1):.4f}  "
+        f"within-instance sd {within_sd:.4f}  clamped g mean {np.clip(G, 0, None).mean():.4f}"
+    )
     print(f"ICC(1) gap          {_icc1(G):.3f}")
     print(f"ICC(1) clamped g    {_icc1(np.clip(G, 0, None)):.3f}")
     print(f"ICC(1) rank(gap)    {_icc1(np.argsort(np.argsort(G.ravel())).reshape(G.shape)):.3f}")
     for name in sorted(set(M)):
         sel = M == name
         if sel.sum() >= 5:
-            print(f"    {name:<20} n={sel.sum():<4} gap={G[sel].mean():.4f}  ICC={_icc1(G[sel]):.3f}")
+            print(
+                f"    {name:<20} n={sel.sum():<4} gap={G[sel].mean():.4f}  ICC={_icc1(G[sel]):.3f}"
+            )
 
     ybar, y0 = G.mean(1), G[:, 0]
-    gbr = GradientBoostingRegressor(n_estimators=200, max_depth=3, learning_rate=0.05,
-                                    subsample=0.8, random_state=0)
+    gbr = GradientBoostingRegressor(
+        n_estimators=200, max_depth=3, learning_rate=0.05, subsample=0.8, random_state=0
+    )
     lin = RidgeCV(alphas=np.logspace(-3, 3, 13))
     for tgt_name, tgt in (("instance-mean gap", ybar), ("single-draw gap", y0)):
         r_g = cross_val_score(gbr, F, tgt, cv=5, scoring="r2").mean()
@@ -222,7 +248,7 @@ def main() -> None:
         print(f"R² HPs -> {tgt_name:<18} boosting {r_g:.3f}  ridge {r_l:.3f}")
     gbr.fit(F, ybar)
     names = [*_NUM_HPS, *_BOOL_HPS, "tree", "num_features", "sampling_normal"]
-    top = sorted(zip(gbr.feature_importances_, names), reverse=True)[:6]
+    top = sorted(zip(gbr.feature_importances_, names, strict=True), reverse=True)[:6]
     print("top HPs (boosting importance): " + ", ".join(f"{n} {v:.2f}" for v, n in top))
 
 

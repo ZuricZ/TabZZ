@@ -181,8 +181,16 @@ class Sweep:
         )
         self._step(
             csv,
-            eval_cmd(G1_CONFIG, ckpt, csv, self.device, 0, skip_overlap, self.test_pool,
-                     self.train_corpus),
+            eval_cmd(
+                G1_CONFIG,
+                ckpt,
+                csv,
+                self.device,
+                0,
+                skip_overlap,
+                self.test_pool,
+                self.train_corpus,
+            ),
             self.root / "logs/g1_eval.log",
         )
         return csv
@@ -206,8 +214,16 @@ class Sweep:
         )
         self._step(
             csv,
-            eval_cmd(config, ckpt, csv, self.device, s.seed, skip_overlap, self.test_pool,
-                     self.train_corpus),
+            eval_cmd(
+                config,
+                ckpt,
+                csv,
+                self.device,
+                s.seed,
+                skip_overlap,
+                self.test_pool,
+                self.train_corpus,
+            ),
             self.root / f"logs/{s.tag}_eval.log",
         )
         if self.prune_ckpt:
@@ -342,8 +358,12 @@ def main() -> None:
         for seed in args.seeds.split(",")
     ]
     sweep = Sweep(
-        root, args.device, args.ckpt_every, args.sync,
-        test_pool=args.test_pool, train_corpus=args.train_corpus,
+        root,
+        args.device,
+        args.ckpt_every,
+        args.sync,
+        test_pool=args.test_pool,
+        train_corpus=args.train_corpus,
         prune_ckpt=args.prune_ckpt,
     )
     ref = sweep.reference(skip_overlap=args.skip_overlap_check)

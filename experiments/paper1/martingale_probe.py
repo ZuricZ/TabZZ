@@ -62,10 +62,14 @@ class TabICLRule:
     def __init__(self, device: str, n_estimators: int, amp: str = "auto") -> None:
         from tabzz.adapters.tabicl_regressor import RealTabICLRegressor
 
-        self._reg = RealTabICLRegressor(device=device, n_estimators=n_estimators,
-                                        num_quantiles=len(TAU), num_ref_quantiles=len(TAU),
-                                        reuse_model=True,
-                                        use_amp={"auto": "auto", "on": True, "off": False}[amp])
+        self._reg = RealTabICLRegressor(
+            device=device,
+            n_estimators=n_estimators,
+            num_quantiles=len(TAU),
+            num_ref_quantiles=len(TAU),
+            reuse_model=True,
+            use_amp={"auto": "auto", "on": True, "off": False}[amp],
+        )
 
     def __call__(self, Xc: np.ndarray, yc: np.ndarray, Xq: np.ndarray) -> np.ndarray:
         X = np.vstack([Xc, Xq])
@@ -105,16 +109,25 @@ def _sample(q: np.ndarray, rng: np.random.Generator) -> float:
 def _cdf(q: np.ndarray, pts: np.ndarray) -> np.ndarray:
     """CDF of each row of quantiles ``q`` (Q, 999) at per-row points ``pts`` (Q, P)."""
     eps = 1e-9 * np.arange(q.shape[1])
-    return np.stack([np.interp(pts[i], q[i] + eps, TAU, left=0.0, right=1.0)
-                     for i in range(len(q))])
+    return np.stack(
+        [np.interp(pts[i], q[i] + eps, TAU, left=0.0, right=1.0) for i in range(len(q))]
+    )
 
 
 def _moments(q: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return q.mean(1), q.std(1)
 
 
-def run_unit(rule, Xc: np.ndarray, yc: np.ndarray, Xq: np.ndarray, yq: np.ndarray, M: int,
-             k: int, rng: np.random.Generator) -> list[dict]:
+def run_unit(
+    rule,
+    Xc: np.ndarray,
+    yc: np.ndarray,
+    Xq: np.ndarray,
+    yq: np.ndarray,
+    M: int,
+    k: int,
+    rng: np.random.Generator,
+) -> list[dict]:
     """Run M resampling chains of k steps for one context; return per-step statistics.
 
     Args:
@@ -173,7 +186,7 @@ def run_unit(rule, Xc: np.ndarray, yc: np.ndarray, Xq: np.ndarray, yq: np.ndarra
     from scipy.stats import spearmanr
 
     out = []
-    dy = (grid[:, 1] - grid[:, 0])
+    dy = grid[:, 1] - grid[:, 0]
     crps0_grid = ((F0_grid - step_ind) ** 2).sum(1) * dy
     for j in range(k):
         Fe = cdf_edges[j] / M
@@ -190,17 +203,24 @@ def run_unit(rule, Xc: np.ndarray, yc: np.ndarray, Xq: np.ndarray, yq: np.ndarra
         s2 = np.maximum(cdf_grid_sq[j] - M * Fbar**2, 0.0) / (M - 1)
         d = (((Fbar - step_ind) ** 2 - s2 / M).sum(1)) * dy - crps0_grid
         d_se = max(d.std(ddof=1) / np.sqrt(Q), 1e-12)
-        out.append({
-            "step": j + 1, "tv": float(tv.mean()), "cramer": float(cram.mean()),
-            "drift": float(drift.mean()), "abs_drift": float(np.abs(drift).mean()),
-            "abs_t": float(np.abs(t).mean()), "frac_t": float((np.abs(t) > 2.64).mean()),
-            "spread": float(np.log(mix_sd / sd0).mean()),
-            "epi": float((sds[j].mean(0) / sd0).mean()), "crps0": crps0,
-            "dcrps": float(d.mean() / max(crps0_grid.mean(), 1e-12)),
-            "dcrps_t": float(d.mean() / d_se),
-            "rho_crps": float(spearmanr(tv, crps0_q / sd0)[0]),
-            "rho_pit": float(spearmanr(tv, np.abs(pit - 0.5))[0]),
-        })
+        out.append(
+            {
+                "step": j + 1,
+                "tv": float(tv.mean()),
+                "cramer": float(cram.mean()),
+                "drift": float(drift.mean()),
+                "abs_drift": float(np.abs(drift).mean()),
+                "abs_t": float(np.abs(t).mean()),
+                "frac_t": float((np.abs(t) > 2.64).mean()),
+                "spread": float(np.log(mix_sd / sd0).mean()),
+                "epi": float((sds[j].mean(0) / sd0).mean()),
+                "crps0": crps0,
+                "dcrps": float(d.mean() / max(crps0_grid.mean(), 1e-12)),
+                "dcrps_t": float(d.mean() / d_se),
+                "rho_crps": float(spearmanr(tv, crps0_q / sd0)[0]),
+                "rho_pit": float(spearmanr(tv, np.abs(pit - 0.5))[0]),
+            }
+        )
     return out
 
 
@@ -252,23 +272,48 @@ def run(args) -> None:
             if (spec.name, n, rep, rule.name) in done:
                 continue
             t1 = time.perf_counter()
-            rows = run_unit(rule, X[ctx], y[ctx], X[qry], y[qry], args.chains, args.steps,
-                            np.random.default_rng([args.seed, spec.task_id, n, rep, 1]))
+            rows = run_unit(
+                rule,
+                X[ctx],
+                y[ctx],
+                X[qry],
+                y[qry],
+                args.chains,
+                args.steps,
+                np.random.default_rng([args.seed, spec.task_id, n, rep, 1]),
+            )
             with path.open("a") as f:
                 for r in rows:
-                    f.write(json.dumps({"task": spec.name, "n": n, "rep": rep, "rule": rule.name,
-                                        "d": int(X.shape[1]), **r}) + "\n")
+                    f.write(
+                        json.dumps(
+                            {
+                                "task": spec.name,
+                                "n": n,
+                                "rep": rep,
+                                "rule": rule.name,
+                                "d": int(X.shape[1]),
+                                **r,
+                            }
+                        )
+                        + "\n"
+                    )
             s1 = next(r for r in rows if r["step"] == 1)
-            print(f"[{u + 1}/{len(units)}] {spec.name[:28]:<28} n={n:<5} rep={rep} "
-                  f"{rule.name:<6} tv1={s1['tv']:.4f} tvk={rows[-1]['tv']:.4f} "
-                  f"driftk={rows[-1]['drift']:+.3f} {time.perf_counter() - t1:.0f}s "
-                  f"(total {time.perf_counter() - t0:.0f}s)", flush=True)
+            print(
+                f"[{u + 1}/{len(units)}] {spec.name[:28]:<28} n={n:<5} rep={rep} "
+                f"{rule.name:<6} tv1={s1['tv']:.4f} tvk={rows[-1]['tv']:.4f} "
+                f"driftk={rows[-1]['drift']:+.3f} {time.perf_counter() - t1:.0f}s "
+                f"(total {time.perf_counter() - t0:.0f}s)",
+                flush=True,
+            )
 
 
 def report(args) -> None:
     """Aggregate all shard files: rule × n × step medians, then per-task TabICL vs null."""
-    rows = [json.loads(line) for p in sorted(Path(args.out).glob("shard*.jsonl"))
-            for line in p.read_text().splitlines()]
+    rows = [
+        json.loads(line)
+        for p in sorted(Path(args.out).glob("shard*.jsonl"))
+        for line in p.read_text().splitlines()
+    ]
     if not rows:
         print("no results")
         return
@@ -291,11 +336,13 @@ def report(args) -> None:
     if "dcrps" in df:
         print("\n(a) mixture vs F_n CRPS, (b) per-query gap~error; share of units, by rule/n/step:")
         for (rule, n, st), g in df[df.step.isin(steps)].groupby(["rule", "n", "step"]):
-            print(f"  {rule:<6} n={n:<5} step={st:<3} dcrps<0 {(g.dcrps < 0).mean():>4.0%} "
-                  f"(t<-2 {(g.dcrps_t < -2).mean():>4.0%}, "
-                  f"t>2 {(g.dcrps_t > 2).mean():>4.0%})  "
-                  f"rho_crps>0 {(g.rho_crps > 0).mean():>4.0%}  "
-                  f"rho_pit>0 {(g.rho_pit > 0).mean():>4.0%}")
+            print(
+                f"  {rule:<6} n={n:<5} step={st:<3} dcrps<0 {(g.dcrps < 0).mean():>4.0%} "
+                f"(t<-2 {(g.dcrps_t < -2).mean():>4.0%}, "
+                f"t>2 {(g.dcrps_t > 2).mean():>4.0%})  "
+                f"rho_crps>0 {(g.rho_crps > 0).mean():>4.0%}  "
+                f"rho_pit>0 {(g.rho_pit > 0).mean():>4.0%}"
+            )
     if {"tabicl", "blr"} <= set(df["rule"]):
         from scipy.stats import wilcoxon
 
@@ -306,9 +353,11 @@ def report(args) -> None:
                 m = a.merge(b, on="task", suffixes=("_t", "_b"))
                 if len(m) >= 5:
                     p = wilcoxon(m["tv_t"], m["tv_b"]).pvalue
-                    print(f"n={n} step={st}: TabICL TV > null on "
-                          f"{(m['tv_t'] > m['tv_b']).mean():.0%} of {len(m)} tasks "
-                          f"(Wilcoxon p={p:.2g})")
+                    print(
+                        f"n={n} step={st}: TabICL TV > null on "
+                        f"{(m['tv_t'] > m['tv_b']).mean():.0%} of {len(m)} tasks "
+                        f"(Wilcoxon p={p:.2g})"
+                    )
 
 
 def main() -> None:
@@ -325,12 +374,20 @@ def main() -> None:
     p.add_argument("--steps", type=int, default=10)
     p.add_argument("--estimators", type=int, default=8)
     p.add_argument("--max-instances", type=int, default=10000)
-    p.add_argument("--max-features", type=int, default=200,
-                   help="Skip wider tasks (CPU-bound refits; qsar_tid_11 has 1024 features).")
+    p.add_argument(
+        "--max-features",
+        type=int,
+        default=200,
+        help="Skip wider tasks (CPU-bound refits; qsar_tid_11 has 1024 features).",
+    )
     p.add_argument("--no-null", dest="null", action="store_false")
     p.add_argument("--device", default="cuda")
-    p.add_argument("--amp", choices=["auto", "on", "off"], default="auto",
-                   help="TabICL mixed precision; 'auto' turns it on at n >= 1024 rows.")
+    p.add_argument(
+        "--amp",
+        choices=["auto", "on", "off"],
+        default="auto",
+        help="TabICL mixed precision; 'auto' turns it on at n >= 1024 rows.",
+    )
     p.add_argument("--seed", type=int, default=0)
     args = p.parse_args()
     report(args) if args.report else run(args)

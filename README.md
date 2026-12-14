@@ -1,14 +1,14 @@
 # Regret-Based Data Reweighting for Post-Training Tabular Foundation Models
 
-Tabular foundation models such as TabPFN and TabICL are trained once on a fixed synthetic prior and then released. This project asks whether post-training a released model, here TabICL-v2 for regression, gets better if the training budget is focused on the datasets where the model has the highest regret against a reference predictor, instead of being spread uniformly. The answer, from a controlled and seed-paired evaluation, is no: post-training helps a little, and reweighting adds nothing on top.
+Tabular foundation models such as TabPFN and TabICL are trained once on a fixed synthetic prior and then released. This project asks whether post-training a released model, here TabICL-v2 for regression, becomes more effective when the training budget is concentrated on the datasets where the model has the highest regret against a reference predictor, instead of being spread uniformly. In a controlled evaluation with seeds paired across configurations, the answer is no: post-training helps a little, and reweighting adds nothing to that gain.
 
-**Writeup:** [`paper/adversarial-post-training.pdf`](paper/adversarial-post-training.pdf) (about 11 pages plus appendix). The full design and results history is indexed in [`docs/README.md`](docs/README.md).
+**Writeup:** [`paper/adversarial-post-training.pdf`](paper/adversarial-post-training.pdf) (12 pages plus references and appendix). The full design and results history is indexed in [`docs/README.md`](docs/README.md).
 
 [<img src="paper/figs/thumbnail.png" width="220" align="right" alt="First page of the writeup" />](paper/adversarial-post-training.pdf)
 
 ## Approach
 
-The training distribution is tilted towards high-regret datasets as the worst case of a KL-regularized (distributionally robust) objective, which has a closed-form exponential-tilt solution and an exact fixed-weight gradient. Regret is measured against one of two references: gradient-boosted trees fit on the same context, or a cause-conditional oracle that knows the data-generating process. The tilt is applied at the dataset level (per-batch self-normalized weights, or a running normalizer with truncation and a Pareto tail diagnostic) and at the settings level, as an RTFM-style reweighting of generator cells. Two post-training regimes are tested: continued pre-training on the model's own synthetic prior, and real-data post-training on a leakage-audited corpus of 105 OpenML datasets with synthetic replay. Every reweighted run has a matched uniform control, five seeds, and is scored on 16 held-out BeyondArena regression tasks with task-level paired statistics.
+The training distribution is tilted towards high-regret datasets as the worst case of a KL-regularized (distributionally robust) objective, which has a closed-form exponential-tilt solution and an exact fixed-weight gradient. Regret is measured against one of two references: gradient-boosted trees fit on the same context, or a cause-conditional oracle that knows the data-generating process. The tilt is applied to individual datasets (weights self-normalized per batch, or a running normalizer with truncation and a Pareto tail diagnostic) and to cells of generator settings, as a reweighting in the style of RTFM. Two post-training regimes are tested: continued pre-training on the model's own synthetic prior, and real-data post-training on a leakage-audited corpus of 105 OpenML datasets with synthetic replay. Every reweighted run has a matched uniform control, five seeds, and is scored on 16 held-out BeyondArena regression tasks with task-level paired statistics.
 
 ## Key results
 
@@ -20,19 +20,19 @@ Difference in mean CRPS against the released model (negative is better), 16 task
 |---|---|---|---|
 | Released TabICL-v2 | | 0.3521 (mean CRPS) | |
 | Uniform | real-data post-training | −0.43% (p = 0.024) | |
-| GBDT-regret reweighting | real-data post-training | −0.18% (p = 0.034) | +0.26% (p = 0.019), worse |
+| GBDT regret weights | real-data post-training | −0.18% (p = 0.034) | +0.26% (p = 0.019), worse |
 | Uniform | continued pre-training | −0.47% (p = 0.040) | |
-| Dataset-level oracle, running normalizer | continued pre-training | −0.46% (p = 0.026) | +0.01% (p = 0.79) |
-| Dataset-level oracle, per batch (3 seeds) | continued pre-training | −0.45% (p = 0.024) | +0.00% (p = 0.94) |
-| Settings-level uniform | continued pre-training | −0.44% (p = 0.034) | |
-| Settings-level, oracle regret | continued pre-training | −0.45% (p = 0.024) | −0.01% (p = 0.82) |
-| Settings-level, GBDT regret | continued pre-training | −0.45% (p = 0.042) | −0.01% (p = 0.76) |
+| Oracle dataset weights, running normalizer | continued pre-training | −0.46% (p = 0.026) | +0.01% (p = 0.79) |
+| Oracle dataset weights, per batch (3 seeds) | continued pre-training | −0.45% (p = 0.024) | +0.00% (p = 0.94) |
+| Uniform over cells | continued pre-training | −0.44% (p = 0.034) | |
+| Oracle cell weights | continued pre-training | −0.45% (p = 0.024) | −0.01% (p = 0.82) |
+| GBDT cell weights | continued pre-training | −0.45% (p = 0.042) | −0.01% (p = 0.76) |
 
 Post-training gives the same small gain from real or synthetic data. In continued pre-training every reweighting lands within 10⁻⁴ CRPS of its control, and the confidence intervals rule out an effect larger than about a quarter of the uniform gain. On real data the regret-weighted model is slightly worse than uniform training.
 
 ## What we learned
 
-Regret had no lever here because neither reference gives a useful signal. The released model beats the tree reference on most batches (about 80% of logged steps have zero clamped regret on real data), so the GBDT regret is mostly zero, and the small remainder pushes the temperature to values where the weights follow noise. The oracle reference is never beaten, but it is unattainable: its advantage sits in near-noiseless functions that no learner, TabICL included, can fit from the context, and these instances stay hard even with four times more rows. Difficulty is a property of individual generator instances (intra-class correlation 0.96), and the generator hyperparameters explain only about a fifth of it, so reweighting over settings cannot reach it either. A useful signal would need a reference the model can actually attain, applied at the level of instances. One engineering lesson also came out of it: a running importance-weight normalizer must truncate before it updates, or a single batch can silently cut the learning rate by two orders of magnitude.
+The reweighting had no effect because neither reference gives a useful signal. The released model beats the tree reference on most batches (about 80% of logged steps have zero clamped regret on real data), so the GBDT regret is mostly zero, and the small remainder pushes the temperature to values where the weights follow noise. The oracle regret is positive on almost every dataset, but the oracle is unattainable: its advantage lies in nearly noiseless functions that no learner, TabICL included, can fit from the context, and these instances stay hard even with four times more rows. Difficulty is a property of individual generator instances (intra-class correlation 0.96), and the generator hyperparameters explain only about a fifth of it, so a reweighting over settings cannot reach it either. A useful signal would need a reference the model can actually attain, applied at the level of instances. One engineering lesson also came out of it: a running importance-weight normalizer must truncate before it updates, or a single batch can silently cut the learning rate by two orders of magnitude.
 
 ## Repository layout
 
@@ -52,6 +52,7 @@ Regret had no lever here because neither reference gives a useful signal. The re
 ```bash
 conda create -n tabzz python=3.13
 conda activate tabzz
+pip install -e third_party/tabicl   # the vendored TabICL, imported by src/tabzz/adapters/
 pip install -e ".[dev]"      # runtime plus test and lint tooling
 pip install -e ".[regret]"   # CatBoost, the GBDT regret reference (falls back to sklearn HistGBR)
 pip install -e ".[bench]"    # BeyondArena / OpenML loaders for real-data evaluation
@@ -78,6 +79,6 @@ python -m experiments.paper1.g2_sweep --config s_synth_uniform_full   --lrs 1e-6
 python -m experiments.paper1.g2_sweep --config s_synth_oracle_tilt_rn --lrs 1e-6 --gammas 0.003 --seeds 0,1,2,3,4 --root runs/wrapup/synth_oracle_tilt_rn
 ```
 
-The remaining configurations are `s_synth_oracle_tilt_full` (per-batch oracle weights, three seeds), `s_synth_cells_uniform` (settings-level uniform control), `s_synth_rtfm_gbdt` and `s_synth_rtfm_oracle` (settings-level reweighting). Any two finished runs can be compared with `experiments/paper1/compare_arms.py`, and `python paper/figs/make_figs.py` regenerates the figures from the run logs.
+The remaining configurations are `s_synth_oracle_tilt_full` (oracle dataset weights normalized per batch, three seeds), `s_synth_cells_uniform` (uniform over cells, the control for the cell weights), `s_synth_rtfm_gbdt` and `s_synth_rtfm_oracle` (cell weights). Any two finished runs can be compared with `experiments/paper1/compare_arms.py`; pass `--exclude-tasks 31` to reproduce the 16-task numbers of the writeup. `python paper/figs/make_figs.py` regenerates the figures (the forest plot from hard-coded results, the other two from the run logs when they are present).
 
 Results reported in the writeup come from `docs/reports/2026-10-05-wrapup-results.md`; every number in the LaTeX source carries a comment naming its source.
