@@ -2,7 +2,7 @@
 
 Tabular foundation models such as TabPFN and TabICL are trained once on a fixed synthetic prior and then released. This project asks whether post-training a released model, here TabICL-v2 for regression, becomes more effective when the training budget is concentrated on the datasets where the model has the highest regret against a reference predictor, instead of being spread uniformly. In a controlled evaluation with seeds paired across configurations, the answer is no: post-training helps a little, and reweighting adds nothing to that gain.
 
-**Writeup:** [`paper/adversarial-post-training.pdf`](paper/adversarial-post-training.pdf) (12 pages plus references and appendix). The full design and results history is indexed in [`docs/README.md`](docs/README.md).
+**Writeup:** [`paper/adversarial-post-training.pdf`](paper/adversarial-post-training.pdf) (14 pages plus references and appendix). The full design and results history is indexed in [`docs/README.md`](docs/README.md).
 
 [<img src="paper/figs/thumbnail.png" width="220" align="right" alt="First page of the writeup" />](paper/adversarial-post-training.pdf)
 
@@ -45,7 +45,7 @@ A Bayesian predictive is a martingale under predictive resampling: appending a r
 | `src/tabzz/` | Library: adapters around the vendored TabICL (`adapters/`), CRPS loss and monotone quantile head (`losses/`), priors, regret references and tilt estimators (`priors/`), training loop and post-training schemes (`training/`), evaluation and paired statistics (`eval/`) |
 | `experiments/paper1/` | Experiment harness: named configs (`configs.py`), single runs (`run_experiment.py`), the train, evaluate and compare driver (`g2_sweep.py`), the oracle probes, and the experiment log (`RESULTS.md`) |
 | `docs/` | Design specs, plans, reviews and result reports, indexed in `docs/README.md` |
-| `paper/` | The writeup (`adversarial-post-training.tex` and `.pdf`), its figure script (`figs/make_figs.py`), a short companion paper on the martingale gap of TabICL-v2 (`martingale-gap/`), and archived earlier versions (`archive/`) |
+| `paper/` | The writeup (`adversarial-post-training.tex` and `.pdf`), its figure script (`figs/make_figs.py`), and a short companion paper on the martingale gap of TabICL-v2 (`martingale-gap/`) |
 | `tests/` | Unit tests, CPU only |
 | `third_party/tabicl/` | Vendored TabICL (git subtree), never edited; only `src/tabzz/adapters/` imports from it |
 

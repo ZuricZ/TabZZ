@@ -64,7 +64,7 @@ regression in two regimes: continued pre-training on the synthetic prior, and po
 corpus of real datasets audited for leakage. Every reweighted configuration is compared with a
 matched uniform control over five seeds, using paired statistics on 16 held-out tasks. Uniform
 post-training lowers CRPS by about 0.45\% in both regimes, a gain that is consistent in
-direction but not significant after correction for multiple comparisons. No reweighting improves
+direction but not significant in $t$-tests after correction for multiple comparisons. No reweighting improves
 on its control. In continued pre-training all differences are below $10^{-4}$ CRPS, and the
 confidence intervals exclude effects larger than $3.7\times10^{-4}$ CRPS, about 0.1\% of the
 mean CRPS of the released model. On real data the reweighted model is 0.26\% worse, a difference
@@ -121,8 +121,8 @@ source and budget and, where possible, the same batches, so that any difference 
 attributed to the weights.
 
 The hypothesis is not supported. Uniform post-training improves the released model by about
-0.45\% CRPS in either regime, although the individual tests do not survive correction for
-multiple comparisons, and none of five reweighted configurations adds to this gain. The
+0.45\% CRPS in either regime, although the individual $t$-tests do not survive correction
+for multiple comparisons, and none of five reweighted configurations adds to this gain. The
 training logs and three probes of the synthetic prior locate the cause in the references rather
 than in the estimators. Our contributions are the following.
 \begin{enumerate}
@@ -856,7 +856,7 @@ the released model.
 % src (limitations): docs/reports/2026-10-05-wrapup-results.md (Limitations)
 
 The effects are small. The uniform gain is about 0.45\%, with confidence intervals that come
-close to zero and $p$-values that exceed 0.05 after the Holm adjustment, so the gain rests on the
+close to zero and $t$-test $p$-values that exceed 0.05 after the Holm adjustment, so the gain rests on the
 consistent sign of three correlated comparisons rather than on any single significant test. The
 results of continued pre-training exclude reweighting effects larger than $3.7\times10^{-4}$ CRPS
 on this test set only. The $p$-values are from $t$-tests over 16 tasks; Appendix~\ref{app:robust}
@@ -876,8 +876,8 @@ worst case of a KL-regularized robust objective, the idea leads to an exponentia
 exact gradient under fixed weights, and we estimated this tilt in three ways with two references.
 In a controlled evaluation of TabICL-v2 regression with five seeds and matched uniform controls,
 uniform post-training improved the released model by about 0.45\% CRPS on both real and
-synthetic data, a gain of consistent sign that does not reach significance after correction for
-multiple comparisons, while no reweighting added to it; in continued pre-training the confidence
+synthetic data, a gain of consistent sign that does not reach significance in $t$-tests after
+correction for multiple comparisons, while no reweighting added to it; in continued pre-training the confidence
 intervals exclude reweighting effects larger than $3.7\times10^{-4}$ CRPS. Our analysis attributes
 the null result to the rewards rather than to the estimators. The tree reference is beaten on
 most batches, and the oracle reference rewards instances that no learner can fit from the

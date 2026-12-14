@@ -1,29 +1,19 @@
-# TabZZ docs
+# TabZZ documentation
 
-**Project status in one read:** [`reports/2026-10-05-wrapup-results.md`](reports/2026-10-05-wrapup-results.md).
-The D1 line (regret-tilted post-training of TabICL-v2) is closed out. Continued training gives a
-small real gain (about −0.45% CRPS, real or synthetic data); no tilt beats its uniform control
-(5 seeds, 16 tasks), and on real data the tilt is slightly worse. The report gives the numbers,
-the diagnostics and why.
+Design documents, experiment reports and background notes for the project. The main results are in
+the papers; the documents here give the details behind them.
 
-**The deliverable:** `paper/adversarial-post-training.tex` (and `.pdf`), rewritten 2026-10-05 as an
-analysis paper ("Regret-tilted post-training does not help TabICL-v2 regression, and why"),
-and revised in December 2026 for academic style (same numbers; adds related work up front, a
-contributions list, a conclusion and an appendix on where the released model loses to trees).
-It was built from [`design/2026-10-04-wrapup-analysis-paper-design.md`](design/2026-10-04-wrapup-analysis-paper-design.md).
+**Start here**
 
-**Background:** [`design/2026-09-24-d1-audit-and-reset-design.md`](design/2026-09-24-d1-audit-and-reset-design.md)
-records the 2026-09-24 audit and the bug-fix list. **It supersedes every earlier D1 result.**
-
-**Separate follow-up:** [`reports/2026-10-02-martingale-gap-report.md`](reports/2026-10-02-martingale-gap-report.md)
-(TabICL-v2 is not a martingale under predictive resampling), written up as a short paper in
-`paper/martingale-gap/martingale-gap.tex` (and `.pdf`, December 2026).
-
-Other places that hold docs:
-- `paper/adversarial-post-training.tex` is the paper (analysis paper, current).
-- `experiments/paper1/RESULTS.md` is the experiment log (its opening paragraph says which sections are valid after the audit).
-- `paper/archive/2026-10-04-v1/` is the pre-wrap-up draft (method/theory paper, no experiments), frozen before the analysis-paper rewrite.
-- `paper/archive/2026-10-05-v2/` is the October 2026 analysis paper (same results as the current version), frozen before the December 2026 rewrite for academic style.
+- [Regret-based data reweighting for post-training](../paper/adversarial-post-training.pdf) is the
+  main paper. Further training of TabICL-v2 lowers CRPS by about 0.45%, and concentrating it on
+  high-regret datasets adds nothing to that gain.
+- [The predictive distribution of TabICL-v2 is not a martingale](../paper/martingale-gap/martingale-gap.pdf)
+  is a short companion paper.
+- [Results report](reports/2026-10-05-wrapup-results.md): every number and diagnostic behind the
+  main paper.
+- [Experiment log](../experiments/paper1/RESULTS.md): the full history of runs. Results from before
+  the [September 2026 audit](design/2026-09-24-d1-audit-and-reset-design.md) are superseded.
 
 ## Layout
 
