@@ -545,8 +545,9 @@ E2-vs-E3b row is a one-off `paired_task_level` call, not part of `final_stats.py
 Both RTFM-style arms are indistinguishable from the cells-uniform control, from each other, and
 from E2. π never collapses (final entropy 79–88% of the 12-cell max in every seed, both arms).
 **E3b (oracle) consistently concentrates on the lowest-noise MLP cells** (`mlp_n0_*`, 25–36%,
-all 5 seeds), oracle regret is never exactly zero, but the cells it rewards most are the most
-learnable, not the hardest, ones. **E3a (GBDT) consistently concentrates on the highest-noise
+all 5 seeds), oracle regret is never exactly zero. Whether the cells it rewards most hold learnable or
+unlearnable instances was not measured per cell (note added 2026-12; earlier wording said
+"most learnable", which the data do not show). **E3a (GBDT) consistently concentrates on the highest-noise
 tree cells** (`tree_n2`, 27–36%, all 5 seeds), but `gbar_tree_n2` (0.0008–0.0016) is the same
 order of magnitude as every other cell's `gbar`, the signal is ~0.001 CRPS, i.e. noise. GBDT
 regret is exactly zero on 45–64% of logged steps. Both arms' identical eval outcome, despite
@@ -564,7 +565,7 @@ reward), beats its matched uniform control; on real data the tilt is measurably 
 CIs tight enough to rule out a meaningful effect in either direction: ≤0.0007 wide for the old
 SNIS tilt (0.00062) and E2 (0.00066), ≤0.0004 wide for E3a (0.00029) and E3b (0.00038). The
 real-data SFT tilt and the synthetic oracle/RTFM tilts are all closed as headlines; see the
-report for the full diagnosis (GBDT regret ≈ 0, oracle regret rewards learnable not hard data,
+report for the full diagnosis (GBDT regret ≈ 0, oracle regret favours low-noise cells whose learnability is unmeasured,
 tiny real-data regrets blow up β).
 
 ## Probes of the oracle regret gap (run 2026-09-29/30; recorded 2026-10-05)

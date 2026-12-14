@@ -94,7 +94,7 @@ The full 2026-09-24 audit lives in the current design doc, not here.
 
 | Doc | Status | Notes |
 |---|---|---|
-| [2026-10-05-wrapup-results](reports/2026-10-05-wrapup-results.md) | **current** | 5-seed confirmation: corpus and synthetic uniform both ~−0.45%; no tilt (real-data regret, E2 running-normalizer oracle, E3 RTFM-style GBDT/oracle cells) beats its uniform control; GBDT regret ≈0 and oracle regret rewards learnable, not hard, cells. 16 tasks (task 31 excluded) |
+| [2026-10-05-wrapup-results](reports/2026-10-05-wrapup-results.md) | **current** | 5-seed confirmation: corpus and synthetic uniform both ~−0.45%; no tilt (real-data regret, E2 running-normalizer oracle, E3 RTFM-style GBDT/oracle cells) beats its uniform control; GBDT regret ≈0; oracle regret favours the lowest-noise MLP cells (whether these are learnable or unlearnable was not measured per cell; see the paper, Section 6.3). 16 tasks (task 31 excluded) |
 | [2026-10-02-martingale-gap-report](reports/2026-10-02-martingale-gap-report.md) | **current** | TabICL-v2 regression is not a martingale (gap > null on every task, grows with steps); costs ~1% CRPS only at n=64; n=1024 gap is mostly AMP rounding |
 | [2026-09-27-post-training-report](reports/2026-09-27-post-training-report.md) | historical (superseded by the wrap-up report) | D1 conclusions: corpus post-training −0.49%; regret tilt null at ESS 0.5/0.8/0.9; next is the synthetic tilt |
 

@@ -32,7 +32,8 @@ def compare(a_csvs: list[Path], b_csvs: list[Path], exclude_tasks: list[int] | N
         exclude_tasks: Task ids dropped from both arms before the comparison.
 
     Returns:
-        Dict with diff, se_task, ci_lo, ci_hi, p, frac_tasks_favoring_a, n_tasks, n_seeds.
+        Dict with diff, se_task, ci_lo, ci_hi, ci_lo_boot, ci_hi_boot, p, p_wilcoxon,
+        frac_tasks_favoring_a, n_tasks, n_seeds.
 
     Raises:
         ValueError: If the arms have different seed counts or none.
@@ -49,7 +50,10 @@ def compare(a_csvs: list[Path], b_csvs: list[Path], exclude_tasks: list[int] | N
         se_task=r.se_task,
         ci_lo=r.ci95[0],
         ci_hi=r.ci95[1],
+        ci_lo_boot=r.ci95_boot[0],
+        ci_hi_boot=r.ci95_boot[1],
         p=r.p_value,
+        p_wilcoxon=r.wilcoxon_p,
         frac_tasks_favoring_a=r.frac_tasks_favoring_a,
         n_tasks=r.n_tasks,
         n_seeds=len(a_csvs),

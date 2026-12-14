@@ -204,3 +204,23 @@ def test_seed_sd_only_from_splits_with_multiple_seeds():
     # SD across seeds in b at (t=1, fold=0): std([0.5, 0.50]) = 0.0
     # Average should be nonzero
     assert r.seed_sd > 0
+
+
+def test_wilcoxon_p_matches_scipy_on_per_task_diffs():
+    a, b = _frames(task_effect_sd=0.02, n_tasks=10, delta=-0.01, seed=3)
+    r = paired_task_level(a, b)
+    per_task = (
+        a.groupby("task_id")["crps"].mean() - b.groupby("task_id")["crps"].mean()
+    ).to_numpy()
+    assert r.wilcoxon_p == pytest.approx(stats.wilcoxon(per_task).pvalue)
+
+
+def test_holm_adjustment():
+    from tabzz.eval.stats import holm
+
+    adj = holm([0.019, 0.793, 0.942, 0.819, 0.758])
+    assert adj[0] == pytest.approx(0.095)
+    assert adj[1:] == [1.0, 1.0, 1.0, 1.0]
+    # Monotone: a larger raw p never gets a smaller adjusted p.
+    assert holm([0.024, 0.040, 0.034]) == pytest.approx([0.072, 0.072, 0.072])
+    assert holm([]) == []

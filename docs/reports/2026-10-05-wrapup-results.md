@@ -34,6 +34,14 @@ which computes the same statistic (`paired_task_level`) one pair at a time. Raw 
 6. **Calibration is unaffected.** Mean cov50/cov80/cov95 span at most 0.007 across all five
    synthetic arms, and each tilt is within 0.003 of its own uniform control.
 
+**Note on multiple comparisons (added 2026-12).** The p-values in this report are unadjusted.
+With a Holm adjustment within each family, the three uniform-vs-G1 comparisons all become
+p = 0.072, and the five tilt-vs-control comparisons become 0.095 (E1) and 1.000 (the rest). So
+the E1 tilt is not significantly worse than uniform after correction, and the uniform gain rests
+on three correlated comparisons of the same sign rather than on a single significant test. The
+paper reports both columns. `tabzz.eval.stats.holm` computes the adjustment, and
+`compare_arms.py` now also prints a Wilcoxon p-value and bootstrap CI.
+
 ## Setup
 
 - **Model:** released `tabicl-regressor-v2`.
@@ -273,9 +281,11 @@ scheme adds or subtracts anything within the resolution of these 5-seed CIs.
   less.
 - **The diagnosis is now consistent across three independent settings.** On synthetic data,
   GBDT regret is zero on 45–64% of batches (E3a) and the mean cell-level GBDT gap is ~0.001
-  CRPS, below the noise floor. Oracle regret is never exactly zero, but it reliably rewards
-  the lowest-noise, most-learnable cells (E3b), which is the opposite of "hard" data a tilt should want
-  to find, and that reward does not transfer to held-out real tasks either. On real data
+  CRPS, below the noise floor. Oracle regret is never exactly zero, but it reliably favours
+  the lowest-noise MLP cells (E3b). Whether these cells hold learnable instances or the nearly
+  noiseless, unlearnable ones found by the probes was not measured per cell (note added
+  2026-12; the paper treats it as open). Either way, the shift does not transfer to held-out
+  real tasks. On real data
   (E1), the model beats the regret reference on ~80% of batches, and the tiny residual
   regrets (~0.006) push β into the hundreds or thousands, so weights track reference noise.
   **A regret tilt needs an attainable, discriminative reference; neither GBDT nor the oracle

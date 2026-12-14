@@ -63,10 +63,12 @@ context, and an oracle with access to the data-generating process), and evaluate
 regression in two regimes: continued pre-training on the synthetic prior, and post-training on a
 corpus of real datasets audited for leakage. Every reweighted configuration is compared with a
 matched uniform control over five seeds, using paired statistics on 16 held-out tasks. Uniform
-post-training lowers CRPS by about 0.45\% in both regimes. No reweighting improves on its control:
-in continued pre-training all differences are below $10^{-4}$ CRPS, with confidence intervals
-that exclude effects larger than about a quarter of the uniform gain, and on real data the
-reweighted model is 0.26\% worse. Training logs and three probes of the synthetic prior indicate
+post-training lowers CRPS by about 0.45\% in both regimes, a gain that is consistent in
+direction but not significant after correction for multiple comparisons. No reweighting improves
+on its control. In continued pre-training all differences are below $10^{-4}$ CRPS, and the
+confidence intervals exclude effects larger than $3.7\times10^{-4}$ CRPS, about 0.1\% of the
+mean CRPS of the released model. On real data the reweighted model is 0.26\% worse, a difference
+that is likewise not significant after correction. Training logs and three probes of the synthetic prior indicate
 that neither reference supplies a usable signal. The released model beats the tree reference on
 most batches, and the oracle regret is concentrated on nearly noiseless functions that no
 learner we tested can fit from the context, a property of individual generator instances rather
@@ -116,7 +118,8 @@ source and budget and, where possible, the same batches, so that any difference 
 attributed to the weights.
 
 The hypothesis is not supported. Uniform post-training improves the released model by about
-0.45\% CRPS in either regime, and none of five reweighted configurations adds to this gain. The
+0.45\% CRPS in either regime, although the individual tests do not survive correction for
+multiple comparisons, and none of five reweighted configurations adds to this gain. The
 training logs and three probes of the synthetic prior locate the cause in the references rather
 than in the estimators. Our contributions are the following.
 \begin{enumerate}
@@ -127,9 +130,9 @@ with weights held fixed is exact (Section~\ref{sec:theory}).
 running normalizer with truncation, for which we bound the effect of a single batch, and a
 reweighting over cells of generator settings in the style of RTFM (Section~\ref{sec:method}).
 \item We report a controlled evaluation with five seeds and matched uniform controls in two
-post-training regimes, which shows that uniform post-training yields a small but consistent
-gain and that no reweighting adds to it; in continued pre-training the confidence intervals
-exclude effects larger than about a quarter of the uniform gain (Section~\ref{sec:results}).
+post-training regimes, which shows that uniform post-training yields a small gain of consistent
+sign and that no reweighting adds to it; in continued pre-training the confidence intervals
+exclude reweighting effects larger than $3.7\times10^{-4}$ CRPS (Section~\ref{sec:results}).
 \item We analyse why the reweighting has no effect. The tree reference is beaten on most
 batches, so its regret is mostly zero, whereas the oracle regret is dominated by instances that
 no learner can fit from the context; difficulty is a property of the generator instance rather
@@ -426,7 +429,14 @@ Training data and test tasks are disjoint by construction.
 % src: docs/reports/2026-09-27-post-training-report.md (Setup)
 All statistics are paired and computed at the level of tasks: seeds are averaged within each
 split, the standard error is taken over tasks, and confidence intervals are 95\% $t$-intervals.
-We also report the share of tasks on which a configuration improves on its comparator. Before the
+We also report the share of tasks on which a configuration improves on its comparator. The
+comparisons form two families of hypotheses, the three uniform controls against the released
+model and the five reweighted configurations against their controls, and we adjust the
+$p$-values within each family with the procedure of \citet{holm1979}. The comparisons within a
+family share the scores of the released model or of a control and are computed on the same 16
+tasks, so they are positively correlated and the adjustment is conservative. The two comparisons
+between reweighted configurations in Table~\ref{tab:tilts} are descriptive and are not adjusted.
+Before the
 runs reported here, we validated the pipeline end to end: at learning rate 0, the path from
 checkpoint to evaluation reproduces the released model (Appendix~\ref{app:pilot}).
 
@@ -445,7 +455,8 @@ others).
 Table~\ref{tab:helps} and the upper panel of Figure~\ref{fig:forest} compare the uniform
 controls with the released model. Both regimes yield the same small gain, 0.43\% for
 post-training on real data and 0.47\% for continued pre-training, and each improves on 75\% of
-the tasks. Every uniform seed improves on validation; the best steps of the five seeds on real
+the tasks. Each comparison is significant at the 5\% level on its own, but after the Holm
+adjustment for the three comparisons all adjusted $p$-values equal 0.072. Every uniform seed improves on validation; the best steps of the five seeds on real
 data are 200, 700, 100, 100 and 200.
 % src: docs/reports/2026-10-05-wrapup-results.md, E1 diagnostics bullets
 In continued pre-training, drawing one cell per batch instead of sampling datasets directly has
@@ -456,23 +467,25 @@ $+0.00008$ (CI $[-0.00010,+0.00026]$, $p=0.355$).
 \begin{table}[t]
 \centering\small
 \caption{Uniform post-training compared with the released model. Difference in mean CRPS
-(negative is better), 16 tasks, five seeds.}
+(negative is better), 16 tasks, five seeds. $p_{\mathrm{Holm}}$ is adjusted over the three rows.}
 \label{tab:helps}
 % src: docs/reports/2026-10-05-wrapup-results.md (E1 table, E2 table, E3 table);
 %      runs/wrapup/{corpus_replay,synth_uniform,synth_cells_uniform}/
-\begin{tabular}{lrrcrr}
+\begin{tabular}{lrrcrrr}
 \toprule
-Uniform control & Diff. & \% & 95\% CI & $p$ & Tasks better \\
+Uniform control & Diff. & \% & 95\% CI & $p$ & $p_{\mathrm{Holm}}$ & Tasks better \\
 \midrule
-real data & $-0.00153$ & $-0.43\%$ & $[-0.00283,-0.00023]$ & 0.024 & 75\% \\
-synthetic prior & $-0.00164$ & $-0.47\%$ & $[-0.00321,-0.00008]$ & 0.040 & 75\% \\
-\quad uniform over cells & $-0.00156$ & $-0.44\%$ & $[-0.00300,-0.00013]$ & 0.034 & 75\% \\
+real data & $-0.00153$ & $-0.43\%$ & $[-0.00283,-0.00023]$ & 0.024 & 0.072 & 75\% \\
+synthetic prior & $-0.00164$ & $-0.47\%$ & $[-0.00321,-0.00008]$ & 0.040 & 0.072 & 75\% \\
+\quad uniform over cells & $-0.00156$ & $-0.44\%$ & $[-0.00300,-0.00013]$ & 0.034 & 0.072 & 75\% \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-The gain is small and its confidence intervals come close to zero, but with five seeds it
-confirms an earlier estimate from three seeds ($-0.49\%$, $p=0.022$ on 17 tasks).
+The gain is small and its confidence intervals come close to zero. It agrees with an earlier
+estimate from three seeds ($-0.49\%$, $p=0.022$ on 17 tasks), and all three uniform controls
+point in the same direction, but taken alone the evidence for it is moderate rather than
+conclusive.
 % src: docs/reports/2026-09-27-post-training-report.md, finding 4
 That two unrelated data sources yield the same gain suggests either that the released
 checkpoint was not trained to convergence on its own prior or that any further training with a
@@ -496,13 +509,15 @@ the interval from real data does not.}
 \subsection{Reweighting compared with matched uniform controls}\label{sec:tilts}
 
 Table~\ref{tab:tilts} compares every reweighted configuration with its uniform control. None of
-them improves on the control, and on real data the reweighting is worse. In continued
-pre-training every difference is below $10^{-4}$ CRPS and every confidence interval is at most
-$7\times10^{-4}$ wide. Interpreted as equivalence bounds, these intervals have half-widths of at
-most $3.3\times10^{-4}$ and lie within $\pm3.7\times10^{-4}$, which corresponds to 20--23\% of the
-gain of $1.6\times10^{-3}$ that uniform continued pre-training achieves over the released model.
-An effect of reweighting larger than about a quarter of that gain is therefore excluded at the
-95\% level on this test set.
+them improves on the control. On real data the reweighting is worse ($p=0.019$), but not
+significantly so after the Holm adjustment over the five comparisons ($p_{\mathrm{Holm}}=0.095$).
+In continued pre-training every difference is below $10^{-4}$ CRPS and every confidence interval
+is at most $7\times10^{-4}$ wide. Interpreted as equivalence bounds, these intervals have
+half-widths of at most $3.3\times10^{-4}$ and lie within $\pm3.7\times10^{-4}$ CRPS, that is,
+within about 0.1\% of the mean CRPS of the released model (0.3521). An effect of reweighting
+larger than $3.7\times10^{-4}$ CRPS is therefore excluded at the 95\% level on this test set. For
+comparison, the bound corresponds to 20--23\% of the point estimate of the gain of uniform
+continued pre-training ($1.6\times10^{-3}$), although that estimate is itself uncertain.
 % src: CI bounds in docs/reports/2026-10-05-wrapup-results.md (E2: [-0.00029,+0.00037]
 %      -> half-width 0.00033, max |bound| 0.00037; others smaller); uniform gain 0.00164
 %      (synth uniform - G1)
@@ -514,24 +529,25 @@ not, lie between $-0.44\%$ and $-0.47\%$ (Figure~\ref{fig:forest}).
 \caption{Reweighted configurations compared with their matched uniform controls (upper block)
 and with each other (lower block). Difference in mean CRPS, 16 tasks, five seeds except for the
 oracle dataset weights normalized per batch (three seeds). All rows except the first are from
-continued pre-training on the synthetic prior.}
+continued pre-training on the synthetic prior. $p_{\mathrm{Holm}}$ is adjusted over the five
+comparisons of the upper block; the lower block is descriptive.}
 \label{tab:tilts}
 % src: docs/reports/2026-10-05-wrapup-results.md (E1, E2, E3 tables). The dataset-level vs
 %      settings-level oracle row (E2 - E3b) is the one-off paired_task_level comparison noted
 %      under the E3 table.
 \resizebox{\linewidth}{!}{%
-\begin{tabular}{lrrcrr}
+\begin{tabular}{lrrcrrr}
 \toprule
-Comparison & Diff. & \% & 95\% CI & $p$ & Tasks better \\
+Comparison & Diff. & \% & 95\% CI & $p$ & $p_{\mathrm{Holm}}$ & Tasks better \\
 \midrule
-real data: GBDT regret weights vs uniform & $+0.00091$ & $+0.26\%$ & $[+0.00017,+0.00165]$ & 0.019 & 38\% \\
-oracle dataset weights, running $\hat Z$, vs uniform & $+0.00004$ & $+0.01\%$ & $[-0.00029,+0.00037]$ & 0.793 & 62\% \\
-oracle dataset weights, per batch, vs uniform & $+0.00001$ & $+0.00\%$ & $[-0.00030,+0.00032]$ & 0.942 & 62\% \\
-oracle cell weights vs uniform over cells & $-0.00002$ & $-0.01\%$ & $[-0.00021,+0.00017]$ & 0.819 & 56\% \\
-GBDT cell weights vs uniform over cells & $-0.00002$ & $-0.01\%$ & $[-0.00017,+0.00012]$ & 0.758 & 50\% \\
+real data: GBDT regret weights vs uniform & $+0.00091$ & $+0.26\%$ & $[+0.00017,+0.00165]$ & 0.019 & 0.095 & 38\% \\
+oracle dataset weights, running $\hat Z$, vs uniform & $+0.00004$ & $+0.01\%$ & $[-0.00029,+0.00037]$ & 0.793 & 1.000 & 62\% \\
+oracle dataset weights, per batch, vs uniform & $+0.00001$ & $+0.00\%$ & $[-0.00030,+0.00032]$ & 0.942 & 1.000 & 62\% \\
+oracle cell weights vs uniform over cells & $-0.00002$ & $-0.01\%$ & $[-0.00021,+0.00017]$ & 0.819 & 1.000 & 56\% \\
+GBDT cell weights vs uniform over cells & $-0.00002$ & $-0.01\%$ & $[-0.00017,+0.00012]$ & 0.758 & 1.000 & 50\% \\
 \midrule
-cell weights: oracle vs GBDT regret & $+0.00000$ & $+0.00\%$ & $[-0.00025,+0.00025]$ & 0.993 & 62\% \\
-oracle regret: dataset weights vs cell weights & $-0.00002$ & n/a & $[-0.00024,+0.00020]$ & 0.859 & 50\% \\
+cell weights: oracle vs GBDT regret & $+0.00000$ & $+0.00\%$ & $[-0.00025,+0.00025]$ & 0.993 & n/a & 62\% \\
+oracle regret: dataset weights vs cell weights & $-0.00002$ & n/a & $[-0.00024,+0.00020]$ & 0.859 & n/a & 50\% \\
 \bottomrule
 \end{tabular}}
 \end{table}
@@ -540,7 +556,8 @@ oracle regret: dataset weights vs cell weights & $-0.00002$ & n/a & $[-0.00024,+
 
 \paragraph{Post-training on real data.} The regret reweighting still improves on the released
 model, but by less than uniform training ($-0.18\%$, $p=0.034$), and it is worse than its
-uniform control by 0.26\% ($p=0.019$), improving on only 38\% of the tasks.
+uniform control by 0.26\% ($p=0.019$, $p_{\mathrm{Holm}}=0.095$), improving on only 38\% of the
+tasks.
 % src: docs/reports/2026-10-05-wrapup-results.md (E1 table)
 The weights are the only difference between the two configurations, and they are rarely active:
 the two seeds with dense logging are reweighted on 20.3\% and 18.4\% of steps, with a mean
@@ -772,8 +789,8 @@ active and $\hat k$ revealed this within the first 20 steps, and we recommend th
 for any objective with running importance weights.
 
 \paragraph{Implications for post-training.} For a strong released model, uniform post-training in
-either regime is a reliable, if modest, improvement and the baseline that any targeted scheme has
-to beat. On small IID regression tasks, the released model loses to CatBoost on only about 10\% of
+either regime gives a modest improvement of consistent sign, and it is the baseline that any
+targeted scheme has to beat. On small IID regression tasks, the released model loses to CatBoost on only about 10\% of
 evaluated splits, so there is little for a targeted scheme to find. The share of losses is about
 25\% on small tasks with temporal or grouped structure and about 50\% on large tasks whose
 context must be truncated (Appendix~\ref{app:panels}). These regimes are where self-regret at a
@@ -795,9 +812,12 @@ the released model.
 % src (limitations): docs/reports/2026-10-05-wrapup-results.md (Limitations)
 
 The effects are small. The uniform gain is about 0.45\%, with confidence intervals that come
-close to zero, and the results of continued pre-training exclude reweighting effects larger than
-about a quarter of that gain (interval bounds within $\pm3.7\times10^{-4}$ CRPS) on this test set
-only. The account in Section~\ref{sec:analysis} is the explanation best supported by our data, not
+close to zero and $p$-values that exceed 0.05 after the Holm adjustment, so the gain rests on the
+consistent sign of three correlated comparisons rather than on any single significant test. The
+results of continued pre-training exclude reweighting effects larger than $3.7\times10^{-4}$ CRPS
+on this test set only. The $p$-values are from $t$-tests over 16 tasks; the comparison script
+also reports a Wilcoxon signed-rank test and bootstrap intervals as checks that do not assume
+normality, which we have not yet included here. The account in Section~\ref{sec:analysis} is the explanation best supported by our data, not
 a demonstrated cause: the effect of the weights may fade in short runs with low learning rates,
 and no positive control shows that any reweighting changed a measurable quantity such as the
 held-out loss per cell. Several diagnostics are also incomplete, owing to partial logging, heavy
@@ -812,8 +832,9 @@ worst case of a KL-regularized robust objective, the idea leads to an exponentia
 exact gradient under fixed weights, and we estimated this tilt in three ways with two references.
 In a controlled evaluation of TabICL-v2 regression with five seeds and matched uniform controls,
 uniform post-training improved the released model by about 0.45\% CRPS on both real and
-synthetic data, while no reweighting added to this gain; in continued pre-training the
-confidence intervals exclude effects larger than about a quarter of it. Our analysis attributes
+synthetic data, a gain of consistent sign that does not reach significance after correction for
+multiple comparisons, while no reweighting added to it; in continued pre-training the confidence
+intervals exclude reweighting effects larger than $3.7\times10^{-4}$ CRPS. Our analysis attributes
 the null result to the rewards rather than to the estimators. The tree reference is beaten on
 most batches, and the oracle reference rewards instances that no learner can fit from the
 context, with difficulty determined by the generator instance rather than by its
@@ -916,6 +937,11 @@ a second. \emph{ICLR}, 2023.
 N.~Hollmann et al.
 Accurate predictions on small data with a tabular foundation model.
 \emph{Nature}, 637:319--326, 2025.
+
+\bibitem[{Holm(1979)}]{holm1979}
+S.~Holm.
+A simple sequentially rejective multiple test procedure.
+\emph{Scandinavian Journal of Statistics}, 6(2):65--70, 1979.
 
 \bibitem[{Hu and Hong(2013)}]{hu2013kl}
 Z.~Hu, L.~J.~Hong.
