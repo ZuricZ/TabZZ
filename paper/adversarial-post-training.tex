@@ -72,7 +72,10 @@ that is likewise not significant after correction. Training logs and three probe
 that neither reference supplies a usable signal. The released model beats the tree reference on
 most batches, and the oracle regret is concentrated on nearly noiseless functions that no
 learner we tested can fit from the context, a property of individual generator instances rather
-than of the hyperparameters that a reweighting over settings can control.
+than of the hyperparameters that a reweighting over settings can control. The same probes
+suggest that about a fifth of the instances drawn from the TabICL-v2 prior are of this kind,
+which implies that part of the pre-training budget is spent on data from which no learner can
+benefit.
 \end{abstract}
 % src (abstract numbers): docs/reports/2026-10-05-wrapup-results.md (E1, E2, E3 tables;
 % Summary items 1-5); equivalence bound: Section 5.2 comments; probes: Section 6 comments.
@@ -136,7 +139,9 @@ exclude reweighting effects larger than $3.7\times10^{-4}$ CRPS (Section~\ref{se
 \item We analyse why the reweighting has no effect. The tree reference is beaten on most
 batches, so its regret is mostly zero, whereas the oracle regret is dominated by instances that
 no learner can fit from the context; difficulty is a property of the generator instance rather
-than of its hyperparameters (Section~\ref{sec:analysis}).
+than of its hyperparameters (Section~\ref{sec:analysis}). As a consequence for the prior itself,
+about a fifth of its instances appear to be nearly noiseless functions that remain unlearnable
+with four times more data (Section~\ref{sec:discussion}).
 \item We document a failure of running importance weight normalizers: unless the weights are
 truncated before the normalizer is updated, a single batch can reduce the effective learning
 rate by two orders of magnitude (Section~\ref{sec:what}).
@@ -581,7 +586,7 @@ the mean effective sample size was 0.61--0.62. The weights nevertheless remained
 with $\hat k>0.7$ on 19--61\% of logged steps depending on the seed (Table~\ref{tab:e2diag}).
 % src: docs/reports/2026-10-05-wrapup-results.md (E2 weight-diagnostics table and bullets)
 
-The truncation was necessary. Figure~\ref{fig:e2} in Appendix~\ref{app:diag} compares it with our
+The truncation was necessary. Figure~\ref{fig:e2} compares it with our
 first implementation, which capped only the returned weights. In that run, a single batch with
 high regret raised $\log\hat Z$ from 0.96 to 5.71 within eight steps. Thereafter the largest
 weight in each batch fell to 0.036--0.07 of the uniform weight and the weighted training loss
@@ -592,6 +597,23 @@ two orders of magnitude. The tail diagnostic detected the problem: $\hat k$ had 
 %      runs/wrapup/synth_oracle_tilt_rn/logs/s0_train_untruncated_z.log (attempt 2, steps 1-57:
 %      step 25 loss=0.0050 w_max=0.0356, step 17 khat=1.0601) vs lr1e-06_g0.003_s0_train.log
 %      (step 25 loss=0.4927 w_max=3.5052)
+The failure is silent in the sense that matters for practice: the run continues, the loss
+decreases faster than in a healthy run, and nothing crashes. Only the diagnostics of the weights
+reveal that the optimizer has effectively stopped learning.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figs/normalizer_trace.pdf}
+\caption{Running normalizer of the oracle dataset weights, seed 0, first 200 steps. Blue: the
+truncated normalizer used for all reported results. Orange: the first implementation, which
+capped only the returned weights; it saw the same batches and was stopped deliberately at step
+57. At step 17 a single batch with high regret raises $\log\hat Z$ from 0.96 to 5.71, and every
+subsequent $w_{\max}$ falls to 0.036--0.07 of the uniform weight. Truncation before the update
+(Lemma~\ref{lem:trunc}) keeps $\log\hat Z$ close to 1.}
+\label{fig:e2}
+% src: paper/figs/make_figs.py reading runs/wrapup/synth_oracle_tilt_rn/logs/
+%      lr1e-06_g0.003_s0_train.log and s0_train_untruncated_z.log (attempt 2)
+\end{figure}
 
 \paragraph{Cell weights.} Both cell weightings match the uniform control over cells, each other,
 and the oracle dataset weights (Table~\ref{tab:tilts}). The last of these comparisons changes the
@@ -782,6 +804,25 @@ $R^2\le0.22$ from the hyperparameters, a reweighting over settings or cells cont
 difficulty. Instance replay, which retains SCM instances found to be hard but learnable and
 draws new datasets from them, would act at the level at which difficulty resides.
 
+\paragraph{A property of the prior.} The probes also say something about the TabICL-v2 prior
+that does not depend on post-training. In the learnability probe, 80\% of the instances in the
+hardest quartile keep more than 80\% of their gap when the context grows from 512 to 2,048 rows,
+so about one fifth of all sampled instances (40 of 200) are hard and remain hard. In the hardness
+probe, the oracle explains a median of 99.8\% of the target variance in the hardest quartile,
+while the median $R^2$ of every learner we tested is at most 0.033. Such instances are nearly
+deterministic functions of the causes that look like noise from the observed features at these
+sample sizes. A model trained on them can at best learn to predict the marginal distribution of
+the target, so a share of the pre-training budget of this magnitude may be spent on data that
+cannot improve the model. This suggests a cheap intervention in the opposite direction to the
+one tested here: rather than up-weighting instances with high oracle regret, filter or down-weight
+those whose gap does not shrink with more context, and measure whether pre-training or continued
+pre-training on the filtered prior reaches the same quality with less compute. The estimate
+comes from single runs of two probes on 200 and 400 instances and from one model, so the share
+of one fifth is indicative rather than precise.
+% src: experiments/paper1/RESULTS.md probe entry (learnability: hardest quartile 50 instances,
+%      80% keep >80% of gap at n=2048 -> 40/200; hardness: Q4 median orc_r2 0.998, rf_r2 0.033,
+%      knn_r2 -0.007, lin_r2 0.004, icl_r2 0.024)
+
 \paragraph{The role of the estimator.} All estimators lead to the same conclusion, yet the
 truncation was necessary for correctness: without it, a single batch silently reduces the
 learning rate by two orders of magnitude. Logging $\log\hat Z$, the rate at which the cap is
@@ -838,7 +879,9 @@ intervals exclude reweighting effects larger than $3.7\times10^{-4}$ CRPS. Our a
 the null result to the rewards rather than to the estimators. The tree reference is beaten on
 most batches, and the oracle reference rewards instances that no learner can fit from the
 context, with difficulty determined by the generator instance rather than by its
-hyperparameters. Future work on targeted post-training should therefore use rewards that measure
+hyperparameters. The same probes suggest that about a fifth of the prior's instances cannot be
+learned from the context at all, which makes filtering them a direct test for future work. Future
+work on targeted post-training should therefore use rewards that measure
 the improvable part of the loss, such as self-regret or learning progress, apply them at the level
 of instances, and include a positive control that verifies the reweighting changes the targeted
 data before its effect on held-out tasks is assessed.
@@ -1263,19 +1306,6 @@ compared with 0.49 on the same batch.
 % src: docs/reports/2026-10-05-wrapup-results.md (E2 weight-diagnostics table and bullets;
 %      "The untruncated run")
 
-\begin{figure}[ht]
-\centering
-\includegraphics[width=\linewidth]{figs/normalizer_trace.pdf}
-\caption{Running normalizer of the oracle dataset weights, seed 0, first 200 steps. Blue: the
-truncated normalizer used for all reported results. Orange: the first implementation, which
-capped only the returned weights; it saw the same batches and was stopped deliberately at step
-57. At step 17 a single batch with high regret raises $\log\hat Z$ from 0.96 to 5.71, and every
-subsequent $w_{\max}$ falls to 0.036--0.07 of the uniform weight. Truncation before the update
-(Lemma~\ref{lem:trunc}) keeps $\log\hat Z$ close to 1.}
-\label{fig:e2}
-% src: paper/figs/make_figs.py reading runs/wrapup/synth_oracle_tilt_rn/logs/
-%      lr1e-06_g0.003_s0_train.log and s0_train_untruncated_z.log (attempt 2)
-\end{figure}
 
 \begin{table}[ht]
 \centering\small

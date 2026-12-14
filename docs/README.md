@@ -16,7 +16,8 @@ It was built from [`design/2026-10-04-wrapup-analysis-paper-design.md`](design/2
 records the 2026-09-24 audit and the bug-fix list. **It supersedes every earlier D1 result.**
 
 **Separate follow-up:** [`reports/2026-10-02-martingale-gap-report.md`](reports/2026-10-02-martingale-gap-report.md)
-(TabICL-v2 is not a martingale under predictive resampling).
+(TabICL-v2 is not a martingale under predictive resampling), written up as a short paper in
+`paper/martingale-gap/martingale-gap.tex` (and `.pdf`, December 2026).
 
 Other places that hold docs:
 - `paper/adversarial-post-training.tex` is the paper (analysis paper, current).

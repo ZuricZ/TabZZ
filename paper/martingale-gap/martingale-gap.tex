@@ -1,0 +1,316 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{amssymb,amsmath}
+\usepackage{booktabs}
+\usepackage{url}
+\usepackage[round,authoryear]{natbib}
+\usepackage{microtype}
+\usepackage{hyperref}
+\hypersetup{colorlinks,linkcolor=[rgb]{0.1,0.25,0.55},citecolor=[rgb]{0.1,0.25,0.55},urlcolor=[rgb]{0.1,0.25,0.55}}
+\setlength{\emergencystretch}{3em}
+% Short paper written 2026-12 from docs/reports/2026-10-02-martingale-gap-report.md, which is the
+% source of every number (each carries a "src:" comment). Probe: experiments/paper1/martingale_probe.py.
+% Raw results: runs/martingale/ (run 1), runs/martingale2/ (run 2), runs/martingale_ampoff/
+% (AMP-off rerun); all gitignored. Bibliography entries marked "verify" were not checked against
+% the source.
+
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\TV}{\mathrm{TV}}
+
+\title{The Predictive Distribution of TabICL-v2 Is Not a Martingale}
+\author{Zan Zuric}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+A Bayesian predictive distribution is a martingale under predictive resampling: if a new row is
+drawn from the predictive itself and appended to the context, the updated predictive equals the
+current one on average. Prior-data fitted networks are trained to approximate Bayesian
+predictives, and recent methods that derive uncertainty from them through martingale posteriors
+assume that this property holds. We measure how far the regression predictive of the released
+TabICL-v2 departs from it on 14 real regression tasks, with a conjugate Bayesian linear model as
+an exactly coherent control. The departure, measured as the total variation between the current
+predictive and the average of its resampled updates, exceeds the control on every task and every
+context size, and it grows over successive resampling steps. Its cost for ordinary prediction is
+small: averaging over resampled contexts improves CRPS by about 1\% at 64 rows and not at all from
+256 rows upwards, and the per-query departure does not indicate which queries are predicted
+poorly. With the default settings, most of the measured departure at 1,024 rows is caused by
+rounding in mixed-precision arithmetic; with full precision it decreases with the context size but
+remains 10 to 25 times above the control. Methods that chain the model's own predictions over many
+steps, such as martingale posteriors and autoregressive generation of rows, should therefore not
+assume coherence, and at large contexts they should disable mixed precision.
+\end{abstract}
+
+\section{Introduction}
+
+Prior-data fitted networks (PFNs) are transformers trained on datasets drawn from a prior over
+data-generating processes, so that a forward pass over the context of a new dataset approximates
+the posterior predictive distribution under that prior \citep{muller2022pfn}. TabPFN
+\citep{hollmann2025tabpfn2} and TabICL \citep{tabiclv2} apply this approach to tabular data. If a
+PFN were an exact Bayesian predictive for some prior, it would satisfy a coherence property: its
+predictions would be a martingale under predictive resampling \citep{fong2023martingale}. This
+property is what makes martingale posteriors possible, in which uncertainty about a functional of
+the data distribution is obtained by repeatedly extending the observed data with draws from the
+predictive and recomputing the functional. Martingale posteriors have recently been built on top
+of PFNs \citep{nagler2025mp,ng2026tabmgp}, and \citet{falck2024icl} used the same property to test
+whether in-context learning in large language models is Bayesian.
+
+A PFN is trained only to approximate the predictive at each context separately, so there is no
+guarantee that its predictions across contexts fit together. We therefore measure the martingale
+gap of the regression predictive of the released TabICL-v2 directly. A gap of zero would not imply
+that the model is accurate, since any coherent rule corresponds to some prior, possibly a poor
+one. The gap is instead a label-free measure of how far the model is from behaving like any
+Bayesian predictive at all. Related work by \citet{klotergens2026} tests consistency under
+marginalization across columns; we test the row-wise martingale property, which is the one that
+martingale posteriors rely on.
+
+We find that TabICL-v2 is not a martingale. The gap exceeds that of an exactly coherent control
+on every task and grows with the number of resampling steps. It costs little for ordinary
+prediction, and it does not flag poorly predicted queries. At large contexts most of the measured
+gap is caused by mixed-precision arithmetic, which matters for anyone who builds on the model's
+predictive in chained computations.
+
+\section{The martingale property and its measurement}
+
+Let $F_n(y\mid x;D_n)$ denote the predictive distribution of a rule given a context $D_n$ of $n$
+rows. Predictive resampling draws a new row by taking $x'$ from the context rows and
+$y'\sim F_n(\cdot\mid x')$, appends $(x',y')$ to the context, and predicts again. A Bayesian
+predictive satisfies, for every query $x^*$,
+\begin{equation}\label{eq:mart}
+F_n(y\mid x^*)=\E\big[F_{n+1}(y\mid x^*;D_n\cup\{(x',y')\})\big],
+\end{equation}
+and by iteration $F_n=\E[F_{n+j}]$ for every number of steps $j$ \citep{fong2023martingale}.
+
+\paragraph{Gap statistic.} For each query we run $M=64$ independent resampling chains of $k=10$
+steps and form the mixture $\bar F_j$, the average over chains of the predictive after $j$ steps.
+The gap at step $j$ is the total variation distance between $F_n$ and $\bar F_j$ on 20 bins of
+equal probability under $F_n$, following the binning of \citet{klotergens2026}. Under exact
+coherence this distance is zero up to Monte Carlo and discretization error. We also record, for
+each query, the shift of the mean of $\bar F_j$ relative to $F_n$, standardized by its Monte Carlo
+standard error across chains, and count a shift as significant when $|t|>2.64$.
+
+\paragraph{Control.} To calibrate the Monte Carlo and discretization floor of every statistic, we
+run the same pipeline with a conjugate Bayesian linear regression with a normal inverse gamma
+prior, which is an exact martingale.
+
+\paragraph{Effect on prediction.} We ask two further questions. First, whether the averaged
+predictive $\bar F_j$ is more accurate than $F_n$ on the true query targets, measured by CRPS
+\citep{gneiting2007}. Since CRPS is convex in the predictive distribution, averaging a finite
+number of chains inflates the CRPS of the mixture by a term of order $1/M$, which we remove.
+Second, whether queries with a large gap are those that are predicted poorly, measured by the
+Spearman correlation within each context between the per-query gap and the per-query error.
+% src: experiments/paper1/martingale_probe.py (module docstring: tv, drift, t, dcrps, rho_crps,
+%      rho_pit; frac_t threshold 2.64)
+
+\section{Setup}
+
+We use 14 IID regression tasks of the BeyondArena collection. Tasks with more than 200 features
+are excluded because repeated refitting on them is limited by the CPU
+(\texttt{qsar\_tid\_11} and \texttt{santander\_transaction\_value}). Contexts have
+$n\in\{64,256,1024\}$ rows, with three random contexts for each $n$ and 128 held-out query rows.
+The model is the released \texttt{TabICLRegressor} with an ensemble of eight members, a fixed seed
+and deterministic inference, predicting 999 quantiles. Not every task enters at every context size:
+the Wilcoxon tests below use 14 tasks at $n=64$, 12 at $n=256$ and 5 at $n=1024$.
+% src: docs/reports/2026-10-02-martingale-gap-report.md (Setup; Run 1 bullets)
+
+\section{Results}
+
+\subsection{TabICL-v2 has a martingale gap}
+
+Table~\ref{tab:tv} reports the median gap over tasks. TabICL-v2 exceeds the control on every task
+and at every context size (Wilcoxon signed-rank test, $p=10^{-4}$ at $n=64$ over 14 tasks and
+$p=5\cdot10^{-4}$ at $n=256$ over 12 tasks; at $n=1024$, five of five tasks). At 64 and 256 rows the
+gap grows by a factor of four to five over ten steps, so the departures accumulate along a chain
+rather than averaging out. For a single query, the mean of the predictive moves significantly on
+40 to 65\% of queries, compared with about 1\% for the control. Averaged over queries the shift is
+about zero: each query drifts in its own direction, without an overall bias. The largest gaps occur
+on tasks with skewed or nearly discrete targets (\texttt{wine\_quality}, \texttt{forest\_fires} and
+\texttt{healthcare\_insurance\_expenses}), with a total variation of 0.10 to 0.15 after ten steps.
+% src: docs/reports/2026-10-02-martingale-gap-report.md (Run 1 table and bullets)
+
+\begin{table}[t]
+\centering\small
+\caption{Median over tasks of the total variation between $F_n$ and the average of its resampled
+updates $\bar F_j$, after one and after ten steps. The row with mixed precision disabled is the
+clean measurement at $n=1024$ (Section~\ref{sec:amp}).}
+\label{tab:tv}
+% src: docs/reports/2026-10-02-martingale-gap-report.md (Run 1 table)
+\begin{tabular}{lrrrr}
+\toprule
+& \multicolumn{2}{c}{TabICL-v2} & \multicolumn{2}{c}{Control} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+Context size & Step 1 & Step 10 & Step 1 & Step 10 \\
+\midrule
+$n=64$ & 0.017 & 0.064 & 0.002 & 0.006 \\
+$n=256$ & 0.006 & 0.028 & 0.0006 & 0.0015 \\
+$n=1024$, default settings & 0.018 & 0.023 & 0.0001 & 0.0003 \\
+$n=1024$, mixed precision disabled & 0.0025 & 0.0135 & 0.0001 & 0.0003 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{The gap costs little for prediction}
+
+Table~\ref{tab:crps} compares the CRPS of the averaged predictive with that of $F_n$. At 64 rows
+averaging over ten resampling steps lowers CRPS by a median of 1.1\% and helps on 13 of 14 tasks,
+with gains of up to about 2.4\% on the least coherent tasks; across tasks, the gap and the change in
+CRPS have a Spearman correlation of $-0.37$. From 256 rows upwards there is no consistent effect.
+The control shows no change at any size.
+% src: docs/reports/2026-10-02-martingale-gap-report.md (Run 2 (a) table and text)
+
+\begin{table}[t]
+\centering\small
+\caption{Median relative change in CRPS of the averaged predictive $\bar F_j$ against $F_n$
+(negative means that averaging helps), with the bias from the finite number of chains removed.}
+\label{tab:crps}
+% src: docs/reports/2026-10-02-martingale-gap-report.md (Run 2 (a) table)
+\begin{tabular}{lrrrr}
+\toprule
+Context size & Step 1 & Step 10 & Tasks improved at step 10 & Wilcoxon $p$ at step 10 \\
+\midrule
+$n=64$ & $-0.2\%$ & $-1.1\%$ & 13 of 14 & 0.003 \\
+$n=256$ & $0.0\%$ & $+0.2\%$ & 5 of 12 & 0.08 \\
+$n=1024$ & about 0 & about 0 & 2 of 5 & 1 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The gap is also not a useful indicator of error. Within each context, the Spearman correlation
+between the gap of a query and its error is about $\pm0.05$, the same as for the control, whether
+the error is measured as CRPS divided by the predictive standard deviation or as the distance of
+the probability integral transform from one half. At $n=1024$ the correlation with CRPS is
+negative, at about $-0.2$.
+% src: docs/reports/2026-10-02-martingale-gap-report.md (Run 2 (b))
+
+\subsection{At large contexts the gap is mostly numerical}\label{sec:amp}
+
+The gap at $n=1024$ behaves differently from the gap at smaller contexts: it is already large
+after one step and barely grows (Table~\ref{tab:tv}). The reason is that \texttt{TabICLRegressor}
+enables automatic mixed precision once the context has at least 1,024 rows or at least 60
+features. Each refit then carries independent rounding error, which widens the average over chains
+relative to $F_n$ at the first step without accumulating. Table~\ref{tab:amp} isolates the effect
+on one task: disabling mixed precision at $n=1024$ removes about 80\% of the one-step gap, and
+enabling it at $n=256$ roughly doubles the gap.
+% src: docs/reports/2026-10-02-martingale-gap-report.md (Check 4 text and table)
+
+\begin{table}[t]
+\centering\small
+\caption{One-step total variation on \texttt{airfoil\_self\_noise} (two contexts, 16 chains) with
+mixed precision disabled and enabled. The default setting at each size is marked.}
+\label{tab:amp}
+% src: docs/reports/2026-10-02-martingale-gap-report.md (Check 4 table)
+\begin{tabular}{lrr}
+\toprule
+Context size & Mixed precision off & Mixed precision on \\
+\midrule
+$n=1024$ & 0.002 & 0.011 (default) \\
+$n=256$ & 0.004 (default) & 0.007 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+We therefore repeated the full measurement at $n=1024$ with mixed precision disabled (five tasks,
+three contexts each, 64 chains). The median one-step gap falls from 0.018 to 0.0025 and grows by a
+factor of about five over ten steps to 0.0135, the same pattern as at smaller contexts. It still
+exceeds the control (0.0001 to 0.0003) on all five tasks. Without the rounding error, the one-step
+gap decreases steadily with the context size, from 0.017 at 64 rows to 0.006 at 256 and 0.0025 at
+1,024. The least coherent tasks are again \texttt{healthcare\_insurance\_expenses} and
+\texttt{wine\_quality}, with a gap of 0.07 and 0.06 after ten steps. The CRPS of the mixture is
+unchanged, and the per-query gap still does not indicate poorly predicted queries. The results at
+64 and 256 rows are unaffected, because those contexts ran without mixed precision: every included
+task has fewer than 60 features.
+% src: docs/reports/2026-10-02-martingale-gap-report.md (Full rerun with AMP off)
+
+\section{Discussion}
+
+\paragraph{Ordinary prediction.} The gap costs at most about 1\% CRPS, and only for contexts of
+around 64 rows. Averaging over resampled contexts recovers that loss, at about 64 times the
+compute, which is rarely worthwhile.
+
+\paragraph{Chained computations.} Martingale posteriors and the autoregressive generation of rows
+apply the model's predictive repeatedly. Because the departures accumulate from step to step,
+such methods rest on a predictive that slowly drifts, and their uncertainty estimates may be
+miscalibrated. We have not tested this. The natural test runs chains of hundreds of steps on
+synthetic data with a known functional and checks the coverage of the resulting credible
+intervals.
+
+\paragraph{Numerical precision.} Mixed precision alone produces a gap comparable to the modelling
+gap at 256 rows. Any use of TabICL-v2 in a martingale posterior at contexts of 1,024 rows or more
+should set \texttt{use\_amp=False}.
+
+\paragraph{Limitations.} We study one model, regression only, and contexts of at most 1,024 rows.
+Fewer tasks enter at larger contexts (five at 1,024 rows), the chains have only ten steps, and the
+mixed-precision check on a single task uses only 16 chains. The gap is measured on 20 bins of
+equal probability, so finer departures in the tails are not resolved.
+
+\section{Conclusion}
+
+The regression predictive of TabICL-v2 is not a martingale under predictive resampling. The
+departure is small at large contexts once mixed precision is disabled, but it exceeds an exactly
+coherent control on every task, and it accumulates over resampling steps. It has little effect on
+single predictions and does not identify poorly predicted queries. Its importance lies in methods
+that assume coherence over long chains, which should measure the gap for their model and setting
+and disable mixed precision at large contexts.
+
+\paragraph{Code.} The probe is \texttt{experiments/paper1/martingale\_probe.py} in the project
+repository, and the full results are summarized in
+\texttt{docs/reports/2026-10-02-martingale-gap-report.md}.
+
+\begin{thebibliography}{10}
+\itemsep2pt
+
+\bibitem[{Falck et~al.(2024)}]{falck2024icl}
+F.~Falck, Z.~Wang, C.~Holmes.
+Is in-context learning in large language models Bayesian? A martingale
+perspective. \emph{ICML}, 2024.
+
+\bibitem[{Fong et~al.(2023)}]{fong2023martingale}
+E.~Fong, C.~Holmes, S.~G.~Walker.
+Martingale posterior distributions. \emph{Journal of the Royal Statistical
+Society, Series B}, 85(5), 2023.
+
+\bibitem[{Gneiting and Raftery(2007)}]{gneiting2007}
+T.~Gneiting, A.~E.~Raftery.
+Strictly proper scoring rules, prediction, and estimation.
+\emph{JASA}, 102(477):359--378, 2007.
+
+\bibitem[{Hollmann et~al.(2025)}]{hollmann2025tabpfn2}
+N.~Hollmann et al.
+Accurate predictions on small data with a tabular foundation model.
+\emph{Nature}, 637:319--326, 2025.
+
+% verify: title and venue not checked against the source
+\bibitem[{Kl\"otergens et~al.(2026)}]{klotergens2026}
+Kl\"otergens et al.
+Marginalization consistency of tabular foundation models across columns.
+arXiv:2608.06004, 2026.
+
+\bibitem[{M\"uller et~al.(2022)}]{muller2022pfn}
+S.~M\"uller, N.~Hollmann, S.~Pineda, J.~Grabocka, F.~Hutter.
+Transformers can do Bayesian inference. \emph{ICLR}, 2022.
+
+% verify: title not checked against the source
+\bibitem[{Nagler and R\"ugamer(2025)}]{nagler2025mp}
+T.~Nagler, D.~R\"ugamer.
+Uncertainty quantification for prior-fitted networks using martingale
+posteriors. 2025.
+
+% verify: title not checked against the source
+\bibitem[{Ng et~al.(2026)}]{ng2026tabmgp}
+Ng et al.
+TabMGP: martingale posteriors with tabular foundation models.
+\emph{ICML}, 2026.
+
+\bibitem[{Qu et~al.(2026)}]{tabiclv2}
+J.~Qu, D.~Holzm\"uller, G.~Varoquaux, M.~Le~Morvan.
+TabICLv2: A better, faster, scalable, and open tabular foundation model.
+\emph{ICML}, 2026. arXiv:2602.11139.
+
+\end{thebibliography}
+
+\end{document}

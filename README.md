@@ -41,7 +41,7 @@ The reweighting had no effect because neither reference gives a useful signal. T
 | `src/tabzz/` | Library: adapters around the vendored TabICL (`adapters/`), CRPS loss and monotone quantile head (`losses/`), priors, regret references and tilt estimators (`priors/`), training loop and post-training schemes (`training/`), evaluation and paired statistics (`eval/`) |
 | `experiments/paper1/` | Experiment harness: named configs (`configs.py`), single runs (`run_experiment.py`), the train, evaluate and compare driver (`g2_sweep.py`), the oracle probes, and the experiment log (`RESULTS.md`) |
 | `docs/` | Design specs, plans, reviews and result reports, indexed in `docs/README.md` |
-| `paper/` | The writeup (`adversarial-post-training.tex` and `.pdf`) and its figure script (`figs/make_figs.py`) |
+| `paper/` | The writeup (`adversarial-post-training.tex` and `.pdf`), its figure script (`figs/make_figs.py`), a short companion paper on the martingale gap of TabICL-v2 (`martingale-gap/`), and archived earlier versions (`archive/`) |
 | `tests/` | Unit tests, CPU only |
 | `third_party/tabicl/` | Vendored TabICL (git subtree), never edited; only `src/tabzz/adapters/` imports from it |
 
