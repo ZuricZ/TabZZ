@@ -34,6 +34,10 @@ Post-training gives the same small gain from real or synthetic data. In continue
 
 The reweighting had no effect because neither reference gives a useful signal. The released model beats the tree reference on most batches (about 80% of logged steps have zero clamped regret on real data), so the GBDT regret is mostly zero, and the small remainder pushes the temperature to values where the weights follow noise. The oracle regret is positive on almost every dataset, but the oracle is unattainable: its advantage lies in nearly noiseless functions that no learner, TabICL included, can fit from the context, and these instances stay hard even with four times more rows. Difficulty is a property of individual generator instances (intra-class correlation 0.96), and the generator hyperparameters explain only about a fifth of it, so a reweighting over settings cannot reach it either. A useful signal would need a reference the model can actually attain, applied at the level of instances. One engineering lesson also came out of it: a running importance-weight normalizer must truncate before it updates, or a single batch can silently cut the learning rate by two orders of magnitude.
 
+## Companion result: the martingale gap
+
+A Bayesian predictive is a martingale under predictive resampling: appending a row drawn from the predictive itself leaves the predictive unchanged on average. Martingale-posterior methods built on PFNs assume this property. We measured it for the released TabICL-v2 on 14 BeyondArena regression tasks, with a conjugate Bayesian linear model as an exactly coherent control. The gap, measured as the total variation between the current predictive and the average of its resampled updates, exceeds the control on every task and context size, and it grows over successive resampling steps. It costs little for ordinary prediction: averaging over resampled contexts improves CRPS by about 1% at 64 rows and not at all from 256 rows upwards. With the default settings, most of the gap at 1,024 rows comes from mixed-precision rounding; with full precision it remains 10 to 25 times above the control. Methods that chain the model's own predictions over many steps should therefore not assume coherence, and should disable mixed precision at large contexts. Details are in the short paper [`paper/martingale-gap/martingale-gap.pdf`](paper/martingale-gap/martingale-gap.pdf).
+
 ## Repository layout
 
 | Path | Contents |
@@ -80,5 +84,13 @@ python -m experiments.paper1.g2_sweep --config s_synth_oracle_tilt_rn --lrs 1e-6
 ```
 
 The remaining configurations are `s_synth_oracle_tilt_full` (oracle dataset weights normalized per batch, three seeds), `s_synth_cells_uniform` (uniform over cells, the control for the cell weights), `s_synth_rtfm_gbdt` and `s_synth_rtfm_oracle` (cell weights). Any two finished runs can be compared with `experiments/paper1/compare_arms.py`; pass `--exclude-tasks 31` to reproduce the 16-task numbers of the writeup. `python paper/figs/make_figs.py` regenerates the figures (the forest plot from hard-coded results, the other two from the run logs when they are present).
+
+**Martingale gap.** `experiments/paper1/martingale_probe.py` runs the probe for TabICL-v2 and the Bayesian linear control. Work is split over shards that can run in parallel; `--report` aggregates them, and `--amp off` gives the full-precision measurement.
+
+```bash
+python -m experiments.paper1.martingale_probe --out runs/martingale --shard 0 --num-shards 4   # likewise shards 1 to 3
+python -m experiments.paper1.martingale_probe --out runs/martingale --report
+python -m experiments.paper1.martingale_probe --out runs/martingale_ampoff --ctx 1024 --amp off
+```
 
 Results reported in the writeup come from `docs/reports/2026-10-05-wrapup-results.md`; every number in the LaTeX source carries a comment naming its source.
