@@ -22,6 +22,7 @@ Other places that hold docs:
 - `paper/adversarial-post-training.tex` is the paper (analysis paper, current).
 - `experiments/paper1/RESULTS.md` is the experiment log (its opening paragraph says which sections are valid after the audit).
 - `paper/archive/2026-10-04-v1/` is the pre-wrap-up draft (method/theory paper, no experiments), frozen before the analysis-paper rewrite.
+- `paper/archive/2026-10-05-v2/` is the October 2026 analysis paper (same results as the current version), frozen before the December 2026 rewrite for academic style.
 
 ## Layout
 
