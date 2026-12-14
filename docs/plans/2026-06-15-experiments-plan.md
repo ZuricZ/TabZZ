@@ -27,8 +27,8 @@ and this plan is organized to deliver exactly them. Map every run below to one:
    *known tools*; the contribution is the **regret-vs-GBDT reward** + the
    **post-training reduction**. The experiments that carry novelty are therefore
    (a) the regret-reward ablation (vs raw-loss / vs oracle / vs progress) and
-   (b) the head **head-to-head vs post-hoc sort/isotonic at matched architecture**
-  , both promoted to first-class below.
+   (b) the head **head-to-head vs post-hoc sort/isotonic at matched architecture**,
+  both promoted to first-class below.
 
 **Scope discipline (do this before running anything).** The paper currently spans
 ~7 ideas. For ICML/ICLR, demote to appendix/ablation: generator shaping

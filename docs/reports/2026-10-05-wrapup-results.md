@@ -1,8 +1,8 @@
 # Wrap-up: five-seed corpus, running-normalizer tilt, RTFM-style cells (report, 2026-10-05)
 
-Scripts: `.superpowers/sdd/2026-10-04-wrapup-analysis-paper-plan/final_stats.py` (comparisons;
-applies the task-31 exclusion) and `experiments/paper1/compare_arms.py` (same statistic,
-single-pair CLI). Raw data: `runs/wrapup/<arm>/` (gitignored). Design:
+Scripts: the comparisons were batched by a local helper, `final_stats.py`, which was not
+committed. Every row can be reproduced with `experiments/paper1/compare_arms.py --exclude-tasks 31`,
+which computes the same statistic (`paired_task_level`) one pair at a time. Raw data: `runs/wrapup/<arm>/` (gitignored). Design:
 `docs/design/2026-10-04-wrapup-analysis-paper-design.md`. Earlier conclusions this updates:
 `docs/reports/2026-09-27-post-training-report.md`.
 
@@ -17,7 +17,7 @@ single-pair CLI). Raw data: `runs/wrapup/<arm>/` (gitignored). Design:
    controls: every diff is under 0.0001 CRPS, every p > 0.75.
 3. **Fixing the normalizer bug did not change the verdict.** The old per-batch-SNIS tilt and
    the new running-normalizer tilt both land on the same null (diff ≈ +0.00004, p ≈ 0.8–0.9,
-   vs. uniform). The instability was real, in the first (buggy) E2 attempt the log-normalizer
+   vs. uniform). The instability was real: in the first (buggy) E2 attempt the log-normalizer
    jumped from 0.96 to 5.71 in eight steps and crushed every later weight to about 1/100th of
    uniform, but correcting it changes the number in the fourth decimal place, not the
    conclusion.
@@ -25,8 +25,8 @@ single-pair CLI). Raw data: `runs/wrapup/<arm>/` (gitignored). Design:
    (per-cell, unanchored), both on the oracle reward, agree with each other (diff = −0.00002,
    p = 0.86) as closely as each agrees with its own uniform control.
 5. **Why:** on the synthetic prior the GBDT reference is beaten outright (zero clamped regret)
-   on 45–64% of batches, and the mean gap between cells is about 0.001 CRPS, noise, not
-   signal. The oracle reward is never exactly zero, but the cells it rewards most (low-noise
+   on 45–64% of batches, and the mean gap between cells is about 0.001 CRPS, which is noise rather
+   than signal. The oracle reward is never exactly zero, but the cells it rewards most (low-noise
    MLP settings) are not the cells that help on held-out real data. On the real corpus, the
    model beats the regret reference on about 80% of batches, so the tiny remaining nonzero
    regrets (~0.006) send β to the 7–5,700 range and the weights chase reference noise. Tight
@@ -59,7 +59,7 @@ single-pair CLI). Raw data: `runs/wrapup/<arm>/` (gitignored). Design:
   Unanchored exponential weights π_k ∝ exp(β ḡ_k) over cells; one cell drawn per batch, model
   trained uniformly within it. `s_synth_rtfm_gbdt` (reward = regret vs. best-of-GBDTs, E3a) and
   `s_synth_rtfm_oracle` (reward = oracle regret, E3b), 5 seeds each, compared against
-  `s_synth_cells_uniform` (same base cell distribution, uniform over cells, no adversary) , 
+  `s_synth_cells_uniform` (same base cell distribution, uniform over cells, no adversary). This is
   the apples-to-apples control, since `s_synth_uniform_full` samples datasets directly rather
   than drawing a cell first. Unlike E2 (each tilt seed draws the same batch stream as its
   uniform seed), **the E3 arms are paired with the cells-uniform control by seed index only**:
@@ -84,14 +84,14 @@ the tilt is worse than uniform, now at p = 0.019 instead of 0.035.
 
 **Diagnostics (train logs).** Seeds 3–4 log a record every 8th step (126–127 records) and give the only full-run record;
 seeds 0–2 log only every 500 steps (an earlier, coarser logging setting), so their per-step
-fractions below are not reliable, the tilt-summary line (computed over every step internally) is
+fractions below are not reliable. The tilt-summary line (computed over every step internally) is
 only printed for seeds 3–4:
 
 | seed | steps tilted | mean ess (full run) | nonzero-β median | nonzero-β max | best val step |
 |---|---|---|---|---|---|
-| 0 | not logged | 0.750 (2 samples) |, | 72.7 | 300 (early stop) |
-| 1 | not logged | 1.000 (1 sample) |, |, | 0 (early stop) |
-| 2 | not logged | 0.500 (1 sample) |, | 45.2 | 0 (early stop) |
+| 0 | not logged | 0.750 (2 samples) | n/a | 72.7 | 300 (early stop) |
+| 1 | not logged | 1.000 (1 sample) | n/a | n/a | 0 (early stop) |
+| 2 | not logged | 0.500 (1 sample) | n/a | 45.2 | 0 (early stop) |
 | 3 | 122/600 (20.3%) | 0.899 | 41.6 | 1,015 | 0 (early stop) |
 | 4 | 184/1000 (18.4%) | 0.909 | 101.3 | 5,762 | 200 (early stop) |
 
@@ -102,11 +102,11 @@ only printed for seeds 3–4:
   three or four digits (median 42–101, max 1,015–5,762). At that scale the weights track reference
   noise, not model weakness.
 - 3 of 5 tilt seeds return the released weights (best step 0); the matching uniform-arm run (below)
-  improves on val in every seed. That gap in itself, not the reweighting, is enough to explain
+  improves on val in every seed. That gap by itself, not the reweighting, is enough to explain
   "tilt worse than uniform": both arms draw identical batches per seed, so the small weight
   difference alone sends the two runs to different early-stopping points.
-- For comparison, `g2_corpus_replay_lora` (uniform) best val steps: 200, 700, 100, 100, 200, every
-  seed improves on val, none returns step 0.
+- For comparison, `g2_corpus_replay_lora` (uniform) best val steps: 200, 700, 100, 100, 200. Every
+  seed improves on val and none returns step 0.
 
 ## E2: synthetic oracle tilt, running normalizer, 5 seeds
 
@@ -136,19 +136,19 @@ calibrated once):
 - w_max sits consistently near the 20× truncation cap in every seed, so truncation is load-bearing,
   not a rare edge case; it fires on 1.3–3.9% of logged steps.
 - The Pareto-k̂ (PSIS) diagnostic exceeds the usual 0.7 reliability threshold on 19–61% of steps,
-  seed-dependent, even with the fix, a sizeable share of weight estimates are in the
+  seed-dependent. Even with the fix, a sizeable share of weight estimates are in the
   high-variance regime. This is worth flagging as a residual limitation of the estimator, not
   just the pre-fix bug.
-- log_z (the running normalizer, log scale) stays in a tight [0.89, 1.09] band in every seed, the
+- log_z (the running normalizer, log scale) stays in a tight [0.89, 1.09] band in every seed, so the
   fix holds; contrast with the untruncated run below.
-- Every logged step counts as "tilted" (ess < 0.999, the oracle reward is continuous, so it is
+- Every logged step counts as "tilted" (ess < 0.999; the oracle reward is continuous, so it is
   essentially never exactly uniform); mean ess is 0.61–0.62 across seeds, close to but slightly
   above the ESS = 0.5 design target (truncation pulls the most extreme weights back toward
   uniform).
-- Best val step is never 0: every seed improves on the released checkpoint, 200–600 out of a
+- Best val step is never 0: every seed improves on the released checkpoint, at step 200–600 of a
   500–600-step budget.
 - **Calibration** (mean over tasks/folds): cov50/80/95 = 0.518/0.821/0.956 for the tilt vs.
-  0.515/0.818/0.956 for uniform, no difference.
+  0.515/0.818/0.956 for uniform, so no difference.
 
 **The untruncated run (`logs/s0_train_untruncated_z.log`, the first, buggy version, pre-fix).**
 This one log file concatenates two attempts, back to back. The first attempt crashed on an
@@ -156,7 +156,7 @@ unrelated device-placement bug (`RuntimeError: indices should be either on cpu o
 device...`) right after validating at step 0, before any training step ran. The second attempt
 is the one that shows the instability: it ran steps 1–57, and once that instability was visible
 we sent it SIGTERM deliberately (`signal 15: checkpointing at the next refresh boundary, then
-exiting`) to stop it cleanly and apply the truncation fix, **it did not crash.**
+exiting`) to stop it cleanly and apply the truncation fix. **It did not crash.**
 
 - log_z jumped from 0.964 (step 9) to 5.713 (step 17) after a single high-reward batch
   (excess = 0.347, g_w = 3.03), an 8-step, e^4.7 ≈ 110× jump in the normalizer.
@@ -180,9 +180,9 @@ exiting`) to stop it cleanly and apply the truncation fix, **it did not crash.**
 | **E3a − cells-uniform** | **−0.00002** | **−0.01%** | **[−0.00017, +0.00012]** | **0.758** | 50% |
 | E3b − E3a (reward effect) | +0.00000 | +0.00% | [−0.00025, +0.00025] | 0.993 | 62% |
 | cells-uniform − synth uniform (base-distribution effect) | +0.00008 | +0.02% | [−0.00010, +0.00026] | 0.355 | 38% |
-| E2 (tilt_rn) − E3b (anchored vs. unanchored, same oracle reward) | −0.00002 |, | [−0.00024, +0.00020] | 0.859 | 50% |
+| E2 (tilt_rn) − E3b (anchored vs. unanchored, same oracle reward) | −0.00002 | n/a | [−0.00024, +0.00020] | 0.859 | 50% |
 
-(The E2-vs-E3b row is not produced by `final_stats.py`; it is a one-off comparison, computed by
+(The E2-vs-E3b row was not part of the `final_stats.py` batch; it is a one-off comparison, computed by
 calling the same `paired_task_level` function directly on the two arms' filtered eval frames.)
 
 Both RTFM-style arms are indistinguishable from the cells-uniform control, from each other, and
@@ -222,22 +222,22 @@ wide).
   seed's final `gbar_mlp_n0_i1` (5.42) is a visible outlier against the 0.2–0.3 scale of every
   other cell's regret, an EMA snapshot artifact rather than a stable signal.
 - **E3a (GBDT) consistently concentrates on the highest-noise tree cells** (`tree_n2`, 27–36%) in
-  all 5 seeds, a strikingly consistent pattern, but `gbar_tree_n2` (0.0008–0.0016) is the same
+  all 5 seeds. The pattern is strikingly consistent, but `gbar_tree_n2` (0.0008–0.0016) is the same
   order of magnitude as every other cell's `gbar` (0.0004–0.0013). The "signal" the tilt
   concentrates on is about 0.001 CRPS, consistent with noise, not a real difficulty gap.
-- GBDT regret is exactly zero (model already beats the best GBDT) on 45–64% of logged steps , 
-  smaller than the ~80% seen on the real corpus in E1, but still roughly half of all batches, which
+- GBDT regret is exactly zero (model already beats the best GBDT) on 45–64% of logged steps.
+  That is smaller than the ~80% seen on the real corpus in E1, but still roughly half of all batches, which
   is why E3a's eval outcome does not differ from E3b's despite the two reward signals
   concentrating on opposite ends of the noise spectrum (low-noise MLPs vs. high-noise trees).
 - Best val step is never 0 for any E3 seed (either arm), 200–600 out of a 500–600-step budget,
   matching the pattern for the other synthetic arms.
 - `w_max` and `ess` are pinned at 1.0 / 1.000 on every logged step for both E3 arms by
   construction: the unanchored mechanism chooses *which cell* to draw a batch from (π_k over 12
-  cells), not a per-dataset importance weight within the batch, so the per-batch SNIS diagnostics
-  that flag E1's and E2's tilts do not apply here, the cell-level π/entropy/gbar trajectory is
+  cells), not a per-dataset importance weight within the batch. The per-batch SNIS diagnostics
+  that flag E1's and E2's tilts therefore do not apply here, and the cell-level π/entropy/gbar trajectory is
   the only place this tilt's behavior shows up.
 - **Calibration:** cov50/80/95 ≈ 0.511/0.816/0.955 (E3b) and 0.512/0.818/0.956 (E3a), versus
-  0.514/0.817/0.955 (cells-uniform), no difference.
+  0.514/0.817/0.955 (cells-uniform), so no difference.
 
 ## All synthetic arms vs. G1
 
@@ -260,7 +260,7 @@ scheme adds or subtracts anything within the resolution of these 5-seed CIs.
   wrap-up design.
 - **No tilt, anchored or unanchored, dataset-level or cell-level, GBDT or oracle reward, beats
   its matched uniform control.** On real data, E1's tilt is measurably worse than uniform
-  (+0.26%, p = 0.019, CI entirely above zero, a real small effect, not a null). On synthetic
+  (+0.26%, p = 0.019, CI entirely above zero: a real small effect, not a null). On synthetic
   data, every remaining comparison against its matched uniform control is a true null, with CIs
   tight enough to rule out a meaningful effect in either direction: the old per-batch-SNIS tilt
   (CI width 0.00062) and the new running-normalizer tilt, E2 (CI width 0.00066), are both ≤0.0007
@@ -274,14 +274,14 @@ scheme adds or subtracts anything within the resolution of these 5-seed CIs.
 - **The diagnosis is now consistent across three independent settings.** On synthetic data,
   GBDT regret is zero on 45–64% of batches (E3a) and the mean cell-level GBDT gap is ~0.001
   CRPS, below the noise floor. Oracle regret is never exactly zero, but it reliably rewards
-  the lowest-noise, most-learnable cells (E3b), the opposite of "hard" data a tilt should want
+  the lowest-noise, most-learnable cells (E3b), which is the opposite of "hard" data a tilt should want
   to find, and that reward does not transfer to held-out real tasks either. On real data
   (E1), the model beats the regret reference on ~80% of batches, and the tiny residual
   regrets (~0.006) push β into the hundreds or thousands, so weights track reference noise.
   **A regret tilt needs an attainable, discriminative reference; neither GBDT nor the oracle
   supplies one here.**
 - **Anchoring (per-dataset, E2) and granularity (per-cell, E3b) are interchangeable once the
-  reward has no signal** (E2 − E3b diff = −0.00002, p = 0.86), the RTFM-style unanchored
+  reward has no signal** (E2 − E3b diff = −0.00002, p = 0.86). The RTFM-style unanchored
   mechanism is not a fix for the anchored one's null; both inherit it from the reward.
 - **Calibration is a non-story.** cov50/80/95 span at most 0.007 across all five synthetic
   arms, and each tilt is within 0.003 of its own uniform control, so the tilt does not trade

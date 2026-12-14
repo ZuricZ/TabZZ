@@ -87,7 +87,7 @@ Reuse `experiments/tabarena/run.py --checkpoint <ckpt> --pool held_out --allow-h
 
 | id | data | tilt (β) | note |
 |---|---|---|---|
-| `baseline` |, |, | released checkpoint, no post-training |
+| `baseline` | n/a | n/a | released checkpoint, no post-training |
 | `synthetic_tilt` | synthetic prior | 1 | expected-null control |
 | `synthetic_uniform` | synthetic prior | 0 | control's control |
 | `real_tilt` | real dev pool | 1 | **primary** |

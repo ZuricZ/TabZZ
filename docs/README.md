@@ -7,7 +7,9 @@ small real gain (about −0.45% CRPS, real or synthetic data); no tilt beats its
 the diagnostics and why.
 
 **The deliverable:** `paper/adversarial-post-training.tex` (and `.pdf`), rewritten 2026-10-05 as an
-analysis paper ("Regret-tilted post-training does not help TabICL-v2 regression, and why").
+analysis paper ("Regret-tilted post-training does not help TabICL-v2 regression, and why"),
+and revised in December 2026 for academic style (same numbers; adds related work up front, a
+contributions list, a conclusion and an appendix on where the released model loses to trees).
 It was built from [`design/2026-10-04-wrapup-analysis-paper-design.md`](design/2026-10-04-wrapup-analysis-paper-design.md).
 
 **Background:** [`design/2026-09-24-d1-audit-and-reset-design.md`](design/2026-09-24-d1-audit-and-reset-design.md)
@@ -18,7 +20,7 @@ records the 2026-09-24 audit and the bug-fix list. **It supersedes every earlier
 
 Other places that hold docs:
 - `paper/adversarial-post-training.tex` is the paper (analysis paper, current).
-- `experiments/paper1/RESULTS.md` is the experiment log.
+- `experiments/paper1/RESULTS.md` is the experiment log (its opening paragraph says which sections are valid after the audit).
 - `paper/archive/2026-10-04-v1/` is the pre-wrap-up draft (method/theory paper, no experiments), frozen before the analysis-paper rewrite.
 
 ## Layout

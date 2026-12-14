@@ -1,7 +1,13 @@
 # Paper 1: Experimental Results
 
-> **⚠ 2026-09-24 audit, the results below are invalidated.** None of them tested the method.
-> See `docs/design/2026-09-24-d1-audit-and-reset-design.md` §2.
+**How to read this log.** Entries are not in date order. The valid, post-audit record is:
+the Phase-1 gates and Plan B (next section, 2026-09-25 to 09-27), the wrap-up (E1, E2, E3,
+2026-10-05) and the oracle-gap probes (both at the end). The Stage-3 real-data regret panels
+score the released checkpoint only and are unaffected by the audit. Everything else under
+the "Pre-audit runs" heading is kept as a historical record.
+
+> **⚠ 2026-09-24 audit: the pre-audit method results are invalidated.** None of them tested
+> the method. See `docs/design/2026-09-24-d1-audit-and-reset-design.md` §2.
 >
 > | Result | Why it is invalid |
 > |---|---|
@@ -164,6 +170,10 @@ the 17 tasks.
   optional worker processes and an opt-in `fast_draw` row sampler. G2 now runs at ~1.8 s/step.
 - **Memory.** Full fine-tuning peaks at 13–17 GB, so two runs do not fit on one 24 GB card.
 
+---
+
+# Pre-audit runs (2026-07; historical, see the audit banner at the top)
+
 Living record of the paper1 runs, with full configuration. All numbers are
 reproducible from the named configs in `experiments/paper1/configs.py` via
 `python -m experiments.paper1.run_experiment <config> --seed <s> --device cuda`.
@@ -246,7 +256,7 @@ quantiles point prediction. Everything else identical to `headline`.
 - **Timing (seed 0, T4):** **6.8 min** (406 s run span) vs headline's **15.5 min**
   (929 s) → **2.3× faster**. So the MultiQuantile reference was ~half of
   headline's wall-time; collapsing it to a single MSE fit removes most of that.
-- **Tilt signal:** RMSE regret has *more* spread than CRPS regret here , 
+- **Tilt signal:** RMSE regret has *more* spread than CRPS regret here:
   per-round `excess` reaches 0.155 (vs ≤0.046 for CRPS headline) and ESS dips to
   **0.93** (vs 0.97–0.99). Still near-uniform, so no strong tilted region on the
   synthetic prior, but the RMSE reward is marginally more discriminative.
@@ -283,7 +293,7 @@ reference. Harness: `src/tabzz/eval/tabarena/`, leakage-guarded
 
 | regime | source | mean n_train | FM context | `tilted_frac` | `win_rate` |
 |---|---|---|---|---|---|
-| synthetic prior | TabICLPrior | 256 (seq) | full | **~0** |, |
+| synthetic prior | TabICLPrior | 256 (seq) | full | **~0** | n/a |
 | **small IID** (unstarved) | BeyondArena small-IID | 1,190 | full | **0.10** | **0.90** |
 | **small non-IID** (unstarved) | BeyondArena non-IID ≤8k | ~965 | full | **0.25** | 0.75 |
 | non-IID (mixed, capped) | BeyondArena non-IID all | 25,868 | capped 8,192 | **0.50** | 0.50 |
@@ -462,6 +472,10 @@ the paired comparison holds.
 
 ---
 
+---
+
+# Post-audit wrap-up (valid)
+
 ## Wrap-up: E1 5-seed corpus, E2 running-normalizer tilt, E3 RTFM-style cells (2026-10-05)
 
 Full report: `docs/reports/2026-10-05-wrapup-results.md`. Design:
@@ -495,7 +509,7 @@ before the Ẑ update, 5 seeds, seeds 3–4 new for the uniform control):**
 | E2 tilt, running-Z (`s_synth_oracle_tilt_rn`) | −0.00160 | −0.46% | [−0.00299, −0.00022] | 0.026 | 75% |
 | **E2 tilt − synth uniform** | **+0.00004** | **+0.01%** | **[−0.00029, +0.00037]** | **0.793** | 62% |
 | old per-batch-SNIS tilt (3 seeds, pre-fix) − G1 | −0.00159 | −0.45% | [−0.00294, −0.00025] | 0.024 | 75% |
-| old SNIS tilt − synth uniform (3 seeds) | +0.00001 | +0.00% |, | 0.942 | 62% |
+| old SNIS tilt − synth uniform (3 seeds) | +0.00001 | +0.00% | n/a | 0.942 | 62% |
 
 The running-normalizer fix does not change the verdict: the pre-fix (per-batch SNIS) and
 post-fix tilts both land on the same null against uniform. The instability the fix targets is
@@ -521,8 +535,8 @@ cells-uniform control, same base cell distribution):**
 | E3a, GBDT reward (`s_synth_rtfm_gbdt`) | −0.00159 | −0.45% | [−0.00310, −0.00007] | 0.042 | 62% |
 | **E3b − cells-uniform** | **−0.00002** | **−0.01%** | **[−0.00021, +0.00017]** | **0.819** | 56% |
 | **E3a − cells-uniform** | **−0.00002** | **−0.01%** | **[−0.00017, +0.00012]** | **0.758** | 50% |
-| E3b − E3a | +0.00000 |, | [−0.00025, +0.00025] | 0.993 | 62% |
-| E2 (tilt_rn) − E3b (anchored vs. unanchored, same oracle reward) | −0.00002 |, | [−0.00024, +0.00020] | 0.859 | 50% |
+| E3b − E3a | +0.00000 | n/a | [−0.00025, +0.00025] | 0.993 | 62% |
+| E2 (tilt_rn) − E3b (anchored vs. unanchored, same oracle reward) | −0.00002 | n/a | [−0.00024, +0.00020] | 0.859 | 50% |
 
 (E3's two arms are paired with the cells-uniform control by seed index only, each arm draws
 its own batch stream, unlike E2, which shares a batch stream with its uniform control. The
@@ -558,8 +572,8 @@ tiny real-data regrets blow up β).
 One-off probes of the released `tabicl-regressor-v2` against the cause-conditional oracle on the
 synthetic prior (local laptop GPU, `--device cuda`). Gap = ℓ_θ − ℓ_orc (unclamped unless noted).
 The output below is copied verbatim (numbers) from the probe logs, which were written to a
-session scratchpad and are otherwise not kept. These are the numbers the paper's Table 7 uses
-(`paper/adversarial-post-training.tex`, §7.2).
+session scratchpad and are otherwise not kept. These are the numbers the paper's probe table uses
+(`paper/adversarial-post-training.tex`, Table `tab:probes` and Appendix `app:probes`).
 
 ### Difficulty (`python -m experiments.paper1.difficulty_probe --instances 300 --reps 3`, commit ae6af62)
 
