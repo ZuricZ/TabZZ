@@ -426,7 +426,8 @@ synthetic prior & oracle cell weights & oracle & $\pi\propto e^{\beta\bar g}$ & 
 
 \subsection{Evaluation protocol}\label{sec:eval}
 
-The test set is the BeyondArena collection of small regression tasks with independent and
+The test set is the BeyondArena collection \citep{purucker2026beyondiid} of small regression
+tasks with independent and
 identically distributed (IID) rows and at most 10k rows, with three folds per task. It is scored
 once for each selected checkpoint and is never used for selection. Validation, which serves only
 for early stopping and model selection, uses the seven held-out tasks of OpenML suite 335.
@@ -1044,6 +1045,12 @@ M.~Peroni, F.~Le, V.~Sheinin.
 Robust tabular foundation models. AAAI 2026 workshop \emph{Shaping Responsible
 Synthetic Data in the Era of Foundation Models}. arXiv:2512.03307, 2025.
 
+\bibitem[{Purucker et~al.(2026)}]{purucker2026beyondiid}
+L.~Purucker, A.~Tschalzev, N.~Erickson, G.~Blayer, D.~Holzm\"uller, A.~Arazi,
+A.~Pfefferle, M.~Tajjar, G.~Varoquaux, F.~Hutter.
+Beyond IID: How general are tabular foundation models, really?
+arXiv:2606.30410, 2026.
+
 \bibitem[{Qu et~al.(2025)}]{qu2025tabicl}
 J.~Qu, D.~Holzm\"uller, G.~Varoquaux, M.~Le~Morvan.
 TabICL: A tabular foundation model for in-context learning on large data.
@@ -1438,7 +1445,7 @@ oracle, not that difficulty can be predicted from the data available to a learne
 \section{Where the released model loses to trees}\label{app:panels}
 
 To locate the data on which a regret reward could have signal, we scored the released model
-in context on four pools of real tasks and on the synthetic prior, and compared its RMSE with
+in context on four pools of real tasks, three of them from BeyondArena \citep{purucker2026beyondiid}, and on the synthetic prior, and compared its RMSE with
 that of a CatBoost model with squared loss fitted on the same training rows
 (Table~\ref{tab:panels}). The share of splits with positive regret is about 10\% on small IID
 tasks, rises to 25\% on small tasks with temporal or grouped structure, and reaches about one

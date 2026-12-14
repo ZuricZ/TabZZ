@@ -109,7 +109,7 @@ Spearman correlation within each context between the per-query gap and the per-q
 
 \section{Setup}
 
-We use 14 IID regression tasks of the BeyondArena collection. Tasks with more than 200 features
+We use 14 IID regression tasks of the BeyondArena collection \citep{purucker2026beyondiid}. Tasks with more than 200 features
 are excluded because repeated refitting on them is limited by the CPU
 (\texttt{qsar\_tid\_11} and \texttt{santander\_transaction\_value}). Contexts have
 $n\in\{64,256,1024\}$ rows, with three random contexts for each $n$ and 128 held-out query rows.
@@ -305,6 +305,12 @@ posteriors. 2025.
 Ng et al.
 TabMGP: martingale posteriors with tabular foundation models.
 \emph{ICML}, 2026.
+
+\bibitem[{Purucker et~al.(2026)}]{purucker2026beyondiid}
+L.~Purucker, A.~Tschalzev, N.~Erickson, G.~Blayer, D.~Holzm\"uller, A.~Arazi,
+A.~Pfefferle, M.~Tajjar, G.~Varoquaux, F.~Hutter.
+Beyond IID: How general are tabular foundation models, really?
+arXiv:2606.30410, 2026.
 
 \bibitem[{Qu et~al.(2026)}]{tabiclv2}
 J.~Qu, D.~Holzm\"uller, G.~Varoquaux, M.~Le~Morvan.
